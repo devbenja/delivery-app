@@ -164,9 +164,9 @@
 
 **Objetivo:** Publicar menús y recibir pedidos en la cocina del restaurante.
 
-- [ ] Concepto explicado: *¿Por qué guardar en memoria RAM (Redis) las pizzas de la pizzería en lugar de preguntarle a la base de datos 10,000 veces por minuto?*
-- [ ] Servicio `catalogo` con CRUD de productos y stock.
-- [ ] Implementación de caché rápida con Redis (Cache-Aside).
+- [x] Concepto explicado: *¿Por qué guardar en memoria RAM (Redis) las pizzas de la pizzería en lugar de preguntarle a la base de datos 10,000 veces por minuto?*
+- [x] Servicio `catalogo` con CRUD de productos y stock (contrato: [`contracts/api/catalogo.openapi.yaml`](contracts/api/catalogo.openapi.yaml)), expuesto por el gateway.
+- [x] Implementación de caché rápida con Redis (Cache-Aside): HIT/MISS/BYPASS, invalidación al escribir y menú servido aunque Redis esté caído (35 tests en verde).
 - [ ] `/apps/comercio-web`: Panel web simple en React para que el restaurante vea sus productos y reciba alertas de pedidos.
 
 > **¿Qué aprenderás en esta fase?**

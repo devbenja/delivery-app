@@ -1,0 +1,30 @@
+// Modelo de datos del servicio de catálogo.
+// Vive en el schema `catalogo` de Postgres (lo define el parámetro ?schema=catalogo de DATABASE_URL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Producto {
+  id             String   @id @db.Uuid
+  // Dueño del producto: sale siempre del token del comercio, nunca del cuerpo de la solicitud.
+  comercioId     String   @map("comercio_id") @db.Uuid
+  nombre         String
+  descripcion    String?
+  precioCentavos Int      @map("precio_centavos")
+  moneda         String   @db.Char(3)
+  stock          Int
+  creadoEn       DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn  DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  // El menú se lee por comercio y ordenado por nombre.
+  @@index([comercioId, nombre])
+  @@map("productos")
+}

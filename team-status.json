@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 4,
-  "phase_title": "Fase 4 — Bus de Eventos y Notificaciones (completada)",
-  "last_updated": "2026-12-05T22:28:30Z",
+  "current_phase": 5,
+  "phase_title": "Fase 5 — Catálogo (Caché con Redis) y Panel del Comercio",
+  "last_updated": "2026-12-05T23:15:31Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Fase 4 completada: tests en verde y checkpoint aprobado",
-      "status_label": "Fase 4 OK",
-      "dialog_bubble": "Si notificaciones está apagado, el evento espera en el buzón; lo que no se puede procesar va a la DLQ para revisarlo."
+      "current_task": "Revisar el bocado 5a (servicio catálogo con caché) antes de pasar al panel web",
+      "status_label": "Revisando 5a",
+      "dialog_bubble": "Pizarra para leer rápido; se borra cuando cambia el menú."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 4 cerrada. Esperando luz verde del Tech Lead",
-      "status_label": "Asesorando",
-      "dialog_bubble": "¡Checkpoint aprobado! Fase 4 completada."
+      "current_task": "Catálogo: 35 tests en verde y mutaciones detectadas; gateway: 33 tests",
+      "status_label": "5a verificado",
+      "dialog_bubble": "Ni Redis caído tumba el menú: se sirve desde Postgres."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "active",
-      "current_task": "Servicio notificaciones listo: consumidor, reintentos, DLQ y reconexión (probado de punta a punta)",
-      "status_label": "Notificaciones OK",
-      "dialog_bubble": "Apagué notificaciones, llegaron 4 pedidos y al volver los avisó todos."
+      "current_task": "Servicio catálogo + rutas en el gateway listos; siguiente: apps/comercio-web",
+      "status_label": "Catálogo OK",
+      "dialog_bubble": "MISS, HIT, HIT… cambio de precio… MISS con el precio nuevo."
     }
   },
   "tasks": [
@@ -280,12 +280,61 @@
       "phase": 4,
       "assignee": "humano",
       "status": "done"
+    },
+    {
+      "id": "t-036",
+      "title": "Concepto: caché Cache-Aside con Redis",
+      "phase": 5,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-037",
+      "title": "Contratos: catalogo.openapi.yaml y gateway v0.3.0",
+      "phase": 5,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-038",
+      "title": "Tests del servicio catalogo (rojo)",
+      "phase": 5,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-039",
+      "title": "Servicio catalogo: productos, stock y caché Redis (verde)",
+      "phase": 5,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-040",
+      "title": "Gateway: rutas del catálogo",
+      "phase": 5,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-041",
+      "title": "apps/comercio-web: panel del comercio (productos y alertas de pedidos)",
+      "phase": 5,
+      "assignee": "agente_2",
+      "status": "todo"
+    },
+    {
+      "id": "t-042",
+      "title": "Checkpoint pedagógico: Caché y panel web",
+      "phase": 5,
+      "assignee": "humano",
+      "status": "todo"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests del servicio notificaciones en verde: consume pedido.creado.v1, descarta duplicados, reintenta fallas transitorias y manda a la DLQ lo que no se puede procesar.",
-    "condition_pedagogic": "Explicar con tus palabras qué pasa con un evento si notificaciones está apagado, y para qué sirve la Dead Letter Queue.",
-    "passed": true,
-    "phase": 4
+    "condition_technical": "Tests del servicio catalogo en verde: CRUD de productos con dueño, stock, caché Cache-Aside (HIT/MISS), invalidación al escribir y menú servido aunque Redis esté caído. Panel comercio-web funcionando contra el gateway.",
+    "condition_pedagogic": "Explicar con tus palabras qué es Cache-Aside, por qué al modificar un producto se borra la copia en Redis y qué pasa si Redis se cae.",
+    "passed": false,
+    "phase": 5
   }
 }

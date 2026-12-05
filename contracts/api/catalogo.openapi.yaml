@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Catálogo
+  version: 0.1.0
+  description: |
+    API REST del microservicio `catalogo`: los productos (menú) de cada comercio y su stock.
+
+    Convenciones (iguales a pedidos):
+    - Los montos son **enteros en centavos** (`1250` = 12,50).
+    - Las fechas van en ISO 8601 UTC.
+    - Los errores siguen el formato Problem Details (RFC 9457).
+
+    Quién puede qué:
+
+    | Operación | Sin token | CLIENTE / REPARTIDOR / ADMIN | COMERCIO |
+    |---|---|---|---|
+    | `GET /comercios/{comercioId}/productos` (menú) | ✅ | ✅ | ✅ |
+    | `POST /productos` | 401 | 403 | ✅ siempre a su nombre (`comercio_id` = `sub` del token) |
+    | `PATCH` / `DELETE /productos/{productoId}` | 401 | 403 | ✅ solo los suyos; uno ajeno → 404 |
+
+    El `comercio_id` de un producto **nunca viaja en el cuerpo**: sale del token. Así no hay forma de
+    crear productos a nombre de otro comercio.
+
+    ## Caché del menú (Cache-Aside)
+
+    El menú es lo más leído del sistema y cambia poco, así que se guarda una copia en Redis:
+
+    1. `GET` del menú → se busca en Redis la clave `catalogo:menu:{comercioId}`.
+    2. Si está (**HIT**) se responde desde Redis, sin tocar Postgres.
+    3. Si no está (**MISS**) se lee de Postgres, se guarda en Redis con vencimiento de **60 s** y se responde.
+    4. Cada `POST`, `PATCH` o `DELETE` **borra** la clave del menú de ese comercio: la próxima lectura trae
+       los datos nuevos. El vencimiento de 60 s es la red de seguridad si un borrado se pierde.
+    5. Si Redis no responde, el menú se sirve igual desde Postgres (**BYPASS**): la caché acelera,
+       pero el servicio no depende de ella.
+
+    El header `X-Cache` (`HIT`, `MISS` o `BYPASS`) muestra qué camino tomó cada lectura.
+
+servers:
+  - url: http://localhost:3003
+    description: Desarrollo local
+
+tags:
+  - name: menu
+  - name: productos
+
+paths:
+  /comercios/{comercioId}/productos:
+    get:
+      operationId: obtenerMenu
+      summary: Menú de un comercio (público, con caché)
+      description: |
+        Todos los productos del comercio ordenados por nombre, con y sin stock (`disponible` indica si se
+        puede pedir). Un comercio sin productos, o un id que no es de ningún comercio, devuelve la lista vacía.
+      tags: [menu]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ComercioId'
+      responses:
+        '200':
+          description: Menú del comercio
+          headers:
+            X-Cache:
+              $ref: '#/components/headers/XCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Menu'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+
+  /productos:
+    post:
+      operationId: crearProducto
+      summary: Agregar un producto al menú del comercio autenticado
+      tags: [productos]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearProductoRequest'
+      responses:
+        '201':
+          description: Producto creado
+          headers:
+            Location:
+              description: URL del producto creado
+              schema:
+                type: string
+                example: /productos/1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /productos/{productoId}:
+    patch:
+      operationId: actualizarProducto
+      summary: Cambiar nombre, descripción, precio o stock de un producto propio
+      description: Solo se cambian los campos enviados. Para borrar la descripción, enviar `descripcion = null`.
+      tags: [productos]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarProductoRequest'
+      responses:
+        '200':
+          description: Producto actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      operationId: eliminarProducto
+      summary: Quitar un producto propio del menú
+      description: |
+        Borra el producto. Los pedidos ya hechos no se afectan: guardan su propia copia del nombre y el precio.
+      tags: [productos]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductoId'
+      responses:
+        '204':
+          description: Producto eliminado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT RS256 emitido por el servicio de usuarios (`iss` delivery-app/usuarios, `aud` delivery-app).
+
+  parameters:
+    ComercioId:
+      name: comercioId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProductoId:
+      name: productoId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    XCache:
+      description: |
+        `HIT` = respondido desde Redis; `MISS` = leído de Postgres y guardado en Redis;
+        `BYPASS` = Redis no disponible, leído de Postgres sin guardar.
+      schema:
+        type: string
+        enum: [HIT, MISS, BYPASS]
+
+  schemas:
+    Menu:
+      type: object
+      required: [comercio_id, productos]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        productos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Producto'
+
+    Producto:
+      type: object
+      required: [id, comercio_id, nombre, descripcion, precio_centavos, moneda, stock, disponible, creado_en, actualizado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        comercio_id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+          example: Pizza muzzarella
+        descripcion:
+          type: [string, 'null']
+          example: Salsa de tomate, muzzarella y orégano
+        precio_centavos:
+          type: integer
+          minimum: 1
+          example: 1250
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        stock:
+          type: integer
+          minimum: 0
+          description: Unidades disponibles. Lo administra el comercio.
+          example: 20
+        disponible:
+          type: boolean
+          description: '`true` si `stock > 0`. Lo calcula el servidor.'
+        creado_en:
+          type: string
+          format: date-time
+        actualizado_en:
+          type: string
+          format: date-time
+
+    CrearProductoRequest:
+      type: object
+      additionalProperties: false
+      required: [nombre, precio_centavos, moneda, stock]
+      properties:
+        nombre:
+          $ref: '#/components/schemas/Nombre'
+        descripcion:
+          $ref: '#/components/schemas/Descripcion'
+        precio_centavos:
+          $ref: '#/components/schemas/PrecioCentavos'
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        stock:
+          $ref: '#/components/schemas/Stock'
+
+    ActualizarProductoRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        nombre:
+          $ref: '#/components/schemas/Nombre'
+        descripcion:
+          oneOf:
+            - $ref: '#/components/schemas/Descripcion'
+            - type: 'null'
+        precio_centavos:
+          $ref: '#/components/schemas/PrecioCentavos'
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        stock:
+          $ref: '#/components/schemas/Stock'
+
+    Nombre:
+      type: string
+      minLength: 1
+      maxLength: 120
+      example: Pizza muzzarella
+    Descripcion:
+      type: string
+      maxLength: 500
+      example: Salsa de tomate, muzzarella y orégano
+    PrecioCentavos:
+      type: integer
+      minimum: 1
+      maximum: 100000000
+      example: 1250
+    Stock:
+      type: integer
+      minimum: 0
+      maximum: 100000
+      example: 20
+    Moneda:
+      type: string
+      description: Código ISO 4217
+      pattern: '^[A-Z]{3}$'
+      example: ARS
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Datos inválidos
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+        errores:
+          type: array
+          description: Detalle por campo (solo en errores de validación)
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+                example: precio_centavos
+              mensaje:
+                type: string
+                example: debe ser mayor o igual a 1
+
+  responses:
+    ErrorValidacion:
+      description: El cuerpo o los parámetros no cumplen el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Falta el token, o es inválido o está vencido
+      headers:
+        WWW-Authenticate:
+          description: Desafío Bearer (RFC 6750); con `error="invalid_token"` si el token no sirve
+          schema:
+            type: string
+            example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    Prohibido:
+      description: El token es válido, pero solo un comercio puede administrar productos
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: No existe un producto con ese id, o no es del comercio que pregunta
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

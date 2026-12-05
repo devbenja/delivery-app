@@ -12,6 +12,7 @@ describe('API Gateway', () => {
   const claves = generarClaves();
   let usuarios: StubUpstream;
   let pedidos: StubUpstream;
+  let catalogo: StubUpstream;
   let app: INestApplication;
 
   async function crearGateway(overrides: Partial<AppConfig> = {}) {
@@ -19,6 +20,7 @@ describe('API Gateway', () => {
       port: 0,
       usuariosUrl: usuarios.url,
       pedidosUrl: pedidos.url,
+      catalogoUrl: catalogo.url,
       jwtPublicKeyPem: claves.publicKey,
       upstreamTimeoutMs: 500,
       // Alto en la suite general; los tests del límite crean su propio gateway con un límite chico.
@@ -32,17 +34,19 @@ describe('API Gateway', () => {
   beforeAll(async () => {
     usuarios = await new StubUpstream().iniciar();
     pedidos = await new StubUpstream().iniciar();
+    catalogo = await new StubUpstream().iniciar();
     app = await crearGateway();
   });
 
   afterAll(async () => {
     await app?.close();
-    await Promise.all([usuarios?.detener(), pedidos?.detener()]);
+    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener()]);
   });
 
   beforeEach(() => {
     usuarios.reiniciar();
     pedidos.reiniciar();
+    catalogo.reiniciar();
   });
 
   const http = () => request(app.getHttpServer());
@@ -149,6 +153,70 @@ describe('API Gateway', () => {
     it('los servicios internos no se exponen: /pedidos sin /api no existe en el gateway', async () => {
       esperarProblema(await http().get(`/pedidos/${randomUUID()}`), 404);
       expect(pedidos.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('catálogo', () => {
+    const producto = { nombre: 'Pizza', precio_centavos: 1250, moneda: 'ARS', stock: 10 };
+
+    it('GET /api/comercios/{id}/productos → catalogo, sin token, con el header X-Cache del servicio', async () => {
+      const comercio = randomUUID();
+      catalogo.responder({ status: 200, headers: { 'x-cache': 'HIT' }, body: { comercio_id: comercio, productos: [] } });
+
+      const res = await http().get(`/api/comercios/${comercio}/productos`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-cache']).toBe('HIT');
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'GET', url: `/comercios/${comercio}/productos` });
+      expect(pedidos.recibidas).toHaveLength(0);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
+    it('POST /api/productos → catalogo POST /productos como COMERCIO, y Location con /api', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      catalogo.responder({ status: 201, headers: { location: '/productos/pr-1' }, body: { id: 'pr-1' } });
+
+      const res = await http().post('/api/productos').set('Authorization', `Bearer ${token}`).send(producto);
+
+      expect(res.status).toBe(201);
+      expect(res.headers.location).toBe('/api/productos/pr-1');
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'POST', url: '/productos', body: producto });
+      expect(catalogo.recibidas[0].headers.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it('PATCH /api/productos/{id} → catalogo PATCH /productos/{id} con el cuerpo', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      const id = randomUUID();
+      catalogo.responder({ status: 200, body: { id, stock: 0 } });
+
+      const res = await http().patch(`/api/productos/${id}`).set('Authorization', `Bearer ${token}`).send({ stock: 0 });
+
+      expect(res.status).toBe(200);
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'PATCH', url: `/productos/${id}`, body: { stock: 0 } });
+    });
+
+    it('DELETE /api/productos/{id} → catalogo DELETE /productos/{id}, y devuelve el 204', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      const id = randomUUID();
+      catalogo.responder({ status: 204 });
+
+      const res = await http().delete(`/api/productos/${id}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(204);
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'DELETE', url: `/productos/${id}` });
+    });
+
+    it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('rol %s no puede administrar productos → 403, sin llegar a catalogo', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().post('/api/productos').set('Authorization', `Bearer ${token}`).send(producto), 403);
+      esperarProblema(await http().delete(`/api/productos/${randomUUID()}`).set('Authorization', `Bearer ${token}`), 403);
+      expect(catalogo.recibidas).toHaveLength(0);
+    });
+
+    it('administrar productos sin token → 401, sin llegar a catalogo', async () => {
+      esperarProblema(await http().patch(`/api/productos/${randomUUID()}`).send({ stock: 1 }), 401);
+      expect(catalogo.recibidas).toHaveLength(0);
     });
   });
 

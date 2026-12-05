@@ -19,7 +19,13 @@ export class ProxyService {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   async reenviar(servicio: Servicio, rutaInterna: string, req: Request, res: Response): Promise<void> {
-    const base = servicio === 'usuarios' ? this.config.usuariosUrl : this.config.pedidosUrl;
+    // Mapa explícito: un servicio nuevo sin URL no compila (en vez de caer en otro servicio por descarte).
+    const urls: Record<Servicio, string> = {
+      usuarios: this.config.usuariosUrl,
+      pedidos: this.config.pedidosUrl,
+      catalogo: this.config.catalogoUrl,
+    };
+    const base = urls[servicio];
 
     const headers: Record<string, string> = {};
     for (const nombre of HEADERS_REENVIADOS) {

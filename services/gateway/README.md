@@ -13,14 +13,15 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
                             3. ¿token válido? (protegidas)        no → 401
                             4. ¿su rol puede pasar?               no → 403
                             5. ¿actúa a su propio nombre?         no → 403
-                            ──► reenvía a usuarios (127.0.0.1:3002) o pedidos (127.0.0.1:3001)
+                            ──► reenvía a usuarios (127.0.0.1:3002), pedidos (:3001) o catálogo (:3003)
                             ◄── devuelve la respuesta tal cual (Location con /api)
                                 servicio caído → 502 · servicio lento (10 s) → 504
 ```
 
 - El gateway tiene solo la **clave pública** del servicio de usuarios: puede verificar tokens, pero no fabricarlos. La verificación vive en [`@delivery/shared`](../../packages/shared) (`VerificadorJwt`): es la misma que usan los servicios.
 - Lo que se rechaza en la puerta no llega a los servicios. Pero el gateway es la **primera barrera, no la única**: `usuarios` y `pedidos` vuelven a verificar el token, y escuchan solo en `127.0.0.1`, así que nadie de la red local puede llamarlos directo.
-- **De quién es cada pedido** no lo sabe el gateway: lo decide el servicio de pedidos (un pedido ajeno → 404).
+- **De quién es cada pedido o producto** no lo sabe el gateway: lo deciden los servicios de pedidos y catálogo (uno ajeno → 404).
+- **El menú es público** (`GET /api/comercios/{id}/productos`, sin token); administrar productos es solo de `COMERCIO`.
 - **Límite de intentos:** login y registro comparten un contador por IP (`AUTH_LIMITE_MAXIMO` solicitudes cada `AUTH_LIMITE_VENTANA_MS`; por defecto 10 por minuto). Es en memoria: alcanza con una instancia del gateway; con varias, el contador tendría que vivir en Redis. Se usa la IP de la conexión y no `X-Forwarded-For`, que el cliente podría inventar.
 
 ## Comandos (desde esta carpeta)

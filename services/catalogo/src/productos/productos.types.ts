@@ -1,0 +1,29 @@
+// Formas del contrato contracts/api/catalogo.openapi.yaml (snake_case, como viajan por HTTP).
+
+export interface ProductoDto {
+  id: string;
+  comercio_id: string;
+  nombre: string;
+  descripcion: string | null;
+  precio_centavos: number;
+  moneda: string;
+  stock: number;
+  disponible: boolean;
+  creado_en: string;
+  actualizado_en: string;
+}
+
+export interface MenuDto {
+  comercio_id: string;
+  productos: ProductoDto[];
+}
+
+export interface CrearProductoDto {
+  nombre: string;
+  descripcion?: string;
+  precio_centavos: number;
+  moneda: string;
+  stock: number;
+}
+
+export type ActualizarProductoDto = Partial<Omit<CrearProductoDto, 'descripcion'>> & { descripcion?: string | null };

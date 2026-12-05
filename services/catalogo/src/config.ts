@@ -1,0 +1,37 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+export interface AppConfig {
+  databaseUrl: string;
+  redisUrl: string;
+  port: number;
+  /** Interfaz de red donde escucha. 127.0.0.1 = solo esta máquina: desde afuera se entra por el gateway. */
+  host: string;
+  /** Clave pública RS256 (PEM) del servicio de usuarios: catálogo verifica los tokens por su cuenta. */
+  jwtPublicKeyPem: string;
+  /** Vencimiento de la copia del menú en Redis (contrato: 60 s). */
+  menuTtlSegundos: number;
+}
+
+export const APP_CONFIG = Symbol('APP_CONFIG');
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  if (!env.DATABASE_URL) {
+    throw new Error('Falta DATABASE_URL. Copia services/catalogo/.env.example como .env');
+  }
+  const archivoClave = path.resolve(env.JWT_PUBLIC_KEY_FILE ?? '../usuarios/keys/jwt-public.pem');
+  let jwtPublicKeyPem: string;
+  try {
+    jwtPublicKeyPem = readFileSync(archivoClave, 'utf8');
+  } catch {
+    throw new Error(`No se encontró la clave pública JWT en ${archivoClave}. Genérala con "pnpm keys:generate" en services/usuarios`);
+  }
+  return {
+    databaseUrl: env.DATABASE_URL,
+    redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+    port: Number(env.PORT ?? 3003),
+    host: env.HOST ?? '127.0.0.1',
+    jwtPublicKeyPem,
+    menuTtlSegundos: Number(env.MENU_TTL_SEGUNDOS ?? 60),
+  };
+}

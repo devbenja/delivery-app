@@ -2,12 +2,12 @@
 // Debe coincidir con la tabla de contracts/api/gateway.openapi.yaml.
 import { ROLES, type Rol } from '@delivery/shared';
 
-export type Servicio = 'usuarios' | 'pedidos';
+export type Servicio = 'usuarios' | 'pedidos' | 'catalogo';
 
 const TODOS: Rol[] = [...ROLES];
 
 export interface Ruta {
-  metodo: 'GET' | 'POST';
+  metodo: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   /** Ruta pública (lo que llama la app). */
   patron: RegExp;
   servicio: Servicio;
@@ -41,6 +41,30 @@ export const RUTAS: Ruta[] = [
     servicio: 'pedidos',
     destino: (m) => `/pedidos/${m[1]}`,
     acceso: ['CLIENTE', 'ADMIN'],
+  },
+  // Catálogo: el menú es público (con caché en el servicio); administrar productos es solo de COMERCIO,
+  // y de quién es cada producto lo decide el servicio de catálogo (uno ajeno → 404).
+  {
+    metodo: 'GET',
+    patron: /^\/api\/comercios\/([A-Za-z0-9-]+)\/productos$/,
+    servicio: 'catalogo',
+    destino: (m) => `/comercios/${m[1]}/productos`,
+    acceso: 'publica',
+  },
+  { metodo: 'POST', patron: /^\/api\/productos$/, servicio: 'catalogo', destino: () => '/productos', acceso: ['COMERCIO'] },
+  {
+    metodo: 'PATCH',
+    patron: /^\/api\/productos\/([A-Za-z0-9-]+)$/,
+    servicio: 'catalogo',
+    destino: (m) => `/productos/${m[1]}`,
+    acceso: ['COMERCIO'],
+  },
+  {
+    metodo: 'DELETE',
+    patron: /^\/api\/productos\/([A-Za-z0-9-]+)$/,
+    servicio: 'catalogo',
+    destino: (m) => `/productos/${m[1]}`,
+    acceso: ['COMERCIO'],
   },
 ];
 
