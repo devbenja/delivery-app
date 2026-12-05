@@ -2,7 +2,9 @@
 // Vive en el schema `pedidos` de Postgres (lo define el parámetro ?schema=pedidos de DATABASE_URL).
 
 generator client {
-  provider = "prisma-client-js"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {

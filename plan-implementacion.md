@@ -61,6 +61,9 @@
 │   ├── /admin-web                 # React (Vite) - Panel administrativo
 │   └── /pixel-dashboard           # Tablero Pixel Art de monitoreo del equipo
 │
+├── /packages                      # Código compartido entre servicios
+│   └── /shared                    # Validación contra /contracts + errores Problem Details
+│
 ├── /services                      # Microservicios en NestJS
 │   ├── /gateway                   # API Gateway (Auth, Proxy y WebSockets)
 │   ├── /pedidos                   # Máquina de estados del pedido + Outbox
@@ -121,10 +124,10 @@
 
 **Objetivo:** Saber quién es quién en el marketplace (Cliente, Dueño de Restaurante o Repartidor).
 
-- [ ] Concepto explicado: *¿Cómo viaja tu identidad en un token JWT sin tener que consultar la base de datos en cada clic?*
-- [ ] Servicio NestJS de `usuarios` con registro y login.
-- [ ] Contraseñas encriptadas con algoritmos seguros (Bcrypt/Argon2).
-- [ ] Emisión de JWT con el rol correspondiente del usuario.
+- [x] Concepto explicado: *¿Cómo viaja tu identidad en un token JWT sin tener que consultar la base de datos en cada clic?*
+- [x] Servicio NestJS de `usuarios` con registro y login (contrato: [`contracts/api/usuarios.openapi.yaml`](contracts/api/usuarios.openapi.yaml)).
+- [x] Contraseñas protegidas con un hash seguro (Argon2id con parámetros OWASP).
+- [x] Emisión de JWT (RS256) con el rol correspondiente del usuario y ruta protegida `/usuarios/me` (24 tests de integración en verde).
 
 > **¿Qué aprenderás en esta fase?**
 > Autenticación moderna con tokens y cómo proteger rutas según el tipo de usuario.

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ProblemDetailsFilter } from './common/problem-details';
+import { ProblemDetailsFilter } from '@delivery/shared';
 import { AppConfig } from './config';
 
 /** Construye la app sin escuchar en un puerto: la usan main.ts y los tests. */

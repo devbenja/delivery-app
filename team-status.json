@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 1,
-  "phase_title": "Fase 1 — Servicio de Pedidos + Outbox (completada)",
-  "last_updated": "2026-12-05T19:43:50Z",
+  "current_phase": 2,
+  "phase_title": "Fase 2 — Usuarios y Autenticación (completada)",
+  "last_updated": "2026-12-05T20:44:06Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Fase 1 completada: tests en verde y checkpoint aprobado",
-      "status_label": "Fase 1 OK",
-      "dialog_bubble": "Si RabbitMQ se cae, el pedido se guarda igual y el aviso espera en la bandeja."
+      "current_task": "Fase 2 completada: tests en verde y checkpoint aprobado",
+      "status_label": "Fase 2 OK",
+      "dialog_bubble": "La firma es el sello de la pulsera: si cambias el rol, el sello ya no coincide."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 1 cerrada. Esperando luz verde del Tech Lead",
+      "current_task": "Fase 2 cerrada. Esperando luz verde del Tech Lead",
       "status_label": "Asesorando",
-      "dialog_bubble": "¡Checkpoint aprobado! Fase 1 completada."
+      "dialog_bubble": "¡Checkpoint aprobado! Fase 2 completada."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Fase 1 terminada, esperando la siguiente fase",
+      "current_task": "Refactor terminado: paquete compartido y contrato de usuarios 0.1.1",
       "status_label": "En espera",
-      "dialog_bubble": "Servicio de pedidos listo y en verde."
+      "dialog_bubble": "Un solo validador de contratos para todos. Pedidos 17/17 y usuarios 24/24 en verde."
     }
   },
   "tasks": [
@@ -119,11 +119,67 @@
       "phase": 1,
       "assignee": "humano",
       "status": "done"
+    },
+    {
+      "id": "t-013",
+      "title": "Contrato de usuarios y autenticación (OpenAPI)",
+      "phase": 2,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-014",
+      "title": "Aprobar contrato de la Fase 2",
+      "phase": 2,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-015",
+      "title": "Tests de integración de usuarios (en rojo)",
+      "phase": 2,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-016",
+      "title": "Servicio NestJS usuarios: registro y login con Argon2",
+      "phase": 2,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-017",
+      "title": "Emisión de JWT con rol y ruta protegida /usuarios/me",
+      "phase": 2,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-018",
+      "title": "Checkpoint pedagógico: JWT y hashing de contraseñas",
+      "phase": 2,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-019",
+      "title": "Contrato usuarios: quitar header Location del registro",
+      "phase": 2,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-020",
+      "title": "Refactor: paquete compartido packages/shared (validador + Problem Details)",
+      "phase": 2,
+      "assignee": "agente_2",
+      "status": "done"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests de integración de pedidos en verde: crear un pedido guarda el pedido y su evento en la misma transacción, y el worker publica pedido.creado.v1 en RabbitMQ.",
-    "condition_pedagogic": "Explicar con tus palabras el problema de la doble escritura y cómo lo resuelve la tabla outbox.",
+    "condition_technical": "Tests de integración de usuarios en verde: registro con contraseña hasheada, login que emite un JWT con el rol y ruta protegida que rechaza tokens inválidos o vencidos.",
+    "condition_pedagogic": "Explicar con tus palabras cómo viaja la identidad en un JWT sin consultar la base de datos en cada clic, y por qué nunca guardamos la contraseña tal cual.",
     "passed": true
   }
 }

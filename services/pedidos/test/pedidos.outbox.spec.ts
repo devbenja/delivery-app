@@ -1,10 +1,10 @@
 // Tests de integración del worker Outbox contra contracts/events/pedidos.asyncapi.yaml
 import { INestApplication } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../src/generated/prisma/client';
 import amqp, { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
 import request from 'supertest';
 import { inject } from 'vitest';
-import { pedidosEventsContract } from '../src/contracts/contract-validator';
+import { contratoEventos } from '@delivery/shared';
 import { esperarHasta, pedidoValido, startApp, testDb } from './support/helpers';
 
 const EXCHANGE = 'delivery.events';
@@ -15,7 +15,7 @@ describe('Worker Outbox → RabbitMQ', () => {
   let conexion: ChannelModel;
   let canal: Channel;
   const recibidos: ConsumeMessage[] = [];
-  const contrato = pedidosEventsContract();
+  const contrato = contratoEventos('pedidos.asyncapi.yaml');
 
   beforeAll(async () => {
     db = testDb();

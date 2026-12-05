@@ -57,3 +57,6 @@ coverage/
 .idea/
 *.sublime-project
 *.sublime-workspace
+
+# Clientes Prisma generados (cada servicio genera el suyo con `pnpm prisma:generate`)
+services/*/src/generated/

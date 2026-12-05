@@ -1,0 +1,268 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Usuarios
+  version: 0.1.1
+  description: |
+    API REST del microservicio `usuarios` (Fase 2): registro, login y consulta del usuario autenticado.
+
+    Convenciones:
+    - Las fechas van en ISO 8601 UTC.
+    - Los errores siguen el formato Problem Details (RFC 9457), igual que el servicio de pedidos.
+    - El email se guarda normalizado (sin espacios y en minúsculas) y es único.
+
+    Seguridad:
+    - Las contraseñas se guardan con **Argon2id** (un hash lento a propósito, con sal distinta por usuario). Nunca se guardan ni se devuelven tal cual.
+    - El login emite un **JWT firmado con RS256** (clave privada en este servicio, clave pública para verificar).
+      Ver el esquema `ClaimsJWT` para su contenido. Validez: 1 hora. En esta fase no hay refresh token: al vencer, se vuelve a iniciar sesión.
+    - Ante credenciales inválidas siempre se responde el mismo 401, exista o no el email, para no revelar quién tiene cuenta.
+
+servers:
+  - url: http://localhost:3002
+    description: Desarrollo local
+
+tags:
+  - name: auth
+  - name: usuarios
+
+paths:
+  /auth/registro:
+    post:
+      operationId: registrarUsuario
+      summary: Crear una cuenta
+      description: |
+        Crea un usuario con rol `CLIENTE`, `COMERCIO` o `REPARTIDOR`.
+        El rol `ADMIN` no se puede auto-asignar desde este endpoint.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistroRequest'
+      responses:
+        '201':
+          description: |
+            Usuario creado (sin datos sensibles). No incluye header `Location` porque este
+            servicio no expone `GET /usuarios/{id}`; para ver tus datos usa `GET /usuarios/me`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '409':
+          description: Ya existe una cuenta con ese email
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /auth/login:
+    post:
+      operationId: iniciarSesion
+      summary: Iniciar sesión y obtener un JWT
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credenciales correctas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /usuarios/me:
+    get:
+      operationId: obtenerUsuarioActual
+      summary: Datos del usuario dueño del token
+      description: Ruta protegida. Sirve para comprobar que el token es válido y saber quién lo envió.
+      tags: [usuarios]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Usuario autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Rol:
+      type: string
+      enum: [CLIENTE, COMERCIO, REPARTIDOR, ADMIN]
+
+    RolRegistrable:
+      type: string
+      description: Roles que una persona puede elegir al registrarse (ADMIN queda excluido).
+      enum: [CLIENTE, COMERCIO, REPARTIDOR]
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      example: benja@example.com
+
+    RegistroRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, nombre, rol]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Mínimo 8 caracteres. El máximo evita que un texto gigante sature el cálculo del hash.
+          example: una-clave-larga-y-unica
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Benja
+        rol:
+          $ref: '#/components/schemas/RolRegistrable'
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_in, usuario]
+      properties:
+        access_token:
+          type: string
+          description: JWT firmado con RS256. Su contenido sigue el esquema `ClaimsJWT`.
+          example: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1YjFlMmYzYSJ9.firma
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: integer
+          description: Segundos de validez del token.
+          example: 3600
+        usuario:
+          $ref: '#/components/schemas/Usuario'
+
+    Usuario:
+      type: object
+      required: [id, email, nombre, rol, creado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          $ref: '#/components/schemas/Email'
+        nombre:
+          type: string
+          example: Benja
+        rol:
+          $ref: '#/components/schemas/Rol'
+        creado_en:
+          type: string
+          format: date-time
+
+    ClaimsJWT:
+      type: object
+      description: |
+        Contenido (payload) del `access_token`. Es legible por cualquiera (no está cifrado, solo firmado):
+        por eso nunca lleva datos sensibles.
+      required: [sub, rol, iss, aud, iat, exp]
+      properties:
+        sub:
+          type: string
+          format: uuid
+          description: Id del usuario.
+        rol:
+          $ref: '#/components/schemas/Rol'
+        iss:
+          type: string
+          const: delivery-app/usuarios
+          description: Quién emitió el token.
+        aud:
+          type: string
+          const: delivery-app
+          description: Para quién es válido el token.
+        iat:
+          type: integer
+          description: Emitido en (segundos Unix).
+        exp:
+          type: integer
+          description: Vence en (segundos Unix).
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Datos inválidos
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+        errores:
+          type: array
+          description: Detalle por campo (solo en errores de validación)
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+                example: password
+              mensaje:
+                type: string
+                example: debe tener al menos 8 caracteres
+
+  responses:
+    ErrorValidacion:
+      description: El cuerpo no cumple el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Credenciales inválidas, o token ausente, mal formado, con firma inválida o vencido
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

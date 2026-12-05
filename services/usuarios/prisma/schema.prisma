@@ -1,0 +1,34 @@
+// Modelo de datos del servicio de usuarios.
+// Vive en el schema `usuarios` de Postgres (lo define el parámetro ?schema=usuarios de DATABASE_URL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  CLIENTE
+  COMERCIO
+  REPARTIDOR
+  ADMIN
+
+  @@map("rol")
+}
+
+model Usuario {
+  id            String   @id @db.Uuid
+  email         String   @unique // siempre guardado en minúsculas
+  passwordHash  String   @map("password_hash") // Argon2id: incluye algoritmo, parámetros y sal
+  nombre        String
+  rol           Rol
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("usuarios")
+}

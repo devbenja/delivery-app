@@ -1,4 +1,4 @@
-import type { Pedido, PedidoItem } from '@prisma/client';
+import type { Pedido, PedidoItem } from '../generated/prisma/client';
 import { DireccionDto, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';
 
 type PedidoConItems = Pedido & { items: PedidoItem[] };

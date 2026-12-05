@@ -17,7 +17,7 @@ OutboxWorker (cada OUTBOX_POLL_MS) ──► lee outbox_events pendientes
                                      ──► marca published_at
 ```
 
-- El cuerpo de las solicitudes se valida **directamente contra el YAML del contrato** (`src/contracts/contract-validator.ts`): si el contrato cambia, la validación cambia con él.
+- El cuerpo de las solicitudes se valida **directamente contra el YAML del contrato** con el paquete compartido [`@delivery/shared`](../../packages/shared): si el contrato cambia, la validación cambia con él.
 - Si RabbitMQ está caído, los pedidos se siguen creando; los eventos esperan en la outbox (`attempts`, `last_error`) y salen cuando vuelve.
 - Entrega **al menos una vez**: un evento puede llegar repetido; los consumidores deduplican por `event_id`.
 
@@ -26,6 +26,7 @@ OutboxWorker (cada OUTBOX_POLL_MS) ──► lee outbox_events pendientes
 | Tarea | Comando |
 | :--- | :--- |
 | Primera vez: crear `.env` | `copy .env.example .env` |
+| Regenerar el cliente Prisma (también corre solo en `pnpm install`) | `pnpm prisma:generate` |
 | Crear/actualizar tablas en el Postgres local | `pnpm db:migrate` |
 | Desarrollo con recarga | `pnpm start:dev` |
 | Tests de integración (necesita Docker) | `pnpm test` |

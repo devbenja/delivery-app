@@ -1,8 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { ValidacionFallida } from '../common/problem-details';
+import { contratoApi, ValidacionFallida } from '@delivery/shared';
 import { traceIdDesde } from '../common/trace';
-import { pedidosApiContract } from '../contracts/contract-validator';
 import { PedidosService } from './pedidos.service';
 import { CrearPedidoDto, PedidoDto } from './pedidos.types';
 
@@ -10,7 +9,7 @@ const UUID = { type: 'string', format: 'uuid' } as const;
 
 @Controller('pedidos')
 export class PedidosController {
-  private readonly contrato = pedidosApiContract();
+  private readonly contrato = contratoApi('pedidos.openapi.yaml');
 
   constructor(private readonly pedidos: PedidosService) {}
 

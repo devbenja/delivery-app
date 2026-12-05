@@ -1,15 +1,15 @@
 // Tests de integración de la API REST contra contracts/api/pedidos.openapi.yaml
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../src/generated/prisma/client';
 import request from 'supertest';
-import { pedidosApiContract } from '../src/contracts/contract-validator';
+import { contratoApi } from '@delivery/shared';
 import { pedidoValido, startApp, testDb } from './support/helpers';
 
 describe('API de pedidos', () => {
   let app: INestApplication;
   let db: PrismaClient;
-  const contrato = pedidosApiContract();
+  const contrato = contratoApi('pedidos.openapi.yaml');
 
   beforeAll(async () => {
     app = await startApp();

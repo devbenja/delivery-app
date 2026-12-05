@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { ValidacionFallida } from '../common/problem-details';
+import { ValidacionFallida } from '@delivery/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { aPedidoDto, sobrePedidoCreado } from './pedidos.mapper';
 import { CrearPedidoDto, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';

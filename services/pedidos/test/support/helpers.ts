@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../../src/generated/prisma/client';
 import { inject } from 'vitest';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
