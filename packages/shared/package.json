@@ -2,10 +2,12 @@
   "name": "@delivery/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Piezas comunes de los microservicios: validación contra /contracts y errores Problem Details",
+  "description": "Piezas comunes de los microservicios: validación contra /contracts, errores Problem Details y verificación de JWT",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "postinstall": "tsc -p tsconfig.json"
@@ -13,6 +15,7 @@
   "dependencies": {
     "ajv": "^8.17.0",
     "ajv-formats": "^3.0.0",
+    "jose": "^6.0.0",
     "yaml": "^2.6.0"
   },
   "peerDependencies": {

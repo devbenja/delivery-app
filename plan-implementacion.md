@@ -138,9 +138,9 @@
 
 **Objetivo:** Crear la puerta de entrada única para no exponer todos los microservicios directamente a internet.
 
-- [ ] Concepto explicado: *¿Por qué una app móvil debe hablar con un solo punto central en vez de con 6 servidores distintos?*
-- [ ] Servicio NestJS `gateway` que redirige el tráfico a `pedidos` y `usuarios`.
-- [ ] Validación de tokens JWT en la puerta de entrada (si el token no es válido, no pasa).
+- [x] Concepto explicado: *¿Por qué una app móvil debe hablar con un solo punto central en vez de con 6 servidores distintos?*
+- [x] Servicio NestJS `gateway` que redirige el tráfico a `pedidos` y `usuarios` (contrato: [`contracts/api/gateway.openapi.yaml`](contracts/api/gateway.openapi.yaml)).
+- [x] Validación de tokens JWT y roles en la puerta de entrada: si el token no es válido, no pasa (18 tests de integración en verde).
 
 > **¿Qué aprenderás en esta fase?**
 > El rol fundamental de un API Gateway y el filtrado de seguridad centralizado.

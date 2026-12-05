@@ -12,6 +12,9 @@ POST /auth/login    ──► busca por email ──► verifica el hash ──�
 GET  /usuarios/me   ──► JwtAuthGuard verifica firma + vencimiento + emisor + audiencia ──► devuelve el usuario
 ```
 
+- **Un solo verificador:** `JwtAuthGuard` y `VerificadorJwt` vienen de [`@delivery/shared`](../../packages/shared), los mismos que usan el gateway y pedidos. Este servicio es el único que **firma** (`TokenService`).
+- **Solo localhost:** escucha en `HOST=127.0.0.1`; desde otra máquina se entra por el gateway (que además limita los intentos de login y registro).
+
 - **Validación y errores:** contra el YAML del contrato y en formato Problem Details, con el paquete compartido [`@delivery/shared`](../../packages/shared).
 - **Contraseñas:** Argon2id con los parámetros mínimos de OWASP (19 MiB, 2 iteraciones, 1 hilo). El hash guarda dentro la sal y los parámetros.
 - **Tokens:** se firman con la clave **privada** (`keys/jwt-private.pem`) y se verifican con la **pública**. Solo se acepta RS256, así que tokens con `alg: none` u otro algoritmo se rechazan.

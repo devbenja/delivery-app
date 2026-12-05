@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: API Gateway (API pública de Delivery App)
+  version: 0.2.0
+  description: |
+    Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
+    hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
+
+    | Ruta pública                | Servicio interno | Ruta interna            | Acceso                     |
+    | :-------------------------- | :--------------- | :---------------------- | :------------------------- |
+    | `POST /api/auth/registro`   | usuarios         | `POST /auth/registro`   | Pública                    |
+    | `POST /api/auth/login`      | usuarios         | `POST /auth/login`      | Pública                    |
+    | `GET  /api/usuarios/me`     | usuarios         | `GET  /usuarios/me`     | Cualquier usuario con token |
+    | `POST /api/pedidos`         | pedidos          | `POST /pedidos`         | Solo rol `CLIENTE`         |
+    | `GET  /api/pedidos/{id}`    | pedidos          | `GET  /pedidos/{id}`    | Roles `CLIENTE` y `ADMIN`  |
+
+    Reglas de la puerta:
+    - **Token:** en las rutas protegidas el gateway verifica el JWT (firma RS256 con la clave pública del servicio
+      de usuarios, emisor, audiencia y vencimiento) **antes** de llamar al servicio. Sin token válido → 401 y la
+      solicitud nunca llega al servicio.
+    - **Rol:** si el rol del token no está permitido en la ruta → 403.
+    - **Identidad:** en `POST /api/pedidos`, el `cliente_id` del cuerpo debe ser el `sub` del token. Así nadie
+      puede crear pedidos a nombre de otro → 403.
+    - **Propiedad:** el gateway no sabe de quién es cada pedido; eso lo decide el servicio de pedidos (un pedido
+      ajeno → 404). Los servicios vuelven a verificar el token por su cuenta: el gateway es la primera barrera,
+      no la única.
+    - **Límite de intentos:** `POST /api/auth/login` y `POST /api/auth/registro` comparten un límite por IP
+      (por defecto 10 solicitudes por minuto, ventana fija). Pasado el límite → 429 con `Retry-After` (segundos),
+      y la solicitud no llega a usuarios. Frena a quien prueba contraseñas por fuerza bruta.
+    - **Reenvío:** el cuerpo, el `Authorization` y el `traceparent` se reenvían tal cual; la respuesta del servicio
+      vuelve sin cambios (código, cuerpo y headers), salvo `Location`, que se reescribe con el prefijo `/api`.
+    - **Fallas:** si el servicio está caído → 502; si no responde a tiempo (10 s) → 504.
+
+    Los esquemas de datos se toman de los contratos de cada servicio (no se duplican aquí).
+
+servers:
+  - url: http://localhost:3000
+    description: Desarrollo local
+
+tags:
+  - name: auth
+  - name: usuarios
+  - name: pedidos
+
+paths:
+  /api/auth/registro:
+    post:
+      operationId: gatewayRegistrarUsuario
+      summary: Crear una cuenta (→ usuarios)
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './usuarios.openapi.yaml#/components/schemas/RegistroRequest'
+      responses:
+        '201':
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: './usuarios.openapi.yaml#/components/schemas/Usuario'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+        '429':
+          $ref: '#/components/responses/DemasiadosIntentos'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/auth/login:
+    post:
+      operationId: gatewayIniciarSesion
+      summary: Iniciar sesión y obtener un JWT (→ usuarios)
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './usuarios.openapi.yaml#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credenciales correctas
+          content:
+            application/json:
+              schema:
+                $ref: './usuarios.openapi.yaml#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '429':
+          $ref: '#/components/responses/DemasiadosIntentos'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/usuarios/me:
+    get:
+      operationId: gatewayObtenerUsuarioActual
+      summary: Datos del usuario dueño del token (→ usuarios)
+      tags: [usuarios]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, COMERCIO, REPARTIDOR, ADMIN]
+      responses:
+        '200':
+          description: Usuario autenticado
+          content:
+            application/json:
+              schema:
+                $ref: './usuarios.openapi.yaml#/components/schemas/Usuario'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos:
+    post:
+      operationId: gatewayCrearPedido
+      summary: Crear un pedido (→ pedidos)
+      description: Solo rol `CLIENTE`, y solo a su propio nombre (`cliente_id` = `sub` del token).
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './pedidos.openapi.yaml#/components/schemas/CrearPedidoRequest'
+      responses:
+        '201':
+          description: Pedido creado
+          headers:
+            Location:
+              description: URL pública del pedido creado
+              schema:
+                type: string
+                example: /api/pedidos/0b6f1c1e-6a7c-4a59-9d2b-6f3e8f2a1c10
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos/{pedidoId}:
+    get:
+      operationId: gatewayObtenerPedido
+      summary: Obtener un pedido por id (→ pedidos)
+      description: |
+        `CLIENTE` solo ve sus pedidos (uno ajeno → 404, decidido por el servicio de pedidos); `ADMIN` ve todos.
+        `COMERCIO` y `REPARTIDOR` → 403 hasta que existan sus relaciones con el pedido.
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, ADMIN]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pedido encontrado
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: El `access_token` que devuelve `POST /api/auth/login`.
+
+  responses:
+    ErrorValidacion:
+      description: La solicitud no cumple el contrato del servicio
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    NoAutenticado:
+      description: Credenciales inválidas, o token ausente, mal formado, con firma inválida o vencido
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    Prohibido:
+      description: Token válido, pero tu rol no puede usar esta ruta o intentas actuar a nombre de otro usuario
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    Conflicto:
+      description: Ya existe un recurso con esos datos (p. ej. email ya registrado)
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    NoEncontrado:
+      description: El recurso no existe
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    DemasiadosIntentos:
+      description: 429 — demasiados intentos desde esta IP; reintentar después de `Retry-After` segundos
+      headers:
+        Retry-After:
+          description: Segundos hasta que se vuelve a aceptar solicitudes
+          schema:
+            type: integer
+            minimum: 1
+            example: 42
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    ServicioNoDisponible:
+      description: 502 — el servicio interno está caído o no se puede contactar
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+    ServicioSinRespuesta:
+      description: 504 — el servicio interno no respondió en 10 segundos
+      content:
+        application/problem+json:
+          schema:
+            $ref: './pedidos.openapi.yaml#/components/schemas/Problema'

@@ -1,0 +1,304 @@
+// Tests de integración del API Gateway contra contracts/api/gateway.openapi.yaml
+// Los microservicios se reemplazan por stubs: así vemos exactamente qué les llega (o que no les llega nada).
+import { randomUUID } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { buildApp } from '../src/app.factory';
+import { AppConfig } from '../src/config';
+import { StubUpstream } from './support/stub-upstream';
+import { emitirToken, generarClaves } from './support/tokens';
+
+describe('API Gateway', () => {
+  const claves = generarClaves();
+  let usuarios: StubUpstream;
+  let pedidos: StubUpstream;
+  let app: INestApplication;
+
+  async function crearGateway(overrides: Partial<AppConfig> = {}) {
+    const gateway = await buildApp({
+      port: 0,
+      usuariosUrl: usuarios.url,
+      pedidosUrl: pedidos.url,
+      jwtPublicKeyPem: claves.publicKey,
+      upstreamTimeoutMs: 500,
+      // Alto en la suite general; los tests del límite crean su propio gateway con un límite chico.
+      limiteAuth: { maximo: 1000, ventanaMs: 60_000 },
+      ...overrides,
+    });
+    await gateway.init();
+    return gateway;
+  }
+
+  beforeAll(async () => {
+    usuarios = await new StubUpstream().iniciar();
+    pedidos = await new StubUpstream().iniciar();
+    app = await crearGateway();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await Promise.all([usuarios?.detener(), pedidos?.detener()]);
+  });
+
+  beforeEach(() => {
+    usuarios.reiniciar();
+    pedidos.reiniciar();
+  });
+
+  const http = () => request(app.getHttpServer());
+  const tokenDe = async (rol: string, sub?: string) => emitirToken(claves.privateKey, { rol, sub });
+
+  const esperarProblema = (res: request.Response, status: number) => {
+    expect(res.status).toBe(status);
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(res.body).toMatchObject({ status, title: expect.any(String) });
+  };
+
+  const pedidoDe = (clienteId: string) => ({
+    cliente_id: clienteId,
+    comercio_id: randomUUID(),
+    moneda: 'ARS',
+    items: [{ producto_id: randomUUID(), nombre: 'Pizza', cantidad: 1, precio_unitario_centavos: 1000 }],
+    direccion_entrega: { calle: 'Av. Siempre Viva 742', lat: -34.6, lng: -58.4 },
+  });
+
+  describe('enrutamiento: cada ruta pública llega al servicio correcto', () => {
+    it('POST /api/auth/registro → usuarios POST /auth/registro, sin token, con el cuerpo intacto', async () => {
+      usuarios.responder({ status: 201, body: { id: 'u1', email: 'benja@example.com' } });
+      const cuerpo = { email: 'benja@example.com', password: 'una-clave-larga', nombre: 'Benja', rol: 'CLIENTE' };
+
+      const res = await http().post('/api/auth/registro').send(cuerpo);
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ id: 'u1', email: 'benja@example.com' });
+      expect(usuarios.recibidas).toHaveLength(1);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'POST', url: '/auth/registro', body: cuerpo });
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('POST /api/auth/login → usuarios POST /auth/login, sin token', async () => {
+      usuarios.responder({ status: 200, body: { access_token: 'x', token_type: 'Bearer' } });
+
+      const res = await http().post('/api/auth/login').send({ email: 'benja@example.com', password: 'clave' });
+
+      expect(res.status).toBe(200);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'POST', url: '/auth/login' });
+    });
+
+    it('GET /api/usuarios/me → usuarios GET /usuarios/me, reenviando el Authorization', async () => {
+      const { token } = await tokenDe('REPARTIDOR');
+      usuarios.responder({ status: 200, body: { id: 'u1' } });
+
+      const res = await http().get('/api/usuarios/me').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'GET', url: '/usuarios/me' });
+      expect(usuarios.recibidas[0].headers.authorization).toBe(`Bearer ${token}`);
+    });
+
+    it('POST /api/pedidos → pedidos POST /pedidos, reenvía traceparent y reescribe Location con /api', async () => {
+      const { token, sub } = await tokenDe('CLIENTE');
+      const traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+      pedidos.responder({ status: 201, headers: { location: '/pedidos/p-123' }, body: { id: 'p-123', estado: 'CREADO' } });
+
+      const res = await http()
+        .post('/api/pedidos')
+        .set('Authorization', `Bearer ${token}`)
+        .set('traceparent', traceparent)
+        .send(pedidoDe(sub));
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ id: 'p-123', estado: 'CREADO' });
+      expect(res.headers.location).toBe('/api/pedidos/p-123');
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'POST', url: '/pedidos', body: expect.objectContaining({ cliente_id: sub }) });
+      expect(pedidos.recibidas[0].headers.traceparent).toBe(traceparent);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
+    it('GET /api/pedidos/{id} → pedidos GET /pedidos/{id}', async () => {
+      const { token } = await tokenDe('CLIENTE');
+      const id = randomUUID();
+      pedidos.responder({ status: 200, body: { id } });
+
+      const res = await http().get(`/api/pedidos/${id}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: `/pedidos/${id}` });
+    });
+
+    it('devuelve los errores del servicio sin cambiarlos (código, cuerpo y content-type)', async () => {
+      const { token, sub } = await tokenDe('CLIENTE');
+      const problema = { type: 'about:blank', title: 'Datos inválidos', status: 400, errores: [{ campo: 'items', mensaje: 'x' }] };
+      pedidos.responder({ status: 400, headers: { 'content-type': 'application/problem+json' }, body: problema });
+
+      const res = await http().post('/api/pedidos').set('Authorization', `Bearer ${token}`).send({ cliente_id: sub });
+
+      expect(res.status).toBe(400);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+      expect(res.body).toEqual(problema);
+    });
+
+    it('una ruta que no existe responde 404 sin llamar a ningún servicio', async () => {
+      const res = await http().get('/api/ruta-inexistente');
+
+      esperarProblema(res, 404);
+      expect(usuarios.recibidas).toHaveLength(0);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('los servicios internos no se exponen: /pedidos sin /api no existe en el gateway', async () => {
+      esperarProblema(await http().get(`/pedidos/${randomUUID()}`), 404);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('seguridad en la puerta: lo que se rechaza nunca llega al servicio', () => {
+    it('ruta protegida sin token → 401 con WWW-Authenticate', async () => {
+      const res = await http().get('/api/usuarios/me');
+
+      esperarProblema(res, 401);
+      expect(res.headers['www-authenticate']).toMatch(/^Bearer/);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
+    it('token vencido → 401', async () => {
+      const { token } = await emitirToken(claves.privateKey, { exp: Math.floor(Date.now() / 1000) - 60 });
+
+      esperarProblema(await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`), 401);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('token firmado con otra clave (pulsera falsa) → 401', async () => {
+      const { token } = await emitirToken(generarClaves().privateKey, { rol: 'ADMIN' });
+
+      esperarProblema(await http().get('/api/usuarios/me').set('Authorization', `Bearer ${token}`), 401);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
+    it('token para otra audiencia → 401', async () => {
+      const { token } = await emitirToken(claves.privateKey, { aud: 'otra-app' });
+
+      esperarProblema(await http().get('/api/usuarios/me').set('Authorization', `Bearer ${token}`), 401);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
+    it.each(['REPARTIDOR', 'COMERCIO', 'ADMIN'])('rol %s no puede crear pedidos → 403', async (rol) => {
+      const { token, sub } = await tokenDe(rol);
+
+      esperarProblema(await http().post('/api/pedidos').set('Authorization', `Bearer ${token}`).send(pedidoDe(sub)), 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('un ADMIN puede consultar pedidos (pedidos decide qué ve cada uno)', async () => {
+      const { token } = await tokenDe('ADMIN');
+      pedidos.responder({ status: 200, body: { id: 'p-1' } });
+
+      const res = await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas).toHaveLength(1);
+    });
+
+    it.each(['COMERCIO', 'REPARTIDOR'])('rol %s todavía no puede consultar pedidos → 403', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`), 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('un CLIENTE no puede crear pedidos a nombre de otro cliente → 403', async () => {
+      const { token } = await tokenDe('CLIENTE');
+
+      const res = await http().post('/api/pedidos').set('Authorization', `Bearer ${token}`).send(pedidoDe(randomUUID()));
+
+      esperarProblema(res, 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('límite de intentos en login y registro (anti fuerza bruta)', () => {
+    const login = (gateway: INestApplication) =>
+      request(gateway.getHttpServer()).post('/api/auth/login').send({ email: 'benja@example.com', password: 'adivinando' });
+
+    it('pasado el máximo responde 429 con Retry-After, y lo rechazado no llega a usuarios', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 3, ventanaMs: 60_000 } });
+      try {
+        usuarios.responder({ status: 401, body: { status: 401, title: 'Credenciales inválidas' } });
+        for (let i = 0; i < 3; i++) expect((await login(gateway)).status).toBe(401);
+
+        const res = await login(gateway);
+
+        esperarProblema(res, 429);
+        const espera = Number(res.headers['retry-after']);
+        expect(Number.isInteger(espera)).toBe(true);
+        expect(espera).toBeGreaterThan(0);
+        expect(espera).toBeLessThanOrEqual(60);
+        expect(usuarios.recibidas).toHaveLength(3);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('login y registro comparten el contador: es la misma puerta', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 2, ventanaMs: 60_000 } });
+      try {
+        await login(gateway);
+        await request(gateway.getHttpServer()).post('/api/auth/registro').send({});
+
+        esperarProblema(await request(gateway.getHttpServer()).post('/api/auth/registro').send({}), 429);
+        expect(usuarios.recibidas).toHaveLength(2);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('cuando pasa la ventana se puede volver a intentar', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 300 } });
+      try {
+        await login(gateway);
+        esperarProblema(await login(gateway), 429);
+
+        await new Promise((r) => setTimeout(r, 350));
+
+        expect((await login(gateway)).status).toBe(200);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('las rutas con token no se ven afectadas por el límite de auth', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 60_000 } });
+      try {
+        await login(gateway);
+        esperarProblema(await login(gateway), 429);
+        const { token } = await tokenDe('CLIENTE');
+
+        const res = await request(gateway.getHttpServer()).get('/api/usuarios/me').set('Authorization', `Bearer ${token}`);
+
+        expect(res.status).toBe(200);
+      } finally {
+        await gateway.close();
+      }
+    });
+  });
+
+  describe('fallas de los servicios de atrás', () => {
+    it('servicio caído → 502 Problem Details', async () => {
+      const gateway = await crearGateway({ usuariosUrl: 'http://127.0.0.1:1' });
+      try {
+        esperarProblema(await request(gateway.getHttpServer()).post('/api/auth/login').send({ email: 'a@b.com', password: 'x' }), 502);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('servicio que no responde a tiempo → 504 Problem Details', async () => {
+      const { token } = await tokenDe('CLIENTE');
+      pedidos.responder({ status: 200, body: {}, demoraMs: 2000 });
+
+      const res = await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`);
+
+      esperarProblema(res, 504);
+    });
+  });
+});

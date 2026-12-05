@@ -4,7 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '../src/generated/prisma/client';
 import request from 'supertest';
 import { contratoApi } from '@delivery/shared';
-import { pedidoValido, startApp, testDb } from './support/helpers';
+import { bearer, crearPedido, pedidoValido, startApp, testDb } from './support/helpers';
 
 describe('API de pedidos', () => {
   let app: INestApplication;
@@ -22,12 +22,13 @@ describe('API de pedidos', () => {
   });
 
   const http = () => request(app.getHttpServer());
+  const crear = (body: object = pedidoValido()) => crearPedido(app, body);
 
   describe('POST /pedidos', () => {
     it('crea el pedido en estado CREADO y responde 201 cumpliendo el contrato', async () => {
       const body = pedidoValido();
 
-      const res = await http().post('/pedidos').send(body);
+      const res = await crear(body);
 
       expect(res.status).toBe(201);
       expect(contrato.validar('Pedido', res.body)).toEqual({ ok: true });
@@ -44,14 +45,14 @@ describe('API de pedidos', () => {
     });
 
     it('calcula el total en el servidor: 2 × 1250 + 1 × 800 = 3300 centavos', async () => {
-      const res = await http().post('/pedidos').send(pedidoValido());
+      const res = await crear();
 
       expect(res.status).toBe(201);
       expect(res.body.total_centavos).toBe(3300);
     });
 
     it('rechaza un pedido sin items con 400 Problem Details y el detalle del campo', async () => {
-      const res = await http().post('/pedidos').send({ ...pedidoValido(), items: [] });
+      const res = await crear({ ...pedidoValido(), items: [] });
 
       expect(res.status).toBe(400);
       expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
@@ -63,7 +64,7 @@ describe('API de pedidos', () => {
       const body = pedidoValido();
       body.items[1].cantidad = 0;
 
-      const res = await http().post('/pedidos').send(body);
+      const res = await crear(body);
 
       expect(res.status).toBe(400);
       expect(res.body.errores).toEqual(expect.arrayContaining([expect.objectContaining({ campo: 'items[1].cantidad' })]));
@@ -72,14 +73,14 @@ describe('API de pedidos', () => {
     it('rechaza campos obligatorios faltantes', async () => {
       const { comercio_id: _omitido, ...sinComercio } = pedidoValido();
 
-      const res = await http().post('/pedidos').send(sinComercio);
+      const res = await crear(sinComercio);
 
       expect(res.status).toBe(400);
       expect(res.body.errores).toEqual(expect.arrayContaining([expect.objectContaining({ campo: 'comercio_id' })]));
     });
 
     it('rechaza propiedades que no están en el contrato', async () => {
-      const res = await http().post('/pedidos').send({ ...pedidoValido(), total_centavos: 1 });
+      const res = await crear({ ...pedidoValido(), total_centavos: 1 });
 
       expect(res.status).toBe(400);
       expect(res.body.errores).toEqual(expect.arrayContaining([expect.objectContaining({ campo: 'total_centavos' })]));
@@ -88,15 +89,57 @@ describe('API de pedidos', () => {
     it('no guarda nada cuando la validación falla', async () => {
       const body = { ...pedidoValido(), items: [] };
 
-      await http().post('/pedidos').send(body);
+      await crear(body);
 
+      expect(await db.pedido.count({ where: { clienteId: body.cliente_id } })).toBe(0);
+    });
+  });
+
+  describe('POST /pedidos: quién puede crear', () => {
+    it('sin token responde 401 con WWW-Authenticate y no guarda nada', async () => {
+      const body = pedidoValido();
+
+      const res = await http().post('/pedidos').send(body);
+
+      expect(res.status).toBe(401);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
+      expect(contrato.validar('Problema', res.body)).toEqual({ ok: true });
+      expect(res.headers['www-authenticate']).toMatch(/^Bearer/);
+      expect(await db.pedido.count({ where: { clienteId: body.cliente_id } })).toBe(0);
+    });
+
+    it('con un token firmado por otra clave responde 401', async () => {
+      const body = pedidoValido();
+
+      const res = await http().post('/pedidos').set('Authorization', bearer(body.cliente_id, 'CLIENTE', { falsificado: true })).send(body);
+
+      expect(res.status).toBe(401);
+      expect(res.headers['www-authenticate']).toMatch(/invalid_token/);
+    });
+
+    it('un cliente no puede crear un pedido a nombre de otro: 403 y no guarda nada', async () => {
+      const body = pedidoValido();
+
+      const res = await http().post('/pedidos').set('Authorization', bearer(randomUUID())).send(body);
+
+      expect(res.status).toBe(403);
+      expect(contrato.validar('Problema', res.body)).toEqual({ ok: true });
+      expect(await db.pedido.count({ where: { clienteId: body.cliente_id } })).toBe(0);
+    });
+
+    it.each(['COMERCIO', 'REPARTIDOR', 'ADMIN'] as const)('el rol %s no puede crear pedidos: 403', async (rol) => {
+      const body = pedidoValido();
+
+      const res = await http().post('/pedidos').set('Authorization', bearer(body.cliente_id, rol)).send(body);
+
+      expect(res.status).toBe(403);
       expect(await db.pedido.count({ where: { clienteId: body.cliente_id } })).toBe(0);
     });
   });
 
   describe('Outbox: pedido y evento en la misma transacción', () => {
     it('al crear un pedido registra exactamente un evento pedido.creado.v1 pendiente en la outbox', async () => {
-      const res = await http().post('/pedidos').send(pedidoValido());
+      const res = await crear();
 
       const eventos = await db.outboxEvent.findMany({ where: { aggregateId: res.body.id } });
       expect(eventos).toHaveLength(1);
@@ -113,7 +156,7 @@ describe('API de pedidos', () => {
       // Simulamos una falla "a mitad de camino": la tabla outbox desaparece momentáneamente.
       await db.$executeRawUnsafe('ALTER TABLE outbox_events RENAME TO outbox_events_fuera_de_servicio');
       try {
-        const res = await http().post('/pedidos').send(body);
+        const res = await crear(body);
 
         expect(res.status).toBe(500);
         expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
@@ -127,18 +170,54 @@ describe('API de pedidos', () => {
   });
 
   describe('GET /pedidos/:pedidoId', () => {
-    it('devuelve el pedido creado', async () => {
-      const creado = await http().post('/pedidos').send(pedidoValido());
+    it('el cliente dueño ve su pedido', async () => {
+      const creado = await crear();
 
-      const res = await http().get(`/pedidos/${creado.body.id}`);
+      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(creado.body.cliente_id));
 
       expect(res.status).toBe(200);
       expect(contrato.validar('Pedido', res.body)).toEqual({ ok: true });
       expect(res.body).toEqual(creado.body);
     });
 
+    it('un ADMIN ve cualquier pedido', async () => {
+      const creado = await crear();
+
+      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID(), 'ADMIN'));
+
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe(creado.body.id);
+    });
+
+    it('otro cliente recibe 404, igual que si el pedido no existiera (no revela que existe)', async () => {
+      const creado = await crear();
+
+      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID()));
+
+      expect(res.status).toBe(404);
+      expect(contrato.validar('Problema', res.body)).toEqual({ ok: true });
+      expect(JSON.stringify(res.body)).not.toContain(creado.body.cliente_id);
+    });
+
+    it.each(['COMERCIO', 'REPARTIDOR'] as const)('el rol %s todavía no puede consultar pedidos: 403', async (rol) => {
+      const creado = await crear();
+
+      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID(), rol));
+
+      expect(res.status).toBe(403);
+    });
+
+    it('sin token responde 401', async () => {
+      const creado = await crear();
+
+      const res = await http().get(`/pedidos/${creado.body.id}`);
+
+      expect(res.status).toBe(401);
+      expect(res.headers['www-authenticate']).toMatch(/^Bearer/);
+    });
+
     it('responde 404 Problem Details si el pedido no existe', async () => {
-      const res = await http().get(`/pedidos/${randomUUID()}`);
+      const res = await http().get(`/pedidos/${randomUUID()}`).set('Authorization', bearer(randomUUID(), 'ADMIN'));
 
       expect(res.status).toBe(404);
       expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
@@ -146,7 +225,7 @@ describe('API de pedidos', () => {
     });
 
     it('responde 400 si el id no es un UUID', async () => {
-      const res = await http().get('/pedidos/no-es-un-uuid');
+      const res = await http().get('/pedidos/no-es-un-uuid').set('Authorization', bearer(randomUUID()));
 
       expect(res.status).toBe(400);
       expect(res.body.errores).toEqual([expect.objectContaining({ campo: 'pedidoId' })]);

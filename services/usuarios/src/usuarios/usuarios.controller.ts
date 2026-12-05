@@ -1,6 +1,5 @@
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard, RequestAutenticado } from '../auth/jwt-auth.guard';
-import { NoAutenticado } from '@delivery/shared';
+import { JwtAuthGuard, NoAutenticado, RequestAutenticado } from '@delivery/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { aUsuarioDto, UsuarioDto } from './usuario.mapper';
 

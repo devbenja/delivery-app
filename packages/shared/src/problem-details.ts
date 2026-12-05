@@ -21,6 +21,16 @@ export class NoAutenticado extends Error {
   }
 }
 
+/** 429: demasiadas solicitudes en poco tiempo. */
+export class DemasiadosIntentos extends Error {
+  constructor(
+    /** Segundos hasta que se vuelve a aceptar solicitudes (header Retry-After). */
+    readonly reintentarEnSegundos: number,
+  ) {
+    super(`Demasiados intentos. Vuelve a intentar en ${reintentarEnSegundos} s.`);
+  }
+}
+
 export interface Problema {
   type: string;
   title: string;
@@ -44,6 +54,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
     if (exception instanceof NoAutenticado) res.setHeader('WWW-Authenticate', exception.desafio);
+    if (exception instanceof DemasiadosIntentos) res.setHeader('Retry-After', String(exception.reintentarEnSegundos));
     const problema = this.aProblema(exception);
     res.status(problema.status).type('application/problem+json').json(problema);
   }
@@ -54,6 +65,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     }
     if (exception instanceof NoAutenticado) {
       return { type: 'about:blank', title: 'No autenticado', status: 401, detail: exception.message };
+    }
+    if (exception instanceof DemasiadosIntentos) {
+      return { type: 'about:blank', title: 'Demasiados intentos', status: 429, detail: exception.message };
     }
     if (esHttpException(exception)) {
       return { type: 'about:blank', title: exception.name, status: exception.getStatus(), detail: exception.message };

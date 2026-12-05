@@ -2,10 +2,9 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '../src/generated/prisma/client';
 import amqp, { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
-import request from 'supertest';
 import { inject } from 'vitest';
 import { contratoEventos } from '@delivery/shared';
-import { esperarHasta, pedidoValido, startApp, testDb } from './support/helpers';
+import { crearPedido, esperarHasta, pedidoValido, startApp, testDb } from './support/helpers';
 
 const EXCHANGE = 'delivery.events';
 const ROUTING_KEY = 'pedido.creado.v1';
@@ -49,7 +48,7 @@ describe('Worker Outbox → RabbitMQ', () => {
 
     it('publica pedido.creado.v1 cumpliendo el contrato AsyncAPI', async () => {
       const body = pedidoValido();
-      const res = await request(app.getHttpServer()).post('/pedidos').send(body);
+      const res = await crearPedido(app, body);
       expect(res.status).toBe(201);
 
       const msg = await mensajeDelPedido(res.body.id);
@@ -67,7 +66,7 @@ describe('Worker Outbox → RabbitMQ', () => {
     });
 
     it('usa las propiedades AMQP del contrato: persistente, JSON y message_id = event_id', async () => {
-      const res = await request(app.getHttpServer()).post('/pedidos').send(pedidoValido());
+      const res = await crearPedido(app);
 
       const msg = await mensajeDelPedido(res.body.id);
       const evento = JSON.parse(msg.content.toString());
@@ -80,7 +79,7 @@ describe('Worker Outbox → RabbitMQ', () => {
     });
 
     it('marca el evento como publicado en la outbox después de enviarlo', async () => {
-      const res = await request(app.getHttpServer()).post('/pedidos').send(pedidoValido());
+      const res = await crearPedido(app);
       await mensajeDelPedido(res.body.id);
 
       const evento = await esperarHasta(async () => {
@@ -92,10 +91,7 @@ describe('Worker Outbox → RabbitMQ', () => {
 
     it('propaga el trace_id recibido en el header W3C traceparent', async () => {
       const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
-      const res = await request(app.getHttpServer())
-        .post('/pedidos')
-        .set('traceparent', `00-${traceId}-00f067aa0ba902b7-01`)
-        .send(pedidoValido());
+      const res = await crearPedido(app).set('traceparent', `00-${traceId}-00f067aa0ba902b7-01`);
 
       const msg = await mensajeDelPedido(res.body.id);
       expect(JSON.parse(msg.content.toString()).trace_id).toBe(traceId);
@@ -108,7 +104,7 @@ describe('Worker Outbox → RabbitMQ', () => {
       const appSinBroker = await startApp({ outboxWorkerEnabled: true, rabbitmqUrl: 'amqp://guest:guest@127.0.0.1:1' });
       let pedidoId: string;
       try {
-        const res = await request(appSinBroker.getHttpServer()).post('/pedidos').send(pedidoValido());
+        const res = await crearPedido(appSinBroker);
         expect(res.status).toBe(201);
         pedidoId = res.body.id;
 

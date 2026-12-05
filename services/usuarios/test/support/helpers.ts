@@ -18,6 +18,7 @@ export async function startApp(overrides: Partial<AppConfig> & Pick<AppConfig, '
   const app = await buildApp({
     databaseUrl: inject('databaseUrl'),
     port: 0,
+    host: '127.0.0.1',
     jwtTtlSeconds: 3600,
     ...overrides,
   });

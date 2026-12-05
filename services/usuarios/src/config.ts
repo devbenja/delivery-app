@@ -4,6 +4,8 @@ import path from 'node:path';
 export interface AppConfig {
   databaseUrl: string;
   port: number;
+  /** Interfaz de red donde escucha. 127.0.0.1 = solo esta máquina: desde afuera se entra por el gateway. */
+  host: string;
   /** Clave privada RS256 (PEM) con la que se firman los JWT. */
   jwtPrivateKeyPem: string;
   /** Validez del token en segundos. */
@@ -11,10 +13,6 @@ export interface AppConfig {
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
-
-/** Quién emite los tokens y para quién son válidos (claims `iss` y `aud` del contrato). */
-export const JWT_ISSUER = 'delivery-app/usuarios';
-export const JWT_AUDIENCE = 'delivery-app';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!env.DATABASE_URL) {
@@ -30,6 +28,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     databaseUrl: env.DATABASE_URL,
     port: Number(env.PORT ?? 3002),
+    host: env.HOST ?? '127.0.0.1',
     jwtPrivateKeyPem,
     jwtTtlSeconds: Number(env.JWT_TTL_SECONDS ?? 3600),
   };

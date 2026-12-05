@@ -1,13 +1,21 @@
 import { Module } from '@nestjs/common';
+import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
+import { APP_CONFIG, AppConfig } from '../config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { JwtAuthGuard } from './jwt-auth.guard';
 import { PasswordHasher } from './password-hasher';
 import { TokenService } from './token.service';
 
 @Module({
   controllers: [AuthController],
-  providers: [AuthService, PasswordHasher, TokenService, JwtAuthGuard],
-  exports: [TokenService, JwtAuthGuard],
+  providers: [
+    AuthService,
+    PasswordHasher,
+    TokenService,
+    // El verificador deriva la clave pública de la privada de este servicio.
+    { provide: VERIFICADOR_JWT, inject: [APP_CONFIG], useFactory: (c: AppConfig) => new VerificadorJwt(c.jwtPrivateKeyPem) },
+    JwtAuthGuard,
+  ],
+  exports: [VERIFICADOR_JWT, JwtAuthGuard],
 })
 export class AuthModule {}

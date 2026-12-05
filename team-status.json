@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 2,
-  "phase_title": "Fase 2 — Usuarios y Autenticación (completada)",
-  "last_updated": "2026-12-05T20:44:06Z",
+  "current_phase": 3,
+  "phase_title": "Fase 3 — API Gateway (completada)",
+  "last_updated": "2026-12-05T21:51:20Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Fase 2 completada: tests en verde y checkpoint aprobado",
-      "status_label": "Fase 2 OK",
-      "dialog_bubble": "La firma es el sello de la pulsera: si cambias el rol, el sello ya no coincide."
+      "current_task": "Revisar los contratos v0.2.0 (pedidos y gateway) y decidir el commit de la Fase 3",
+      "status_label": "Revisando contratos",
+      "dialog_bubble": "Una sola puerta pública; los servicios solo escuchan en localhost y además verifican el token por su cuenta."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,19 +20,19 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 2 cerrada. Esperando luz verde del Tech Lead",
-      "status_label": "Asesorando",
-      "dialog_bubble": "¡Checkpoint aprobado! Fase 2 completada."
+      "current_task": "Contratos v0.2.0 listos para aprobación: pedidos (auth + dueños) y gateway (roles + 429)",
+      "status_label": "Esperando aprobación",
+      "dialog_bubble": "El gateway es la primera barrera, no la única."
     },
     "agente_2": {
       "id": "agente_2",
       "name": "Agente 2 (Core Developer)",
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
-      "status": "idle",
-      "current_task": "Refactor terminado: paquete compartido y contrato de usuarios 0.1.1",
-      "status_label": "En espera",
-      "dialog_bubble": "Un solo validador de contratos para todos. Pedidos 17/17 y usuarios 24/24 en verde."
+      "status": "active",
+      "current_task": "Correcciones de la Fase 3 terminadas: 77 tests y prueba de punta a punta en verde",
+      "status_label": "Correcciones OK",
+      "dialog_bubble": "Nadie ve pedidos ajenos, nada interno escucha en la red y nadie prueba claves sin límite."
     }
   },
   "tasks": [
@@ -175,11 +175,81 @@
       "phase": 2,
       "assignee": "agente_2",
       "status": "done"
+    },
+    {
+      "id": "t-021",
+      "title": "Contrato del API Gateway (OpenAPI)",
+      "phase": 3,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-022",
+      "title": "Aprobar contrato de la Fase 3",
+      "phase": 3,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-023",
+      "title": "Tests de integración del gateway (en rojo)",
+      "phase": 3,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-024",
+      "title": "Servicio NestJS gateway: proxy a usuarios y pedidos",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-025",
+      "title": "Validación de JWT y roles en la puerta de entrada",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-026",
+      "title": "Checkpoint pedagógico: API Gateway",
+      "phase": 3,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-027",
+      "title": "Verificación JWT compartida en @delivery/shared",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-028",
+      "title": "Pedidos: solo el dueño (o ADMIN) ve un pedido",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-029",
+      "title": "Servicios internos e infra solo en localhost",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-030",
+      "title": "Gateway: límite de intentos en login y registro (429)",
+      "phase": 3,
+      "assignee": "agente_2",
+      "status": "done"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests de integración de usuarios en verde: registro con contraseña hasheada, login que emite un JWT con el rol y ruta protegida que rechaza tokens inválidos o vencidos.",
-    "condition_pedagogic": "Explicar con tus palabras cómo viaja la identidad en un JWT sin consultar la base de datos en cada clic, y por qué nunca guardamos la contraseña tal cual.",
+    "condition_technical": "Tests de integración del gateway en verde: enruta a usuarios y pedidos, rechaza tokens inválidos antes de llegar a los servicios y responde 502 si un servicio está caído.",
+    "condition_pedagogic": "Explicar con tus palabras por qué las apps hablan con un solo punto de entrada y qué ganamos validando el token en la puerta.",
     "passed": true
   }
 }

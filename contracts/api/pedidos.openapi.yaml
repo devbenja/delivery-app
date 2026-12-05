@@ -1,9 +1,22 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    API REST del microservicio `pedidos` (Fase 1).
+    API REST del microservicio `pedidos`.
+
+    Autenticación (desde v0.2.0): todas las operaciones exigen el JWT RS256 que emite el servicio
+    de `usuarios`. Pedidos lo verifica por su cuenta con la clave pública: no confía en que la
+    solicitud haya pasado por el gateway.
+
+    Quién puede qué:
+
+    | Operación | CLIENTE | ADMIN | COMERCIO / REPARTIDOR |
+    |---|---|---|---|
+    | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 |
+    | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | todos | 403 (hasta que existan sus relaciones con el pedido) |
+
+    Un pedido ajeno responde **404 y no 403**: así no se revela que ese id existe.
 
     Convenciones:
     - Los montos son **enteros en centavos** (`1250` = 12,50) para evitar errores de redondeo de los decimales.
@@ -11,7 +24,7 @@ info:
     - Los errores siguen el formato Problem Details (RFC 9457).
 
     Temporal hasta fases posteriores:
-    - `cliente_id` viaja en el cuerpo; cuando exista autenticación saldrá del token.
+    - `cliente_id` sigue viajando en el cuerpo, pero debe coincidir con el `sub` del token (si no → 403).
     - `precio_unitario_centavos` lo envía quien crea el pedido; cuando exista el catálogo lo tomará de ahí.
 
 servers:
@@ -20,6 +33,9 @@ servers:
 
 tags:
   - name: pedidos
+
+security:
+  - bearerAuth: []
 
 paths:
   /pedidos:
@@ -51,6 +67,10 @@ paths:
                 $ref: '#/components/schemas/Pedido'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
 
   /pedidos/{pedidoId}:
     get:
@@ -73,10 +93,21 @@ paths:
                 $ref: '#/components/schemas/Pedido'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '404':
           $ref: '#/components/responses/NoEncontrado'
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT RS256 emitido por el servicio de usuarios (`iss` delivery-app/usuarios, `aud` delivery-app).
+
   schemas:
     CrearPedidoRequest:
       type: object
@@ -239,8 +270,26 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Falta el token, o es inválido o está vencido
+      headers:
+        WWW-Authenticate:
+          description: Desafío Bearer (RFC 6750); con `error="invalid_token"` si el token no sirve
+          schema:
+            type: string
+            example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    Prohibido:
+      description: El token es válido, pero su rol o su identidad no permiten esta operación
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
     NoEncontrado:
-      description: No existe un pedido con ese id
+      description: No existe un pedido con ese id, o no es del cliente que pregunta
       content:
         application/problem+json:
           schema:

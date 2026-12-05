@@ -21,6 +21,17 @@ OutboxWorker (cada OUTBOX_POLL_MS) ──► lee outbox_events pendientes
 - Si RabbitMQ está caído, los pedidos se siguen creando; los eventos esperan en la outbox (`attempts`, `last_error`) y salen cuando vuelve.
 - Entrega **al menos una vez**: un evento puede llegar repetido; los consumidores deduplican por `event_id`.
 
+## Quién puede qué
+
+Todas las rutas exigen el JWT del servicio de usuarios. Pedidos lo verifica **por su cuenta** con la clave pública (`JWT_PUBLIC_KEY_FILE`): no confía en que la solicitud haya pasado por el gateway.
+
+| Operación | CLIENTE | ADMIN | COMERCIO / REPARTIDOR |
+| :--- | :--- | :--- | :--- |
+| `POST /pedidos` | solo a su nombre (`cliente_id` = `sub` del token) | 403 | 403 |
+| `GET /pedidos/{id}` | solo los suyos; uno ajeno → **404** | todos | 403 (hasta que existan sus relaciones con el pedido) |
+
+Un pedido ajeno responde 404 y no 403 para no revelar qué ids existen. El servicio escucha solo en `HOST=127.0.0.1`: desde otra máquina se entra por el gateway.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |
