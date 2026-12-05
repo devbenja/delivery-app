@@ -331,6 +331,27 @@
       text-transform: uppercase;
     }
 
+    .task-phase {
+      color: var(--text-muted);
+      font-size: 14px;
+      margin-left: 6px;
+    }
+
+    .empty-col {
+      color: var(--text-muted);
+      font-size: 16px;
+      text-align: center;
+      padding-top: 12px;
+    }
+
+    .sync-status {
+      margin-top: 12px;
+      font-size: 16px;
+      color: var(--text-muted);
+      text-align: right;
+    }
+    .sync-status.error { color: var(--accent-red); }
+
     /* FOOTER INFO */
     footer {
       margin-top: 24px;
@@ -478,45 +499,22 @@
     <div class="kanban-grid" id="kanban-board">
       <div class="kanban-col">
         <div class="col-title" style="color: #cbd5e1;">BACKLOG</div>
-        <div id="col-backlog">
-          <div class="task-item">
-            <div>Fase 1: Contrato y Outbox de Pedidos</div>
-            <span class="task-badge" style="background:#4a5568;">Agente 2</span>
-          </div>
-        </div>
+        <div id="col-backlog"></div>
       </div>
       <div class="kanban-col">
         <div class="col-title" style="color: var(--accent-yellow);">POR HACER</div>
-        <div id="col-todo">
-          <div class="task-item">
-            <div>Clonar y ejecutar en MacBook M1</div>
-            <span class="task-badge" style="background:var(--accent-green); color:#000;">Benja</span>
-          </div>
-        </div>
+        <div id="col-todo"></div>
       </div>
       <div class="kanban-col">
         <div class="col-title" style="color: var(--accent-cyan);">EN PROGRESO</div>
-        <div id="col-in_progress">
-          <div class="task-item">
-            <div>Dashboard Pixel Art del Equipo</div>
-            <span class="task-badge" style="background:var(--accent-cyan); color:#000;">Agente 1</span>
-          </div>
-        </div>
+        <div id="col-in_progress"></div>
       </div>
       <div class="kanban-col">
         <div class="col-title" style="color: var(--accent-green);">COMPLETADO</div>
-        <div id="col-done">
-          <div class="task-item">
-            <div>Estructura Monorepo y Carpetas</div>
-            <span class="task-badge" style="background:var(--accent-green); color:#000;">Agente 1</span>
-          </div>
-          <div class="task-item">
-            <div>Docker Compose (Postgres, Rabbit, Redis)</div>
-            <span class="task-badge" style="background:var(--accent-green); color:#000;">Agente 1</span>
-          </div>
-        </div>
+        <div id="col-done"></div>
       </div>
     </div>
+    <div class="sync-status" id="sync-status">⏳ Cargando team-status.json…</div>
   </section>
 
   <footer>
@@ -540,22 +538,78 @@
       osc.stop(audioCtx.currentTime + duration);
     }
 
-    // Intentar leer "../../team-status.json" de forma dinámica si se sirve vía HTTP
+    // El servidor local (scripts/dashboard.mjs, vía `pnpm dashboard`) expone el JSON en /team-status.json
+    const STATUS_URL = '/team-status.json';
+    const POLL_MS = 3000;
+
     async function reloadState() {
+      const syncEl = document.getElementById('sync-status');
       try {
-        const res = await fetch('../../team-status.json?t=' + Date.now());
-        if (!res.ok) throw new Error("No se pudo cargar el json");
+        if (location.protocol === 'file:') {
+          throw new Error('Abriste el archivo directo. Ejecuta `pnpm dashboard` para verlo en vivo.');
+        }
+        const res = await fetch(STATUS_URL + '?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status} al leer team-status.json`);
         const data = await res.json();
         renderData(data);
+        syncEl.className = 'sync-status';
+        syncEl.textContent = `🟢 Sincronizado ${new Date().toLocaleTimeString()} · última edición del JSON: ${data.last_updated ?? '—'}`;
       } catch (err) {
-        console.log("Nota: Viendo estado local por defecto (si abres index.html directo con file://)");
+        syncEl.className = 'sync-status error';
+        syncEl.textContent = `🔴 Sin conexión con team-status.json: ${err.message}`;
       }
+    }
+
+    const STATUS_COLUMNS = ['backlog', 'todo', 'in_progress', 'done'];
+    const BADGE_STYLES = {
+      humano:   { background: 'var(--accent-green)', color: '#000' },
+      agente_1: { background: 'var(--accent-cyan)', color: '#000' },
+      agente_2: { background: 'var(--accent-purple)', color: '#fff' },
+    };
+
+    function assigneeLabel(data, id) {
+      const name = data.members?.[id]?.name;
+      return name ? name.replace(/\s*\(.*\)\s*$/, '') : id;
+    }
+
+    function renderTasks(data) {
+      const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+      for (const status of STATUS_COLUMNS) {
+        const col = document.getElementById(`col-${status}`);
+        col.replaceChildren();
+        const inCol = tasks.filter(t => t.status === status);
+        if (inCol.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-col';
+          empty.textContent = '— vacío —';
+          col.appendChild(empty);
+          continue;
+        }
+        for (const task of inCol) {
+          const item = document.createElement('div');
+          item.className = 'task-item';
+          const title = document.createElement('div');
+          title.textContent = task.title;
+          const badge = document.createElement('span');
+          badge.className = 'task-badge';
+          badge.textContent = assigneeLabel(data, task.assignee);
+          Object.assign(badge.style, BADGE_STYLES[task.assignee] ?? { background: '#4a5568', color: '#cbd5e1' });
+          const phase = document.createElement('span');
+          phase.className = 'task-phase';
+          phase.textContent = `F${task.phase}`;
+          item.append(title, badge, phase);
+          col.appendChild(item);
+        }
+      }
+      const unknown = tasks.filter(t => !STATUS_COLUMNS.includes(t.status));
+      if (unknown.length) console.warn('Tareas con status desconocido:', unknown);
     }
 
     function renderData(data) {
       if (!data) return;
       document.getElementById('current-phase-badge').innerText = `FASE ${data.current_phase}: ${data.phase_title}`;
-      
+      renderTasks(data);
+
       for (const [key, member] of Object.entries(data.members)) {
         const bubble = document.getElementById(`bubble-${key}`);
         const status = document.getElementById(`status-${key}`);
@@ -575,8 +629,9 @@
       }
     }
 
-    // Carga inicial
+    // Carga inicial + sondeo periódico para reflejar cambios de los agentes en vivo
     reloadState();
+    setInterval(reloadState, POLL_MS);
   </script>
 </body>
 </html>

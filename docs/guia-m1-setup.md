@@ -196,4 +196,4 @@ Deberías ver 3 servicios corriendo:
 
 1. **Evita emuladores de Android/iOS pesados:** Para probar las apps en fases móviles, usaremos **Expo Go** en tu smartphone físico escaneando un código QR. Esto ahorra hasta 5 GB de RAM.
 2. **Modo Foco de Servicio:** Durante cada fase, solo mantendremos encendido el microservicio en el que estemos trabajando (ej. `pedidos` en la Fase 1), sin gastar energía en servicios inactivos.
-3. **Límites de RAM en Docker:** Ya dejamos fijado en `docker-compose.yml` un tope máximo de 1.2 GB entre Postgres, RabbitMQ y Redis. Tu Mac siempre se mantendrá fresca.
+3. **Límites de RAM en Docker:** Ya dejamos fijado en `docker-compose.yml` un tope máximo de ~1.3 GB (512 + 512 + 256 MB) entre Postgres, RabbitMQ y Redis. Tu Mac siempre se mantendrá fresca.

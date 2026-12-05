@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 0,
-  "phase_title": "Fase 0 — Entorno Base e Infraestructura",
-  "last_updated": "2026-09-19T10:25:00Z",
+  "phase_title": "Fase 0 — Entorno Base e Infraestructura (completada)",
+  "last_updated": "2026-12-05T04:39:05Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Siguiendo la Guía Maestra M1 para levantar entorno",
-      "status_label": "Configurando",
-      "dialog_bubble": "¡Preparando la MacBook Air M1 con OrbStack, pnpm y Docker!"
+      "current_task": "Fase 0 completada: checkpoint técnico y pedagógico aprobados",
+      "status_label": "Fase 0 OK",
+      "dialog_bubble": "Schemas = cada servicio con su piso; Redis = la memoria rápida para no preguntarle todo a Postgres."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Optimizaciones M1, pnpm y guía pedagógica completadas",
+      "current_task": "Fase 0 cerrada. Esperando luz verde del Tech Lead para la Fase 1",
       "status_label": "Asesorando",
-      "dialog_bubble": "Guía paso a paso para MacBook M1 lista en docs/guia-m1-setup.md."
+      "dialog_bubble": "¡Checkpoint aprobado! Fase 0 completada."
     },
     "agente_2": {
       "id": "agente_2",
@@ -73,10 +73,10 @@
     },
     {
       "id": "t-006",
-      "title": "Ejecutar pnpm infra:up y verificar salud en MacBook M1",
+      "title": "Ejecutar pnpm infra:up y verificar salud de los 3 contenedores",
       "phase": 0,
       "assignee": "humano",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-007",
@@ -88,6 +88,7 @@
   ],
   "checkpoint": {
     "condition_technical": "Ejecutar pnpm infra:up y ver todos los contenedores saludables en pnpm infra:status.",
-    "condition_pedagogic": "Explicar por qué aislamos schemas en Postgres y para qué sirve Redis junto a Postgres."
+    "condition_pedagogic": "Explicar por qué aislamos schemas en Postgres y para qué sirve Redis junto a Postgres.",
+    "passed": true
   }
 }

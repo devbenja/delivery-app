@@ -39,7 +39,7 @@
 - **Gestor de Paquetes:** **pnpm** con Workspaces (`pnpm-workspace.yaml`) para evitar duplicación de `node_modules`, ahorrando hasta un 70% de espacio en disco y cuidando la vida útil del SSD.
 - **Motor de Contenedores:** **OrbStack** (recomendado sobre Docker Desktop) para arrancar en 2 segundos con menos de 100 MB de RAM y consumo mínimo de batería.
 - **Compilación Ultrarrápida:** **SWC** en NestJS (`nest start -b swc`) para compilar a velocidades nativas sin calentar el procesador M1 (refrigeración pasiva).
-- **Límites de Recursos:** Topes de memoria en `docker-compose.yml` (máximo 1.2 GB sumando Postgres, RabbitMQ y Redis) para garantizar fluidez en modelos de 8 GB o 16 GB de RAM unificada.
+- **Límites de Recursos:** Topes de memoria en `docker-compose.yml` (máximo ~1.3 GB (512 + 512 + 256 MB) sumando Postgres, RabbitMQ y Redis) para garantizar fluidez en modelos de 8 GB o 16 GB de RAM unificada.
 - **Testing Rápido:** **Vitest** en lugar de Jest tradicional para aprovechar el soporte nativo ESM y paralelismo de núcleos Apple Silicon.
 
 ### 2.4 Mapas, Geolocalización y Ruteo (Estrategia Open Source y Self-Hosted)
@@ -94,8 +94,8 @@
 - [x] Estructura base de carpetas del proyecto y configuración de monorepo con `pnpm`.
 - [x] `docker-compose.yml` con límites de memoria M1 para **PostgreSQL**, **RabbitMQ** y **Redis**.
 - [x] Guía paso a paso de instalación y configuración pedagógica en [`docs/guia-m1-setup.md`](docs/guia-m1-setup.md).
-- [ ] Módulo `/apps/pixel-dashboard`: interfaz web estilo oficina retro pixel art sincronizada con `team-status.json`.
-- [ ] Ejecutar `pnpm infra:up` en la Mac y validar salud de los 3 contenedores.
+- [x] Módulo `/apps/pixel-dashboard`: interfaz web estilo oficina retro pixel art sincronizada con `team-status.json` (servida con `pnpm dashboard`, se actualiza sola cada 3 s).
+- [x] Ejecutar `pnpm infra:up` (Mac con OrbStack o Windows con Docker Desktop) y validar salud de los 3 contenedores.
 
 > **¿Qué aprenderás en esta fase?**
 > Cómo Docker/OrbStack y un gestor eficiente como `pnpm` permiten levantar un ecosistema distribuido completo (Postgres, RabbitMQ, Redis) con un solo comando, de forma silenciosa y sin saturar la memoria de tu Mac.

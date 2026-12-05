@@ -27,7 +27,9 @@
 
 ## 🍎 Guía de Inicio Rápido
 
-Si ya tienes las herramientas instaladas (**Node 20**, **pnpm** y **OrbStack**), sigue estos sencillos pasos:
+Si ya tienes las herramientas instaladas (**Node 20+**, **pnpm** y un motor Docker: **OrbStack** en Mac o **Docker Desktop** en Windows), sigue estos sencillos pasos:
+
+> 🪟 **¿Estás en Windows?** Mira [docs/guia-windows-setup.md](docs/guia-windows-setup.md).
 
 ### 1. Clonar el repositorio e instalar dependencias
 ```bash
@@ -54,6 +56,7 @@ pnpm infra:status
 ```bash
 pnpm dashboard
 ```
+Levanta un servidor local en [http://localhost:4321](http://localhost:4321) y abre el navegador. El tablero relee `team-status.json` cada 3 segundos, así que verás los cambios de los agentes sin recargar. *(No abras `index.html` con doble clic: sin el servidor no puede leer el JSON.)*
 
 ---
 
