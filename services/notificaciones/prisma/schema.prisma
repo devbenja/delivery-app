@@ -1,0 +1,46 @@
+// Modelo de datos del servicio de notificaciones.
+// Vive en el schema `notificaciones` de Postgres (lo define el parámetro ?schema=notificaciones de DATABASE_URL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TipoDestinatario {
+  CLIENTE
+  COMERCIO
+
+  @@map("tipo_destinatario")
+}
+
+enum TipoNotificacion {
+  PEDIDO_RECIBIDO // al cliente: "Recibimos tu pedido"
+  PEDIDO_NUEVO // al comercio: "Tienes un pedido nuevo"
+
+  @@map("tipo_notificacion")
+}
+
+// Cada fila es un aviso "enviado" a una persona. En esta fase el envío es simulado (log).
+model Notificacion {
+  id               String           @id @db.Uuid
+  // Evento que originó el aviso. Junto con el destinatario es único: así un evento repetido no avisa dos veces.
+  eventId          String           @map("event_id") @db.Uuid
+  traceId          String           @map("trace_id") @db.Char(32)
+  destinatarioId   String           @map("destinatario_id") @db.Uuid
+  destinatarioTipo TipoDestinatario @map("destinatario_tipo")
+  tipo             TipoNotificacion
+  pedidoId         String           @map("pedido_id") @db.Uuid
+  titulo           String
+  mensaje          String
+  creadoEn         DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  @@unique([eventId, destinatarioId])
+  @@index([destinatarioId, creadoEn])
+  @@map("notificaciones")
+}

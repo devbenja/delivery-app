@@ -151,9 +151,9 @@
 
 **Objetivo:** Aprender a desacoplar servicios para que funcionen como piezas de dominó que no se bloquean entre sí.
 
-- [ ] Concepto explicado: *¿Cómo funciona un cartero digital (RabbitMQ) y qué pasa si el destinatario está apagado?*
-- [ ] Servicio NestJS `notificaciones` que escucha el evento `pedido_creado`.
-- [ ] Configuración de colas durables y Dead Letter Queue (DLQ) para mensajes con error.
+- [x] Concepto explicado: *¿Cómo funciona un cartero digital (RabbitMQ) y qué pasa si el destinatario está apagado?*
+- [x] Servicio NestJS `notificaciones` que escucha el evento `pedido.creado.v1` (contrato: [`contracts/events/notificaciones.asyncapi.yaml`](contracts/events/notificaciones.asyncapi.yaml)).
+- [x] Configuración de colas durables, reintentos con espera y Dead Letter Queue (DLQ) para mensajes con error (12 tests de integración en verde).
 
 > **¿Qué aprenderás en esta fase?**
 > El patrón Publicador/Suscriptor (Pub/Sub) y por qué hace que el sistema sea inmune a caídas temporales de servicios secundarios.

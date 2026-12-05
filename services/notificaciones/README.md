@@ -1,0 +1,42 @@
+# 📨 Servicio de Notificaciones
+
+Microservicio NestJS que **escucha eventos** de RabbitMQ y avisa a las personas. No tiene API HTTP ni abre puertos.
+
+- Contrato: [`contracts/events/notificaciones.asyncapi.yaml`](../../contracts/events/notificaciones.asyncapi.yaml)
+- Evento que consume: `pedido.creado.v1` ([`contracts/events/pedidos.asyncapi.yaml`](../../contracts/events/pedidos.asyncapi.yaml))
+
+## Cómo funciona
+
+```text
+pedidos ──publica──► delivery.events ──pedido.creado.v1──► notificaciones.pedido-creado ──► consumidor
+                                                              │  ▲                          │
+                                              nack (sin requeue) │  │ vence la espera (5 s)    │ falla transitoria
+                                                              ▼  │                          ▼
+                                     notificaciones.pedido-creado.dlq        notificaciones.pedido-creado.reintento
+```
+
+Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"Recibimos tu pedido"** al cliente y **"Tienes un pedido nuevo"** al comercio. En esta fase el envío es simulado: se escribe en el log (`📨 [simulado] ...`).
+
+| Situación | Qué hace |
+| :--- | :--- |
+| Procesado bien | `ack` |
+| Evento repetido (mismo `event_id`) | `ack` sin repetir el aviso (índice único `event_id + destinatario_id`) |
+| JSON roto o fuera de contrato | directo a la **DLQ** |
+| Falla transitoria (p. ej. Postgres caído) | espera 5 s en `.reintento` y vuelve a probar; al 3.er fallo, a la **DLQ** |
+| RabbitMQ caído o conexión cortada | reintenta conectarse cada 2 s, solo |
+
+- **Si el servicio está apagado** los eventos esperan en la cola durable y se procesan al volver. Pero la cola la crea este servicio: tiene que haber arrancado **al menos una vez**; antes de eso, RabbitMQ descarta lo que pedidos publica.
+- **La DLQ no se vacía sola:** revísala en el panel de RabbitMQ (`http://localhost:15672`, usuario `guest`) → *Queues* → `notificaciones.pedido-creado.dlq` → *Get messages*, con *Ack mode* = "Nack message requeue true" para solo mirarlos (los otros modos los **borran**). Para reprocesar uno ya corregido, vuelve a publicarlo en la cola principal; el botón *Move messages* existe solo si se activa el plugin `rabbitmq_shovel_management`, que no viene activado.
+- `REINTENTO_MS` es un argumento de la cola `.reintento`: si lo cambias, borra esa cola en el panel para que se cree de nuevo (RabbitMQ no deja redeclarar una cola con otros argumentos).
+
+## Comandos (desde esta carpeta)
+
+| Tarea | Comando |
+| :--- | :--- |
+| Primera vez: crear `.env` | `copy .env.example .env` |
+| Crear/actualizar tablas en el Postgres local | `pnpm db:migrate` |
+| Desarrollo con recarga | `pnpm start:dev` |
+| Tests de integración (necesita Docker) | `pnpm test` |
+| Compilar y ejecutar | `pnpm build` y `pnpm start` |
+
+Los tests usan un RabbitMQ y un Postgres **reales** y desechables (Testcontainers): comprueban la topología de colas, los reintentos, la DLQ, la deduplicación, la reconexión y que los eventos esperan mientras el servicio está apagado.

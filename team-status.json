@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 3,
-  "phase_title": "Fase 3 — API Gateway (completada)",
-  "last_updated": "2026-12-05T21:51:20Z",
+  "current_phase": 4,
+  "phase_title": "Fase 4 — Bus de Eventos y Notificaciones (completada)",
+  "last_updated": "2026-12-05T22:28:30Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar los contratos v0.2.0 (pedidos y gateway) y decidir el commit de la Fase 3",
-      "status_label": "Revisando contratos",
-      "dialog_bubble": "Una sola puerta pública; los servicios solo escuchan en localhost y además verifican el token por su cuenta."
+      "current_task": "Fase 4 completada: tests en verde y checkpoint aprobado",
+      "status_label": "Fase 4 OK",
+      "dialog_bubble": "Si notificaciones está apagado, el evento espera en el buzón; lo que no se puede procesar va a la DLQ para revisarlo."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Contratos v0.2.0 listos para aprobación: pedidos (auth + dueños) y gateway (roles + 429)",
-      "status_label": "Esperando aprobación",
-      "dialog_bubble": "El gateway es la primera barrera, no la única."
+      "current_task": "Fase 4 cerrada. Esperando luz verde del Tech Lead",
+      "status_label": "Asesorando",
+      "dialog_bubble": "¡Checkpoint aprobado! Fase 4 completada."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "active",
-      "current_task": "Correcciones de la Fase 3 terminadas: 77 tests y prueba de punta a punta en verde",
-      "status_label": "Correcciones OK",
-      "dialog_bubble": "Nadie ve pedidos ajenos, nada interno escucha en la red y nadie prueba claves sin límite."
+      "current_task": "Servicio notificaciones listo: consumidor, reintentos, DLQ y reconexión (probado de punta a punta)",
+      "status_label": "Notificaciones OK",
+      "dialog_bubble": "Apagué notificaciones, llegaron 4 pedidos y al volver los avisó todos."
     }
   },
   "tasks": [
@@ -245,11 +245,47 @@
       "phase": 3,
       "assignee": "agente_2",
       "status": "done"
+    },
+    {
+      "id": "t-031",
+      "title": "Concepto: el cartero digital (Pub/Sub, colas durables, DLQ)",
+      "phase": 4,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-032",
+      "title": "Contrato AsyncAPI del consumidor de notificaciones",
+      "phase": 4,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-033",
+      "title": "Tests del consumidor con Testcontainers (rojo)",
+      "phase": 4,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-034",
+      "title": "Servicio notificaciones: consumidor, reintentos y DLQ (verde)",
+      "phase": 4,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-035",
+      "title": "Checkpoint pedagógico: Bus de eventos",
+      "phase": 4,
+      "assignee": "humano",
+      "status": "done"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests de integración del gateway en verde: enruta a usuarios y pedidos, rechaza tokens inválidos antes de llegar a los servicios y responde 502 si un servicio está caído.",
-    "condition_pedagogic": "Explicar con tus palabras por qué las apps hablan con un solo punto de entrada y qué ganamos validando el token en la puerta.",
-    "passed": true
+    "condition_technical": "Tests del servicio notificaciones en verde: consume pedido.creado.v1, descarta duplicados, reintenta fallas transitorias y manda a la DLQ lo que no se puede procesar.",
+    "condition_pedagogic": "Explicar con tus palabras qué pasa con un evento si notificaciones está apagado, y para qué sirve la Dead Letter Queue.",
+    "passed": true,
+    "phase": 4
   }
 }

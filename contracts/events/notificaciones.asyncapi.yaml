@@ -1,0 +1,155 @@
+asyncapi: 3.0.0
+info:
+  title: Eventos que consume el Servicio de Notificaciones
+  version: 0.1.0
+  description: |
+    El microservicio `notificaciones` escucha `pedido.creado.v1` y avisa a las dos partes:
+    - al **cliente**: "Recibimos tu pedido".
+    - al **comercio**: "Tienes un pedido nuevo".
+
+    En esta fase el "envío" se simula: cada aviso se guarda en la tabla `notificaciones.notificaciones`
+    y se escribe en el log. El email o push real llega cuando existan las apps.
+
+    ## Topología en RabbitMQ (la declara este servicio al arrancar)
+
+    ```text
+    delivery.events (topic) ──pedido.creado.v1──► notificaciones.pedido-creado ──► consumidor
+                                                      │  ▲                    │
+                                     nack sin requeue │  │ vence el TTL (5 s)  │ falla transitoria
+                                                      ▼  │                    ▼
+                               notificaciones.pedido-creado.dlq     notificaciones.pedido-creado.reintento
+                               (sin consumidor: se revisa a mano)    (sin consumidor: solo espera)
+    ```
+
+    | Cola | Durable | Argumentos |
+    | :--- | :--- | :--- |
+    | `notificaciones.pedido-creado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-creado.dlq` |
+    | `notificaciones.pedido-creado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-creado` |
+    | `notificaciones.pedido-creado.dlq` | sí | — |
+
+    La cola principal es **durable** y queda enlazada aunque el servicio esté apagado: los eventos
+    esperan ahí hasta que vuelva. (Sin una cola enlazada, RabbitMQ descarta lo que se publica.)
+
+    ## Qué hace el consumidor con cada mensaje
+
+    | Situación | Acción | Resultado |
+    | :--- | :--- | :--- |
+    | Procesado bien | `ack` | se borra de la cola |
+    | Ya procesado antes (mismo `event_id`) | `ack` sin hacer nada | duplicado descartado |
+    | JSON roto o no cumple `PedidoCreadoEvento` | `nack` sin requeue | va directo a la DLQ (reintentar no lo arregla) |
+    | Falla transitoria (p. ej. Postgres caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` | vuelve a la cola principal en 5 s |
+    | Falla transitoria en el 3.er intento | `nack` sin requeue | va a la DLQ |
+
+    - `prefetch` = 10: como máximo 10 mensajes sin confirmar a la vez por consumidor.
+    - El `ack` se manda **después** de guardar: si el servicio se cae a mitad de camino, RabbitMQ
+      reentrega el mensaje (al menos una vez) y la deduplicación evita el aviso doble.
+    - Deduplicación: índice único `(event_id, destinatario_id)` en la tabla de notificaciones; los dos
+      avisos de un evento se guardan en una sola transacción.
+
+servers:
+  local:
+    host: localhost:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: RabbitMQ de desarrollo (infra/docker-compose.yml)
+
+channels:
+  pedidoCreado:
+    address: notificaciones.pedido-creado
+    description: |
+      Cola propia de este servicio, enlazada a `delivery.events` con la routing key `pedido.creado.v1`.
+      El mensaje es el que define el contrato del productor (`pedidos.asyncapi.yaml`).
+    messages:
+      pedidoCreado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notificaciones.pedido-creado
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoCreadoReintento:
+    address: notificaciones.pedido-creado.reintento
+    description: Sala de espera. Sin consumidores; al vencer el TTL el mensaje vuelve a la cola principal.
+    messages:
+      pedidoCreadoReintento:
+        $ref: '#/components/messages/PedidoCreadoReintento'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notificaciones.pedido-creado.reintento
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoCreadoDlq:
+    address: notificaciones.pedido-creado.dlq
+    description: |
+      Dead Letter Queue: mensajes que no se pudieron procesar. Nadie los consume automáticamente;
+      se inspeccionan en el panel de RabbitMQ (http://localhost:15672) y se reenvían a mano si corresponde.
+    messages:
+      pedidoCreadoFallido:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: notificaciones.pedido-creado.dlq
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+operations:
+  recibirPedidoCreado:
+    action: receive
+    channel:
+      $ref: '#/channels/pedidoCreado'
+    summary: Avisa al cliente y al comercio que hay un pedido nuevo.
+    messages:
+      - $ref: '#/channels/pedidoCreado/messages/pedidoCreado'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: 0.3.0
+
+  reprogramarPedidoCreado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoCreadoReintento'
+    summary: Ante una falla transitoria, deja una copia del mensaje esperando 5 s para reintentar.
+    messages:
+      - $ref: '#/channels/pedidoCreadoReintento/messages/pedidoCreadoReintento'
+    bindings:
+      amqp:
+        deliveryMode: 2
+        mandatory: true
+        bindingVersion: 0.3.0
+
+components:
+  messages:
+    PedidoCreadoReintento:
+      name: pedido.creado.v1
+      title: Pedido creado (reintento)
+      summary: El mismo cuerpo original, intacto, con el contador de intentos en un header.
+      contentType: application/json
+      headers:
+        type: object
+        required: [x-intentos]
+        properties:
+          x-intentos:
+            type: integer
+            minimum: 1
+            maximum: 2
+            description: Intentos fallidos hasta ahora. Al fallar el 3.er intento el mensaje va a la DLQ.
+      payload:
+        $ref: './pedidos.asyncapi.yaml#/components/schemas/PedidoCreadoEvento'

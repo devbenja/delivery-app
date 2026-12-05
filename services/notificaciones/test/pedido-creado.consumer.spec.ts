@@ -1,0 +1,207 @@
+// Tests de integración del consumidor contra contracts/events/notificaciones.asyncapi.yaml
+// RabbitMQ y Postgres son reales (Testcontainers): se prueba el comportamiento de las colas, no un simulacro.
+import { INestApplicationContext } from '@nestjs/common';
+import { ChannelModel, ConfirmChannel } from 'amqplib';
+import { PrismaClient } from '../src/generated/prisma/client';
+import {
+  buscarEnDlq,
+  COLA,
+  COLA_DLQ,
+  COLA_REINTENTO,
+  conectarRabbit,
+  cortarConexionDelServicio,
+  dormir,
+  esperarHasta,
+  eventoPedidoCreado,
+  publicar,
+  REINTENTO_MS_TEST,
+  startApp,
+  testDb,
+} from './support/helpers';
+
+describe('Notificaciones: consumidor de pedido.creado.v1', () => {
+  let app: INestApplicationContext | undefined;
+  let db: PrismaClient;
+  let conexion: ChannelModel;
+  let canal: ConfirmChannel;
+
+  beforeAll(async () => {
+    ({ conexion, canal } = await conectarRabbit());
+    db = testDb();
+    app = await startApp();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await db?.$disconnect();
+    await conexion?.close();
+  });
+
+  const avisosDe = (pedidoId: string) => db.notificacion.findMany({ where: { pedidoId }, orderBy: { destinatarioTipo: 'asc' } });
+  const esperarAvisos = (pedidoId: string, cantidad: number) =>
+    esperarHasta(async () => {
+      const avisos = await avisosDe(pedidoId);
+      return avisos.length === cantidad ? avisos : undefined;
+    });
+
+  /** Simula que la base "se cae": la tabla desaparece mientras dura `fn`. */
+  async function conTablaCaida<T>(fn: () => Promise<T>): Promise<T> {
+    await db.$executeRawUnsafe('ALTER TABLE notificaciones RENAME TO notificaciones_fuera_de_servicio');
+    try {
+      return await fn();
+    } finally {
+      await db.$executeRawUnsafe('ALTER TABLE notificaciones_fuera_de_servicio RENAME TO notificaciones');
+    }
+  }
+
+  describe('topología declarada como dice el contrato', () => {
+    // assertQueue con argumentos distintos a los de una cola existente falla (PRECONDITION_FAILED):
+    // si estas tres declaraciones pasan, las colas existen exactamente como las define el contrato.
+    it.each([
+      [COLA, { 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': COLA_DLQ }],
+      [COLA_REINTENTO, { 'x-message-ttl': REINTENTO_MS_TEST, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': COLA }],
+      [COLA_DLQ, {}],
+    ])('la cola %s es durable y tiene los argumentos del contrato', async (nombre, argumentos) => {
+      const canalPrueba = await conexion.createChannel();
+      try {
+        await canalPrueba.assertQueue(nombre, { durable: true, arguments: argumentos });
+      } finally {
+        await canalPrueba.close().catch(() => undefined);
+      }
+    });
+  });
+
+  describe('camino feliz', () => {
+    it('avisa al cliente y al comercio con los datos del pedido', async () => {
+      const evento = eventoPedidoCreado();
+
+      await publicar(canal, evento, evento.event_id);
+      const [cliente, comercio] = await esperarAvisos(evento.payload.pedido_id, 2);
+
+      expect(cliente).toMatchObject({
+        destinatarioTipo: 'CLIENTE',
+        destinatarioId: evento.payload.cliente_id,
+        tipo: 'PEDIDO_RECIBIDO',
+        titulo: 'Recibimos tu pedido',
+        eventId: evento.event_id,
+        traceId: evento.trace_id,
+      });
+      expect(cliente.mensaje).toMatch(/33,00/);
+      expect(comercio).toMatchObject({
+        destinatarioTipo: 'COMERCIO',
+        destinatarioId: evento.payload.comercio_id,
+        tipo: 'PEDIDO_NUEVO',
+        titulo: 'Tienes un pedido nuevo',
+        eventId: evento.event_id,
+      });
+      expect(comercio.mensaje).toContain('Av. Siempre Viva 742');
+    });
+
+    it('un evento repetido (mismo event_id) no avisa dos veces', async () => {
+      const evento = eventoPedidoCreado();
+
+      await publicar(canal, evento, evento.event_id);
+      await publicar(canal, evento, evento.event_id);
+      await esperarAvisos(evento.payload.pedido_id, 2);
+      await dormir(500); // tiempo de sobra para que se procese también la copia
+
+      expect(await avisosDe(evento.payload.pedido_id)).toHaveLength(2);
+      expect(await buscarEnDlq(canal, evento.event_id, 300)).toBeUndefined(); // el duplicado no es un error
+    });
+  });
+
+  describe('mensajes que no se pueden procesar → Dead Letter Queue', () => {
+    it('JSON roto va directo a la DLQ, sin reintentos', async () => {
+      const messageId = await publicar(canal, Buffer.from('{ esto no es json'));
+
+      const enDlq = await buscarEnDlq(canal, messageId);
+
+      expect(enDlq).toBeDefined();
+      expect(enDlq!.content.toString()).toBe('{ esto no es json');
+      expect(enDlq!.properties.headers?.['x-intentos']).toBeUndefined();
+    });
+
+    it('un evento que no cumple el contrato va a la DLQ y no genera avisos', async () => {
+      const evento = eventoPedidoCreado();
+      const { comercio_id: _omitido, ...sinComercio } = evento.payload;
+
+      await publicar(canal, { ...evento, payload: sinComercio }, evento.event_id);
+      const enDlq = await buscarEnDlq(canal, evento.event_id);
+
+      expect(enDlq).toBeDefined();
+      expect(await avisosDe(evento.payload.pedido_id)).toHaveLength(0);
+    });
+  });
+
+  describe('fallas transitorias → reintento con espera', () => {
+    it('si la base falla, el mensaje espera en la cola de reintento y, cuando se recupera, avisa', async () => {
+      const evento = eventoPedidoCreado();
+
+      await conTablaCaida(async () => {
+        await publicar(canal, evento, evento.event_id);
+        // El primer intento falla y el mensaje pasa a la "sala de espera".
+        await esperarHasta(async () => ((await canal.checkQueue(COLA_REINTENTO)).messageCount === 1 ? true : undefined));
+      }); // ← la base "vuelve" antes de que venza la espera
+
+      await esperarAvisos(evento.payload.pedido_id, 2);
+      expect(await buscarEnDlq(canal, evento.event_id, 300)).toBeUndefined();
+    });
+
+    it('si falla los 3 intentos, va a la DLQ con el mensaje intacto y x-intentos = 2', async () => {
+      const evento = eventoPedidoCreado();
+      const inicio = Date.now();
+
+      const enDlq = await conTablaCaida(async () => {
+        await publicar(canal, evento, evento.event_id);
+        return buscarEnDlq(canal, evento.event_id);
+      });
+
+      expect(enDlq).toBeDefined();
+      expect(JSON.parse(enDlq!.content.toString())).toEqual(evento);
+      expect(enDlq!.properties.headers?.['x-intentos']).toBe(2);
+      // Dos esperas en la sala de reintento: no reintentó "a lo loco".
+      expect(Date.now() - inicio).toBeGreaterThanOrEqual(2 * REINTENTO_MS_TEST);
+      await dormir(200);
+      expect(await avisosDe(evento.payload.pedido_id)).toHaveLength(0);
+    });
+  });
+
+  describe('conexión con RabbitMQ', () => {
+    it('si se corta la conexión, el consumidor se reconecta solo y sigue procesando', async () => {
+      // La API de administración tarda unos segundos en listar conexiones nuevas.
+      await esperarHasta(async () => ((await cortarConexionDelServicio()) > 0 ? true : undefined), 15_000);
+      const evento = eventoPedidoCreado();
+
+      await publicar(canal, evento, evento.event_id);
+
+      await esperarAvisos(evento.payload.pedido_id, 2);
+    });
+  });
+
+  describe('servicio apagado', () => {
+    it('los eventos publicados mientras está apagado esperan en la cola y se procesan al volver', async () => {
+      await app!.close();
+      app = undefined;
+      const evento = eventoPedidoCreado();
+
+      await publicar(canal, evento, evento.event_id);
+      expect((await canal.checkQueue(COLA)).messageCount).toBe(1); // la carta espera en el buzón
+
+      app = await startApp();
+      await esperarAvisos(evento.payload.pedido_id, 2);
+    });
+
+    it('confirma (ack) cada mensaje procesado: al apagarse no queda nada pendiente en la cola', async () => {
+      const evento = eventoPedidoCreado();
+      await publicar(canal, evento, evento.event_id);
+      await esperarAvisos(evento.payload.pedido_id, 2);
+
+      await app!.close();
+      app = undefined;
+
+      // Un mensaje sin ack volvería a la cola al cerrarse la conexión del consumidor.
+      expect((await canal.checkQueue(COLA)).messageCount).toBe(0);
+      app = await startApp();
+    });
+  });
+});
