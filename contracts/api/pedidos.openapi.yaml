@@ -1,0 +1,247 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Pedidos
+  version: 0.1.0
+  description: |
+    API REST del microservicio `pedidos` (Fase 1).
+
+    Convenciones:
+    - Los montos son **enteros en centavos** (`1250` = 12,50) para evitar errores de redondeo de los decimales.
+    - Las fechas van en ISO 8601 UTC.
+    - Los errores siguen el formato Problem Details (RFC 9457).
+
+    Temporal hasta fases posteriores:
+    - `cliente_id` viaja en el cuerpo; cuando exista autenticación saldrá del token.
+    - `precio_unitario_centavos` lo envía quien crea el pedido; cuando exista el catálogo lo tomará de ahí.
+
+servers:
+  - url: http://localhost:3001
+    description: Desarrollo local
+
+tags:
+  - name: pedidos
+
+paths:
+  /pedidos:
+    post:
+      operationId: crearPedido
+      summary: Crear un pedido
+      description: |
+        Guarda el pedido en estado `CREADO` y, **en la misma transacción**, registra el evento
+        `pedido.creado.v1` en la tabla outbox para publicarlo después en RabbitMQ.
+      tags: [pedidos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPedidoRequest'
+      responses:
+        '201':
+          description: Pedido creado
+          headers:
+            Location:
+              description: URL del pedido creado
+              schema:
+                type: string
+                example: /pedidos/0b6f1c1e-6a7c-4a59-9d2b-6f3e8f2a1c10
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+
+  /pedidos/{pedidoId}:
+    get:
+      operationId: obtenerPedido
+      summary: Obtener un pedido por id
+      tags: [pedidos]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pedido encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+components:
+  schemas:
+    CrearPedidoRequest:
+      type: object
+      additionalProperties: false
+      required: [cliente_id, comercio_id, items, direccion_entrega, moneda]
+      properties:
+        cliente_id:
+          type: string
+          format: uuid
+        comercio_id:
+          type: string
+          format: uuid
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ItemPedido'
+        direccion_entrega:
+          $ref: '#/components/schemas/Direccion'
+        notas:
+          type: string
+          maxLength: 500
+          example: Sin cebolla, por favor
+
+    Pedido:
+      type: object
+      required: [id, cliente_id, comercio_id, estado, items, total_centavos, moneda, direccion_entrega, creado_en, actualizado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cliente_id:
+          type: string
+          format: uuid
+        comercio_id:
+          type: string
+          format: uuid
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemPedido'
+        total_centavos:
+          type: integer
+          minimum: 1
+          description: Suma de `cantidad × precio_unitario_centavos`, calculada por el servidor.
+          example: 2500
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        direccion_entrega:
+          $ref: '#/components/schemas/Direccion'
+        notas:
+          type: [string, 'null']
+        creado_en:
+          type: string
+          format: date-time
+        actualizado_en:
+          type: string
+          format: date-time
+
+    ItemPedido:
+      type: object
+      additionalProperties: false
+      required: [producto_id, nombre, cantidad, precio_unitario_centavos]
+      properties:
+        producto_id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: Pizza muzzarella
+        cantidad:
+          type: integer
+          minimum: 1
+          maximum: 99
+          example: 2
+        precio_unitario_centavos:
+          type: integer
+          minimum: 1
+          example: 1250
+
+    Direccion:
+      type: object
+      additionalProperties: false
+      required: [calle, lat, lng]
+      properties:
+        calle:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Av. Siempre Viva 742
+        referencia:
+          type: string
+          maxLength: 200
+          example: Portón verde
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+          example: -34.6037
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+          example: -58.3816
+
+    Moneda:
+      type: string
+      description: Código ISO 4217
+      pattern: '^[A-Z]{3}$'
+      example: ARS
+
+    EstadoPedido:
+      type: string
+      description: |
+        Ciclo de vida completo del pedido. En la Fase 1 solo se alcanza `CREADO`;
+        las transiciones al resto de los estados se agregan en fases siguientes.
+      enum: [CREADO, CONFIRMADO, EN_PREPARACION, LISTO_PARA_RETIRO, EN_CAMINO, ENTREGADO, CANCELADO]
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Datos inválidos
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+        errores:
+          type: array
+          description: Detalle por campo (solo en errores de validación)
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+                example: items[0].cantidad
+              mensaje:
+                type: string
+                example: debe ser mayor o igual a 1
+
+  responses:
+    ErrorValidacion:
+      description: El cuerpo o los parámetros no cumplen el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: No existe un pedido con ese id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

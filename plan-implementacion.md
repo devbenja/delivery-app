@@ -106,11 +106,11 @@
 
 **Objetivo:** Crear el servicio que gestiona la vida de un pedido y aprender a no perder eventos.
 
-- [ ] Concepto explicado: *¿Por qué no podemos guardar en la base de datos y enviar a RabbitMQ en dos pasos separados si se corta la luz? (Problema de la doble escritura).*
-- [ ] Contrato de endpoints y eventos (`crear_pedido`, `pedido_creado`).
-- [ ] Proyecto NestJS para `pedidos` conectado a Postgres con Prisma.
-- [ ] Implementación de la tabla `pedidos` y la tabla `outbox_events`.
-- [ ] Worker que lee de la tabla outbox y envía el mensaje a RabbitMQ.
+- [x] Concepto explicado: *¿Por qué no podemos guardar en la base de datos y enviar a RabbitMQ en dos pasos separados si se corta la luz? (Problema de la doble escritura).*
+- [x] Contrato de endpoints y eventos (`crear_pedido`, `pedido_creado`): [`contracts/api/pedidos.openapi.yaml`](contracts/api/pedidos.openapi.yaml) y [`contracts/events/pedidos.asyncapi.yaml`](contracts/events/pedidos.asyncapi.yaml).
+- [x] Proyecto NestJS para `pedidos` conectado a Postgres con Prisma.
+- [x] Implementación de la tabla `pedidos` y la tabla `outbox_events`.
+- [x] Worker que lee de la tabla outbox y envía el mensaje a RabbitMQ (17 tests de integración en verde con Vitest + Testcontainers).
 
 > **¿Qué aprenderás en esta fase?**
 > Cómo funciona una máquina de estados de un pedido y cómo el patrón Outbox garantiza que ningún pedido se quede sin avisar al resto del sistema.

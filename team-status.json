@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 0,
-  "phase_title": "Fase 0 — Entorno Base e Infraestructura (completada)",
-  "last_updated": "2026-12-05T04:39:05Z",
+  "current_phase": 1,
+  "phase_title": "Fase 1 — Servicio de Pedidos + Outbox (completada)",
+  "last_updated": "2026-12-05T19:43:50Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Fase 0 completada: checkpoint técnico y pedagógico aprobados",
-      "status_label": "Fase 0 OK",
-      "dialog_bubble": "Schemas = cada servicio con su piso; Redis = la memoria rápida para no preguntarle todo a Postgres."
+      "current_task": "Fase 1 completada: tests en verde y checkpoint aprobado",
+      "status_label": "Fase 1 OK",
+      "dialog_bubble": "Si RabbitMQ se cae, el pedido se guarda igual y el aviso espera en la bandeja."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 0 cerrada. Esperando luz verde del Tech Lead para la Fase 1",
+      "current_task": "Fase 1 cerrada. Esperando luz verde del Tech Lead",
       "status_label": "Asesorando",
-      "dialog_bubble": "¡Checkpoint aprobado! Fase 0 completada."
+      "dialog_bubble": "¡Checkpoint aprobado! Fase 1 completada."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Esperando inicio de codificación de la Fase 1 (Pedidos)",
+      "current_task": "Fase 1 terminada, esperando la siguiente fase",
       "status_label": "En espera",
-      "dialog_bubble": "Listo para programar los módulos de NestJS con SWC apenas se aprueben los contratos."
+      "dialog_bubble": "Servicio de pedidos listo y en verde."
     }
   },
   "tasks": [
@@ -80,15 +80,50 @@
     },
     {
       "id": "t-007",
-      "title": "Fase 1: Contrato y Outbox de Pedidos",
+      "title": "Contratos de pedidos (OpenAPI + AsyncAPI)",
+      "phase": 1,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-008",
+      "title": "Aprobar contratos de la Fase 1",
+      "phase": 1,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-009",
+      "title": "Tests de integración de pedidos (en rojo)",
+      "phase": 1,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-010",
+      "title": "Servicio NestJS pedidos + Prisma (tablas pedidos y outbox_events)",
       "phase": 1,
       "assignee": "agente_2",
-      "status": "backlog"
+      "status": "done"
+    },
+    {
+      "id": "t-011",
+      "title": "Worker Outbox que publica en RabbitMQ",
+      "phase": 1,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-012",
+      "title": "Checkpoint pedagógico: doble escritura y Outbox",
+      "phase": 1,
+      "assignee": "humano",
+      "status": "done"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Ejecutar pnpm infra:up y ver todos los contenedores saludables en pnpm infra:status.",
-    "condition_pedagogic": "Explicar por qué aislamos schemas en Postgres y para qué sirve Redis junto a Postgres.",
+    "condition_technical": "Tests de integración de pedidos en verde: crear un pedido guarda el pedido y su evento en la misma transacción, y el worker publica pedido.creado.v1 en RabbitMQ.",
+    "condition_pedagogic": "Explicar con tus palabras el problema de la doble escritura y cómo lo resuelve la tabla outbox.",
     "passed": true
   }
 }

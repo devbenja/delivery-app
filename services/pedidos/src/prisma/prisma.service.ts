@@ -1,0 +1,15 @@
+import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+import { APP_CONFIG, AppConfig } from '../config';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnApplicationShutdown {
+  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+    super({ datasourceUrl: config.databaseUrl });
+  }
+
+  // Se desconecta en la última etapa del apagado, después de que el worker terminó su lote.
+  async onApplicationShutdown() {
+    await this.$disconnect();
+  }
+}

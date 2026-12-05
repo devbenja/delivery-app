@@ -1,0 +1,41 @@
+// Tipos que reflejan los esquemas de contracts/api/pedidos.openapi.yaml (en snake_case, como el contrato).
+// Son `type` (no `interface`) para que Prisma los acepte como valores JSON en la outbox.
+
+export type ItemPedidoDto = {
+  producto_id: string;
+  nombre: string;
+  cantidad: number;
+  precio_unitario_centavos: number;
+};
+
+export type DireccionDto = {
+  calle: string;
+  referencia?: string;
+  lat: number;
+  lng: number;
+};
+
+export type CrearPedidoDto = {
+  cliente_id: string;
+  comercio_id: string;
+  moneda: string;
+  items: ItemPedidoDto[];
+  direccion_entrega: DireccionDto;
+  notas?: string;
+};
+
+export type PedidoDto = {
+  id: string;
+  cliente_id: string;
+  comercio_id: string;
+  estado: string;
+  items: ItemPedidoDto[];
+  total_centavos: number;
+  moneda: string;
+  direccion_entrega: DireccionDto;
+  notas: string | null;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';

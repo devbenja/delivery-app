@@ -1,0 +1,76 @@
+// Modelo de datos del servicio de pedidos.
+// Vive en el schema `pedidos` de Postgres (lo define el parámetro ?schema=pedidos de DATABASE_URL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoPedido {
+  CREADO
+  CONFIRMADO
+  EN_PREPARACION
+  LISTO_PARA_RETIRO
+  EN_CAMINO
+  ENTREGADO
+  CANCELADO
+
+  @@map("estado_pedido")
+}
+
+model Pedido {
+  id                  String       @id @db.Uuid
+  clienteId           String       @map("cliente_id") @db.Uuid
+  comercioId          String       @map("comercio_id") @db.Uuid
+  estado              EstadoPedido @default(CREADO)
+  totalCentavos       Int          @map("total_centavos")
+  moneda              String       @db.Char(3)
+  direccionCalle      String       @map("direccion_calle")
+  direccionReferencia String?      @map("direccion_referencia")
+  direccionLat        Float        @map("direccion_lat")
+  direccionLng        Float        @map("direccion_lng")
+  notas               String?
+  creadoEn            DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn       DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  items               PedidoItem[]
+
+  @@index([clienteId])
+  @@map("pedidos")
+}
+
+model PedidoItem {
+  id                     String @id @default(uuid()) @db.Uuid
+  pedidoId               String @map("pedido_id") @db.Uuid
+  posicion               Int
+  productoId             String @map("producto_id") @db.Uuid
+  nombre                 String
+  cantidad               Int
+  precioUnitarioCentavos Int    @map("precio_unitario_centavos")
+  pedido                 Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@unique([pedidoId, posicion])
+  @@map("pedido_items")
+}
+
+// La "bandeja de salida": cada fila es un evento que todavía hay que publicar en RabbitMQ.
+// Se escribe en la MISMA transacción que el pedido; el worker la vacía después.
+model OutboxEvent {
+  id            String    @id @db.Uuid // = event_id del sobre del evento
+  seq           BigInt    @unique @default(autoincrement()) // orden de publicación
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type") // también es la routing key en RabbitMQ
+  payload       Json // sobre completo: event_id, trace_id, timestamp, event_type, payload
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(3)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  @@index([publishedAt, seq])
+  @@index([aggregateId])
+  @@map("outbox_events")
+}
