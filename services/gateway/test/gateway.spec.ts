@@ -13,6 +13,7 @@ describe('API Gateway', () => {
   let usuarios: StubUpstream;
   let pedidos: StubUpstream;
   let catalogo: StubUpstream;
+  let notificaciones: StubUpstream;
   let app: INestApplication;
 
   async function crearGateway(overrides: Partial<AppConfig> = {}) {
@@ -21,6 +22,7 @@ describe('API Gateway', () => {
       usuariosUrl: usuarios.url,
       pedidosUrl: pedidos.url,
       catalogoUrl: catalogo.url,
+      notificacionesUrl: notificaciones.url,
       jwtPublicKeyPem: claves.publicKey,
       upstreamTimeoutMs: 500,
       // Alto en la suite general; los tests del límite crean su propio gateway con un límite chico.
@@ -35,18 +37,20 @@ describe('API Gateway', () => {
     usuarios = await new StubUpstream().iniciar();
     pedidos = await new StubUpstream().iniciar();
     catalogo = await new StubUpstream().iniciar();
+    notificaciones = await new StubUpstream().iniciar();
     app = await crearGateway();
   });
 
   afterAll(async () => {
     await app?.close();
-    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener()]);
+    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener()]);
   });
 
   beforeEach(() => {
     usuarios.reiniciar();
     pedidos.reiniciar();
     catalogo.reiniciar();
+    notificaciones.reiniciar();
   });
 
   const http = () => request(app.getHttpServer());
@@ -217,6 +221,40 @@ describe('API Gateway', () => {
     it('administrar productos sin token → 401, sin llegar a catalogo', async () => {
       esperarProblema(await http().patch(`/api/productos/${randomUUID()}`).send({ stock: 1 }), 401);
       expect(catalogo.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('notificaciones', () => {
+    it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'])(
+      'GET /api/notificaciones → notificaciones, con el query string intacto (rol %s)',
+      async (rol) => {
+        const { token } = await tokenDe(rol);
+        notificaciones.responder({ status: 200, body: { notificaciones: [], no_leidas: 0 } });
+
+        const res = await http().get('/api/notificaciones?estado=todas&limite=5').set('Authorization', `Bearer ${token}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ notificaciones: [], no_leidas: 0 });
+        expect(notificaciones.recibidas[0]).toMatchObject({ method: 'GET', url: '/notificaciones?estado=todas&limite=5' });
+        expect(notificaciones.recibidas[0].headers.authorization).toBe(`Bearer ${token}`);
+      },
+    );
+
+    it('PUT /api/notificaciones/{id}/leida → notificaciones PUT /notificaciones/{id}/leida, y devuelve el 204', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      const id = randomUUID();
+      notificaciones.responder({ status: 204 });
+
+      const res = await http().put(`/api/notificaciones/${id}/leida`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(204);
+      expect(notificaciones.recibidas[0]).toMatchObject({ method: 'PUT', url: `/notificaciones/${id}/leida` });
+    });
+
+    it('sin token → 401, sin llegar a notificaciones', async () => {
+      esperarProblema(await http().get('/api/notificaciones'), 401);
+      esperarProblema(await http().put(`/api/notificaciones/${randomUUID()}/leida`), 401);
+      expect(notificaciones.recibidas).toHaveLength(0);
     });
   });
 

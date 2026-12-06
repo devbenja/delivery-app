@@ -2,8 +2,10 @@ import { buildApp } from './app.factory';
 import { loadConfig } from './config';
 
 async function main() {
-  await buildApp(loadConfig());
-  console.log('📨 Servicio de notificaciones iniciado (escucha RabbitMQ; no abre puertos HTTP)');
+  const config = loadConfig();
+  const app = await buildApp(config);
+  await app.listen(config.port, config.host);
+  console.log(`📨 Servicio de notificaciones: escucha RabbitMQ y su API en http://${config.host}:${config.port}`);
 }
 
 void main();

@@ -167,7 +167,7 @@
 - [x] Concepto explicado: *¿Por qué guardar en memoria RAM (Redis) las pizzas de la pizzería en lugar de preguntarle a la base de datos 10,000 veces por minuto?*
 - [x] Servicio `catalogo` con CRUD de productos y stock (contrato: [`contracts/api/catalogo.openapi.yaml`](contracts/api/catalogo.openapi.yaml)), expuesto por el gateway.
 - [x] Implementación de caché rápida con Redis (Cache-Aside): HIT/MISS/BYPASS, invalidación al escribir y menú servido aunque Redis esté caído (35 tests en verde).
-- [ ] `/apps/comercio-web`: Panel web simple en React para que el restaurante vea sus productos y reciba alertas de pedidos.
+- [x] `/apps/comercio-web`: Panel web simple en React para que el restaurante vea sus productos y reciba alertas de pedidos (polling cada 5 s a la API de lectura de `notificaciones`, contrato [`contracts/api/notificaciones.openapi.yaml`](contracts/api/notificaciones.openapi.yaml); 20 tests de componentes en verde).
 
 > **¿Qué aprenderás en esta fase?**
 > Estrategias de caché y cómo conectar una app web con NestJS.

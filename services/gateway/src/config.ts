@@ -6,6 +6,7 @@ export interface AppConfig {
   usuariosUrl: string;
   pedidosUrl: string;
   catalogoUrl: string;
+  notificacionesUrl: string;
   /** Clave pública RS256 (PEM) del servicio de usuarios: solo sirve para verificar tokens, no para crearlos. */
   jwtPublicKeyPem: string;
   /** Tiempo máximo de espera de un servicio antes de responder 504. */
@@ -29,6 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     usuariosUrl: env.USUARIOS_URL ?? 'http://127.0.0.1:3002',
     pedidosUrl: env.PEDIDOS_URL ?? 'http://127.0.0.1:3001',
     catalogoUrl: env.CATALOGO_URL ?? 'http://127.0.0.1:3003',
+    notificacionesUrl: env.NOTIFICACIONES_URL ?? 'http://127.0.0.1:3004',
     jwtPublicKeyPem,
     upstreamTimeoutMs: Number(env.UPSTREAM_TIMEOUT_MS ?? 10_000),
     limiteAuth: {

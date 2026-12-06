@@ -24,8 +24,12 @@ export class ProxyService {
       usuarios: this.config.usuariosUrl,
       pedidos: this.config.pedidosUrl,
       catalogo: this.config.catalogoUrl,
+      notificaciones: this.config.notificacionesUrl,
     };
     const base = urls[servicio];
+    // La ruta se arma con lo capturado por la tabla; el query string (?estado=todas) se copia tal cual.
+    const inicioQuery = req.originalUrl.indexOf('?');
+    const query = inicioQuery === -1 ? '' : req.originalUrl.slice(inicioQuery);
 
     const headers: Record<string, string> = {};
     for (const nombre of HEADERS_REENVIADOS) {
@@ -43,7 +47,7 @@ export class ProxyService {
     let respuesta: globalThis.Response;
     let contenido: Buffer;
     try {
-      respuesta = await fetch(`${base}${rutaInterna}`, {
+      respuesta = await fetch(`${base}${rutaInterna}${query}`, {
         method: req.method,
         headers,
         body,

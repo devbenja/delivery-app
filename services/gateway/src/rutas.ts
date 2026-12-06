@@ -2,12 +2,12 @@
 // Debe coincidir con la tabla de contracts/api/gateway.openapi.yaml.
 import { ROLES, type Rol } from '@delivery/shared';
 
-export type Servicio = 'usuarios' | 'pedidos' | 'catalogo';
+export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones';
 
 const TODOS: Rol[] = [...ROLES];
 
 export interface Ruta {
-  metodo: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Ruta pública (lo que llama la app). */
   patron: RegExp;
   servicio: Servicio;
@@ -65,6 +65,16 @@ export const RUTAS: Ruta[] = [
     servicio: 'catalogo',
     destino: (m) => `/productos/${m[1]}`,
     acceso: ['COMERCIO'],
+  },
+  // Notificaciones: cualquier rol lee SUS avisos; de quién es cada aviso lo decide el servicio (uno ajeno → 404).
+  // El query string (?estado=...&limite=...) viaja tal cual: lo valida el servicio contra su contrato.
+  { metodo: 'GET', patron: /^\/api\/notificaciones$/, servicio: 'notificaciones', destino: () => '/notificaciones', acceso: TODOS },
+  {
+    metodo: 'PUT',
+    patron: /^\/api\/notificaciones\/([A-Za-z0-9-]+)\/leida$/,
+    servicio: 'notificaciones',
+    destino: (m) => `/notificaciones/${m[1]}/leida`,
+    acceso: TODOS,
   },
 ];
 

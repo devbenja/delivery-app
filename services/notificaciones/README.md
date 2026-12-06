@@ -1,8 +1,9 @@
 # 📨 Servicio de Notificaciones
 
-Microservicio NestJS que **escucha eventos** de RabbitMQ y avisa a las personas. No tiene API HTTP ni abre puertos.
+Microservicio NestJS con dos entradas: **escucha eventos** de RabbitMQ y genera los avisos, y una **API HTTP** (`127.0.0.1:3004`) para que cada persona lea los suyos y los marque como leídos.
 
-- Contrato: [`contracts/events/notificaciones.asyncapi.yaml`](../../contracts/events/notificaciones.asyncapi.yaml)
+- Contrato de eventos: [`contracts/events/notificaciones.asyncapi.yaml`](../../contracts/events/notificaciones.asyncapi.yaml)
+- Contrato de la API: [`contracts/api/notificaciones.openapi.yaml`](../../contracts/api/notificaciones.openapi.yaml) (desde las apps se usa por el gateway: `/api/notificaciones`)
 - Evento que consume: `pedido.creado.v1` ([`contracts/events/pedidos.asyncapi.yaml`](../../contracts/events/pedidos.asyncapi.yaml))
 
 ## Cómo funciona
@@ -29,6 +30,15 @@ Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"R
 - **La DLQ no se vacía sola:** revísala en el panel de RabbitMQ (`http://localhost:15672`, usuario `guest`) → *Queues* → `notificaciones.pedido-creado.dlq` → *Get messages*, con *Ack mode* = "Nack message requeue true" para solo mirarlos (los otros modos los **borran**). Para reprocesar uno ya corregido, vuelve a publicarlo en la cola principal; el botón *Move messages* existe solo si se activa el plugin `rabbitmq_shovel_management`, que no viene activado.
 - `REINTENTO_MS` es un argumento de la cola `.reintento`: si lo cambias, borra esa cola en el panel para que se cree de nuevo (RabbitMQ no deja redeclarar una cola con otros argumentos).
 
+## API de lectura
+
+| Operación | Qué hace |
+| :--- | :--- |
+| `GET /notificaciones?estado=no_leidas&limite=50` (`estado`: `no_leidas` o `todas`; `limite`: 1 a 100) | Avisos **propios** (`sub` del token), del más nuevo al más viejo, y el total `no_leidas` |
+| `PUT /notificaciones/{id}/leida` | Marca un aviso propio como leído. Idempotente: repetirlo no cambia la fecha. Uno ajeno → 404 |
+
+El panel del comercio ([`apps/comercio-web`](../../apps/comercio-web)) consulta `GET` cada 5 s (*polling*). El servicio verifica el token por su cuenta con la **clave pública** del servicio de usuarios (`JWT_PUBLIC_KEY_FILE`).
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |
@@ -39,4 +49,4 @@ Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"R
 | Tests de integración (necesita Docker) | `pnpm test` |
 | Compilar y ejecutar | `pnpm build` y `pnpm start` |
 
-Los tests usan un RabbitMQ y un Postgres **reales** y desechables (Testcontainers): comprueban la topología de colas, los reintentos, la DLQ, la deduplicación, la reconexión y que los eventos esperan mientras el servicio está apagado.
+Los tests usan un RabbitMQ y un Postgres **reales** y desechables (Testcontainers): comprueban la topología de colas, los reintentos, la DLQ, la deduplicación, la reconexión, que los eventos esperan mientras el servicio está apagado y la API de lectura (solo avisos propios, filtros, validación e idempotencia).

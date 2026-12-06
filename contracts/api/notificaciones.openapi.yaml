@@ -1,0 +1,192 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Notificaciones (API de lectura)
+  version: 0.1.0
+  description: |
+    API REST del microservicio `notificaciones`: cada persona consulta **sus** avisos y los marca como leídos.
+    Los avisos los genera el consumidor de eventos (ver `contracts/events/notificaciones.asyncapi.yaml`);
+    esta API solo los lee y marca la lectura.
+
+    Uso típico (panel del comercio): consultar cada pocos segundos `GET /notificaciones?estado=no_leidas`
+    ("polling"). Si aparece un aviso que el panel no tenía, suena la alerta. Al tocar "Entendido", el panel
+    llama a `PUT /notificaciones/{id}/leida` y el aviso deja de aparecer entre los no leídos.
+
+    Reglas:
+    - Cualquier rol con token puede usar la API, pero **solo ve sus propios avisos**
+      (`destinatario_id` = `sub` del token). Un aviso ajeno responde 404, igual que uno inexistente.
+    - Marcar como leído es **idempotente**: repetirlo responde 204 y no cambia la fecha de la primera lectura.
+
+    Convenciones: fechas ISO 8601 UTC; errores en Problem Details (RFC 9457).
+
+servers:
+  - url: http://localhost:3004
+    description: Desarrollo local
+
+tags:
+  - name: notificaciones
+
+security:
+  - bearerAuth: []
+
+paths:
+  /notificaciones:
+    get:
+      operationId: listarNotificaciones
+      summary: Avisos del usuario autenticado, del más nuevo al más viejo
+      tags: [notificaciones]
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          description: '`no_leidas` (por defecto) o `todas`.'
+          schema:
+            type: string
+            enum: [no_leidas, todas]
+            default: no_leidas
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Avisos y cantidad total de no leídos (para el contador del panel)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaNotificaciones'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /notificaciones/{notificacionId}/leida:
+    put:
+      operationId: marcarNotificacionLeida
+      summary: Marcar un aviso propio como leído
+      tags: [notificaciones]
+      parameters:
+        - name: notificacionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Aviso marcado como leído (o ya lo estaba)
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT RS256 emitido por el servicio de usuarios (`iss` delivery-app/usuarios, `aud` delivery-app).
+
+  schemas:
+    ListaNotificaciones:
+      type: object
+      required: [notificaciones, no_leidas]
+      properties:
+        notificaciones:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notificacion'
+        no_leidas:
+          type: integer
+          minimum: 0
+          description: Total de avisos sin leer (aunque haya más que `limite`).
+
+    Notificacion:
+      type: object
+      required: [id, tipo, titulo, mensaje, pedido_id, creado_en, leida_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tipo:
+          type: string
+          enum: [PEDIDO_RECIBIDO, PEDIDO_NUEVO]
+          description: '`PEDIDO_RECIBIDO` llega al cliente; `PEDIDO_NUEVO` llega al comercio.'
+        titulo:
+          type: string
+          example: Tienes un pedido nuevo
+        mensaje:
+          type: string
+          example: 3 productos por $ 33,00. Entrega en Av. Corrientes 1234.
+        pedido_id:
+          type: string
+          format: uuid
+        creado_en:
+          type: string
+          format: date-time
+        leida_en:
+          type: [string, 'null']
+          format: date-time
+          description: Cuándo se marcó como leído; `null` si todavía no.
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Datos inválidos
+        status:
+          type: integer
+          example: 400
+        detail:
+          type: string
+        errores:
+          type: array
+          description: Detalle por campo (solo en errores de validación)
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+                example: estado
+              mensaje:
+                type: string
+                example: debe ser uno de no_leidas, todas
+
+  responses:
+    ErrorValidacion:
+      description: Los parámetros no cumplen el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Falta el token, o es inválido o está vencido
+      headers:
+        WWW-Authenticate:
+          description: Desafío Bearer (RFC 6750); con `error="invalid_token"` si el token no sirve
+          schema:
+            type: string
+            example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: No existe un aviso con ese id, o no es del usuario que pregunta
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 5,
   "phase_title": "Fase 5 — Catálogo (Caché con Redis) y Panel del Comercio",
-  "last_updated": "2026-12-05T23:15:31Z",
+  "last_updated": "2026-12-06T00:01:11Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar el bocado 5a (servicio catálogo con caché) antes de pasar al panel web",
-      "status_label": "Revisando 5a",
-      "dialog_bubble": "Pizarra para leer rápido; se borra cuando cambia el menú."
+      "current_task": "Checkpoint de la Fase 5 aprobado; decidir el commit del bocado 5b",
+      "status_label": "Fase 5 aprobada",
+      "dialog_bubble": "Copia vieja = precio equivocado: mejor borrarla."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,19 +20,19 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Catálogo: 35 tests en verde y mutaciones detectadas; gateway: 33 tests",
-      "status_label": "5a verificado",
-      "dialog_bubble": "Ni Redis caído tumba el menú: se sirve desde Postgres."
+      "current_task": "5b verificado: notificaciones 27, gateway 39, panel 20 tests; prueba real en el navegador OK",
+      "status_label": "5b verificado",
+      "dialog_bubble": "Rompí el polling a propósito y los tests lo atraparon."
     },
     "agente_2": {
       "id": "agente_2",
       "name": "Agente 2 (Core Developer)",
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
-      "status": "active",
-      "current_task": "Servicio catálogo + rutas en el gateway listos; siguiente: apps/comercio-web",
-      "status_label": "Catálogo OK",
-      "dialog_bubble": "MISS, HIT, HIT… cambio de precio… MISS con el precio nuevo."
+      "status": "idle",
+      "current_task": "Panel comercio-web y API de notificaciones listos; esperando el checkpoint",
+      "status_label": "Panel listo",
+      "dialog_bubble": "Pregunto cada 5 s: ¿hay pedidos nuevos?"
     }
   },
   "tasks": [
@@ -317,24 +317,31 @@
       "status": "done"
     },
     {
+      "id": "t-043",
+      "title": "Contratos 5b: API de notificaciones y gateway v0.4.0",
+      "phase": 5,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
       "id": "t-041",
       "title": "apps/comercio-web: panel del comercio (productos y alertas de pedidos)",
       "phase": 5,
       "assignee": "agente_2",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-042",
       "title": "Checkpoint pedagógico: Caché y panel web",
       "phase": 5,
       "assignee": "humano",
-      "status": "todo"
+      "status": "done"
     }
   ],
   "checkpoint": {
     "condition_technical": "Tests del servicio catalogo en verde: CRUD de productos con dueño, stock, caché Cache-Aside (HIT/MISS), invalidación al escribir y menú servido aunque Redis esté caído. Panel comercio-web funcionando contra el gateway.",
     "condition_pedagogic": "Explicar con tus palabras qué es Cache-Aside, por qué al modificar un producto se borra la copia en Redis y qué pasa si Redis se cae.",
-    "passed": false,
+    "passed": true,
     "phase": 5
   }
 }

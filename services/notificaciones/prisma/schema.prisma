@@ -39,6 +39,8 @@ model Notificacion {
   titulo           String
   mensaje          String
   creadoEn         DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
+  // Cuándo la persona lo marcó como leído (null = sin leer). Se fija una sola vez.
+  leidaEn          DateTime?        @map("leida_en") @db.Timestamptz(3)
 
   @@unique([eventId, destinatarioId])
   @@index([destinatarioId, creadoEn])

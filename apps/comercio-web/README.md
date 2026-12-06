@@ -1,0 +1,28 @@
+# 🍕 Panel del comercio (`comercio-web`)
+
+App web (React + Vite + Tailwind) para que el restaurante administre su menú y se entere de los pedidos nuevos.
+Habla **solo con el API Gateway** (`/api/...`), nunca con un microservicio directo.
+
+## Qué hace
+
+| Sección | Cómo funciona | Rutas del gateway |
+| :--- | :--- | :--- |
+| Login | Solo entran cuentas `COMERCIO`. La sesión se guarda en `sessionStorage` (dura lo que la pestaña). Un 401 en cualquier llamada vuelve al login con "Tu sesión venció". | `POST /api/auth/login` |
+| Mis productos | Lista el menú propio; `+`/`−` de stock, cambio de precio (acepta `12,50`), agregar y quitar (con confirmación). | `GET /api/comercios/{id}/productos`, `POST`/`PATCH`/`DELETE /api/productos` |
+| Pedidos nuevos | Pregunta cada **5 s** por avisos no leídos (*polling*); suena si aparece uno que no estaba; "Entendido" lo marca como leído. | `GET /api/notificaciones?estado=no_leidas`, `PUT /api/notificaciones/{id}/leida` |
+
+- **Sin CORS:** en desarrollo Vite reenvía `/api` al gateway (`vite.config.ts`), así que para el navegador todo es el mismo origen.
+- **Sonido:** los navegadores no dejan sonar nada hasta que la persona toca la página. El audio se activa con el primer clic o tecla; si recargas la página con la sesión abierta, haz un clic en ella para que las alertas suenen.
+- La próxima consulta se agenda recién cuando termina la anterior: si el gateway tarda, las consultas no se amontonan.
+
+## Comandos (desde esta carpeta)
+
+| Tarea | Comando |
+| :--- | :--- |
+| Desarrollo (`http://localhost:5173`) | `pnpm dev` |
+| Tests de componentes (no necesitan Docker) | `pnpm test` |
+| Compilar | `pnpm build` |
+
+Para usarlo de verdad levanta el gateway y los servicios `usuarios`, `catalogo`, `notificaciones` (y `pedidos` para que lleguen pedidos).
+
+Los tests reemplazan `fetch` por un **gateway falso** (`test/support/gateway-falso.ts`) que responde como dicen los contratos y anota cada llamada: así se comprueba qué manda el panel y cómo reacciona (incluido el polling con reloj simulado).

@@ -1,6 +1,9 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
 import { ConsumidorPedidoCreado } from './consumidor/pedido-creado.consumer';
+import { BandejaService } from './notificaciones/bandeja.service';
+import { NotificacionesController } from './notificaciones/notificaciones.controller';
 import { NotificacionesService } from './notificaciones/notificaciones.service';
 import { PrismaService } from './prisma/prisma.service';
 
@@ -9,7 +12,17 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      providers: [{ provide: APP_CONFIG, useValue: config }, PrismaService, NotificacionesService, ConsumidorPedidoCreado],
+      controllers: [NotificacionesController],
+      providers: [
+        { provide: APP_CONFIG, useValue: config },
+        PrismaService,
+        NotificacionesService,
+        ConsumidorPedidoCreado,
+        BandejaService,
+        JwtAuthGuard,
+        // Solo la clave pública: notificaciones puede verificar pulseras, nunca fabricarlas.
+        { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },
+      ],
     };
   }
 }

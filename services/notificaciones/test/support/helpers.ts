@@ -1,8 +1,8 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { INestApplicationContext } from '@nestjs/common';
+import { createSign, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel, GetMessage } from 'amqplib';
 import { inject } from 'vitest';
-import { contratoEventos } from '@delivery/shared';
+import { contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
@@ -19,6 +19,13 @@ export const COLA_DLQ = 'notificaciones.pedido-creado.dlq';
 /** En los tests la sala de espera dura 400 ms en vez de 5 s. */
 export const REINTENTO_MS_TEST = 400;
 
+/** Par de claves "del servicio de usuarios" para los tests: notificaciones solo recibe la pública. */
+const claves = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     databaseUrl: inject('databaseUrl'),
@@ -27,15 +34,30 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     reintentoMs: REINTENTO_MS_TEST,
     maxIntentos: 3,
     reconexionMs: 200,
+    port: 0,
+    host: '127.0.0.1',
+    jwtPublicKeyPem: claves.publicKey,
     ...overrides,
   };
 }
 
 /** Arranca el servicio y espera a que el consumidor esté escuchando la cola. */
-export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplicationContext> {
+export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
+  await app.init();
   await app.get(ConsumidorPedidoCreado).listo();
   return app;
+}
+
+const base64url = (valor: object) => Buffer.from(JSON.stringify(valor)).toString('base64url');
+
+/** Valor del header Authorization para `sub` con `rol`, firmado como lo haría el servicio de usuarios. */
+export function bearer(sub: string, rol: Rol = 'COMERCIO'): string {
+  const ahora = Math.floor(Date.now() / 1000);
+  const encabezado = base64url({ alg: 'RS256', typ: 'JWT' });
+  const carga = base64url({ sub, rol, iss: JWT_ISSUER, aud: JWT_AUDIENCE, iat: ahora - 10, exp: ahora + 3600 });
+  const firma = createSign('RSA-SHA256').update(`${encabezado}.${carga}`).sign(claves.privateKey, 'base64url');
+  return `Bearer ${encabezado}.${carga}.${firma}`;
 }
 
 /** Cliente Prisma independiente del servicio, para inspeccionar la base "desde afuera". */

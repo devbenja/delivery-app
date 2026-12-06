@@ -1,6 +1,6 @@
 // Tests de integración del consumidor contra contracts/events/notificaciones.asyncapi.yaml
 // RabbitMQ y Postgres son reales (Testcontainers): se prueba el comportamiento de las colas, no un simulacro.
-import { INestApplicationContext } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { ChannelModel, ConfirmChannel } from 'amqplib';
 import { PrismaClient } from '../src/generated/prisma/client';
 import {
@@ -20,7 +20,7 @@ import {
 } from './support/helpers';
 
 describe('Notificaciones: consumidor de pedido.creado.v1', () => {
-  let app: INestApplicationContext | undefined;
+  let app: INestApplication | undefined;
   let db: PrismaClient;
   let conexion: ChannelModel;
   let canal: ConfirmChannel;
