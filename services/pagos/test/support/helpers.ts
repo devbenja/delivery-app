@@ -4,7 +4,7 @@ import { AddressInfo } from 'node:net';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { inject } from 'vitest';
-import { JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
+import { ConsumidorEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
@@ -73,13 +73,13 @@ export class PedidosFalso {
     return this;
   }
 
-  /** Registra un pedido del cliente (por defecto C$1,450.50, en estado CREADO). */
+  /** Registra un pedido del cliente (por defecto C$1,450.50, en estado PENDIENTE_PAGO: listo para cobrar). */
   nuevo(clienteId: string, cambios: Partial<PedidoFalso> = {}): PedidoFalso {
     const pedido: PedidoFalso = {
       id: randomUUID(),
       cliente_id: clienteId,
       comercio_id: randomUUID(),
-      estado: 'CREADO',
+      estado: 'PENDIENTE_PAGO',
       total_centavos: 145050,
       moneda: 'NIO',
       ...cambios,
@@ -97,6 +97,9 @@ export class PedidosFalso {
 export function testConfig(pedidosUrl: string, overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     databaseUrl: inject('databaseUrl'),
+    rabbitmqUrl: inject('rabbitmqUrl'),
+    outboxPollMs: 100,
+    barridoMs: 60_000,
     port: 0,
     host: '127.0.0.1',
     jwtPublicKeyPem: claves.publicKey,
@@ -113,6 +116,8 @@ export function testConfig(pedidosUrl: string, overrides: Partial<AppConfig> = {
 export async function startApp(pedidosUrl: string, overrides: Partial<AppConfig> = {}) {
   const app = await buildApp(testConfig(pedidosUrl, overrides));
   await app.init();
+  // Hasta que la cola esté declarada y enlazada, RabbitMQ descartaría lo que publique un test.
+  await app.get(ConsumidorEventos).listo();
   return { app, pasarela: app.get<PasarelaSimulada>(PASARELA) };
 }
 

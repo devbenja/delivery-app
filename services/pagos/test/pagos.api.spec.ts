@@ -136,14 +136,16 @@ describe('API de pagos', () => {
       expect(await db.claveIdempotencia.count({ where: { clienteId: cliente } })).toBe(0);
     });
 
-    it('un pedido que ya no está CREADO (por ejemplo, cancelado) → 409', async () => {
+    it('solo se cobra un pedido PENDIENTE_PAGO: cancelado, todavía reservando stock (CREADO) o ya confirmado → 409', async () => {
       const cliente = nuevoCliente();
-      const pedido = pedidos.nuevo(cliente, { estado: 'CANCELADO' });
 
-      const res = await pagar(app, cliente, nuevaClave(), { pedido_id: pedido.id, token_tarjeta: 'tok_visa_aprobada' });
+      for (const estado of ['CANCELADO', 'CREADO', 'CONFIRMADO']) {
+        const pedido = pedidos.nuevo(cliente, { estado });
+        const res = await pagar(app, cliente, nuevaClave(), { pedido_id: pedido.id, token_tarjeta: 'tok_visa_aprobada' });
 
-      expect(res.status).toBe(409);
-      expect(res.body.detail).toContain('CANCELADO');
+        expect(res.status).toBe(409);
+        expect(res.body.detail).toContain(estado);
+      }
     });
 
     it('si el servicio de pedidos no responde → 502, sin cobrar', async () => {

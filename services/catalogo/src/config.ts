@@ -4,6 +4,10 @@ import path from 'node:path';
 export interface AppConfig {
   databaseUrl: string;
   redisUrl: string;
+  /** RabbitMQ: catálogo escucha los pedidos (saga) y publica si pudo reservar el stock. */
+  rabbitmqUrl: string;
+  /** Cada cuántos ms el trabajador revisa la outbox. */
+  outboxPollMs: number;
   port: number;
   /** Interfaz de red donde escucha. 127.0.0.1 = solo esta máquina: desde afuera se entra por el gateway. */
   host: string;
@@ -29,6 +33,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     databaseUrl: env.DATABASE_URL,
     redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
+    outboxPollMs: Number(env.OUTBOX_POLL_MS ?? 1000),
     port: Number(env.PORT ?? 3003),
     host: env.HOST ?? '127.0.0.1',
     jwtPublicKeyPem,

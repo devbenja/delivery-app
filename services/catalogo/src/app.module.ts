@@ -1,10 +1,21 @@
 import { DynamicModule, Module } from '@nestjs/common';
-import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
+import {
+  ConsumidorEventos,
+  contratoEventos,
+  JwtAuthGuard,
+  PublicadorEventos,
+  TrabajadorOutbox,
+  VERIFICADOR_JWT,
+  VerificadorJwt,
+} from '@delivery/shared';
 import { MenuCache } from './cache/menu-cache';
 import { APP_CONFIG, AppConfig } from './config';
 import { PrismaService } from './prisma/prisma.service';
 import { ProductosController } from './productos/productos.controller';
 import { ProductosService } from './productos/productos.service';
+import { StockService } from './stock/stock.service';
+
+const pedidos = contratoEventos('pedidos.asyncapi.yaml');
 
 @Module({})
 export class AppModule {
@@ -17,9 +28,35 @@ export class AppModule {
         PrismaService,
         MenuCache,
         ProductosService,
+        StockService,
         JwtAuthGuard,
         // Solo la clave pública: catálogo puede verificar pulseras, nunca fabricarlas.
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },
+        // Saga del pedido: outbox para responder y consumidor de la cola catalogo.stock.
+        { provide: PublicadorEventos, useFactory: () => new PublicadorEventos(config.rabbitmqUrl, 'catalogo') },
+        {
+          provide: TrabajadorOutbox,
+          inject: [PrismaService, PublicadorEventos, StockService],
+          useFactory: (prisma: PrismaService, publicador: PublicadorEventos, stock: StockService) => {
+            const trabajador = new TrabajadorOutbox(prisma, publicador, config.outboxPollMs);
+            stock.usarTrabajador(trabajador);
+            return trabajador;
+          },
+        },
+        {
+          provide: ConsumidorEventos,
+          inject: [StockService],
+          useFactory: (stock: StockService) =>
+            new ConsumidorEventos({
+              nombre: 'catalogo',
+              rabbitmqUrl: config.rabbitmqUrl,
+              cola: 'catalogo.stock',
+              eventos: {
+                'pedido.creado.v1': { validar: (e) => pedidos.validar('PedidoCreadoEvento', e), manejar: (e) => stock.reservar(e) },
+                'pedido.cancelado.v1': { validar: (e) => pedidos.validar('PedidoCanceladoEvento', e), manejar: (e) => stock.liberar(e) },
+              },
+            }),
+        },
       ],
     };
   }

@@ -146,6 +146,35 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: `/pedidos/${id}` });
     });
 
+    it('POST /api/pedidos/{id}/cancelar → pedidos POST /pedidos/{id}/cancelar como CLIENTE (y devuelve su 409 tal cual)', async () => {
+      const { token } = await tokenDe('CLIENTE');
+      const id = randomUUID();
+      pedidos.responder({ status: 409, headers: { 'content-type': 'application/problem+json' }, body: { type: 'about:blank', title: 'Conflicto', status: 409 } });
+
+      const res = await http().post(`/api/pedidos/${id}/cancelar`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(409);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'POST', url: `/pedidos/${id}/cancelar` });
+    });
+
+    it('cancelar un pedido con otro rol → 403, sin llegar a pedidos', async () => {
+      const { token } = await tokenDe('COMERCIO');
+
+      const res = await http().post(`/api/pedidos/${randomUUID()}/cancelar`).set('Authorization', `Bearer ${token}`);
+
+      esperarProblema(res, 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('GET /api/comercios → usuarios GET /comercios, sin token (directorio público)', async () => {
+      usuarios.responder({ status: 200, body: { comercios: [] } });
+
+      const res = await http().get('/api/comercios');
+
+      expect(res.status).toBe(200);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'GET', url: '/comercios' });
+    });
+
     it('devuelve los errores del servicio sin cambiarlos (código, cuerpo y content-type)', async () => {
       const { token, sub } = await tokenDe('CLIENTE');
       const problema = { type: 'about:blank', title: 'Datos inválidos', status: 400, errores: [{ campo: 'items', mensaje: 'x' }] };

@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 7,
-  "phase_title": "Fase 7 — Pagos Seguros e Idempotencia",
-  "last_updated": "2026-12-06T03:09:37Z",
+  "current_phase": 8,
+  "phase_title": "Fase 8 — Orquestación de la Saga y App del Cliente",
+  "last_updated": "2026-12-06T04:21:56Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Probar las interfaces en el navegador (docs/guia-probar-en-navegador.md)",
-      "status_label": "Fase 7 lista",
-      "dialog_bubble": "Primera versión: Managua, en córdobas."
+      "current_task": "Probar la compra completa en la app del cliente (pnpm dev)",
+      "status_label": "Fase 8 lista",
+      "dialog_bubble": "Sin pago, no hay cocina."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 7 verificada: pagos 29, gateway 74 tests; 4 mutaciones detectadas; prueba real sin cobros dobles",
-      "status_label": "Fase 7 verificada",
-      "dialog_bubble": "5 toques al mismo tiempo, 1 solo cobro."
+      "current_task": "Fase 8 verificada: 7/7 mutaciones de la saga detectadas; prueba real en el navegador",
+      "status_label": "Fase 8 verificada",
+      "dialog_bubble": "Cada paso tiene su deshacer."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "La app del cliente ya no se queda en \"Buscando repartidor\" cuando la moto ya está asignada",
-      "status_label": "Fase 7 lista",
-      "dialog_bubble": "Si llega la moto, ya tiene repartidor."
+      "current_task": "Saga orquestada y app del cliente: comercios, carrito, pago y cancelación",
+      "status_label": "Fase 8 lista",
+      "dialog_bubble": "Si no hay saldo, el stock vuelve."
     }
   },
   "tasks": [
@@ -453,6 +453,76 @@
       "id": "t-058",
       "title": "Checkpoint: explicar la Fase 7 y decidir si pasar a la Fase 8",
       "phase": 7,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-061",
+      "title": "ADR 004 y contratos de la saga (pedidos, catálogo, pagos, despacho, notificaciones, gateway)",
+      "phase": 8,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-062",
+      "title": "Catálogo: reserva y devolución de stock con verificación de precio (Outbox + consumidor idempotente)",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-063",
+      "title": "Pedidos: estados PENDIENTE_PAGO/CONFIRMADO, cancelar y vencimiento de 15 min",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-064",
+      "title": "Pagos: pago.aprobado.v1 y reembolso si el pedido se cancela",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-065",
+      "title": "Cocina y despacho escuchan solo pedidos pagados (pedido.confirmado.v1)",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-066",
+      "title": "App del cliente: comercios, carrito, pago con Idempotency-Key y cancelación",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-067",
+      "title": "Suites en verde: catálogo 46, pedidos 40, pagos 38, despacho 36, gateway 77, cliente 34; 7/7 mutaciones detectadas",
+      "phase": 8,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-069",
+      "title": "Prueba real en el navegador: pedido, tarjeta rechazada, pago aprobado, mapa y cancelación con stock devuelto",
+      "phase": 8,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-070",
+      "title": "pnpm dev: Expo ya no arranca en modo CI (los cambios en las apps se ven al guardar); test de despacho sin carrera",
+      "phase": 8,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-068",
+      "title": "Checkpoint: explicar la Fase 8 y decidir si pasar a la Fase 9",
+      "phase": 8,
       "assignee": "humano",
       "status": "in_progress"
     }

@@ -16,6 +16,8 @@ enum EstadoPago {
   PENDIENTE
   APROBADO
   RECHAZADO
+  /// Aprobado y después devuelto porque el pedido se canceló (compensación de la saga).
+  REEMBOLSADO
 }
 
 /// Un intento de cobro de un pedido. De la tarjeta solo se guarda la marca y los últimos 4 dígitos.
@@ -32,6 +34,7 @@ model Pago {
   tarjetaUltimos4 String?    @map("tarjeta_ultimos4") @db.Char(4)
   autorizacion    String?
   motivoRechazo   String?    @map("motivo_rechazo")
+  reembolsadoEn   DateTime?  @map("reembolsado_en") @db.Timestamptz(3)
   creadoEn        DateTime   @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn   DateTime   @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 
@@ -63,4 +66,34 @@ model ClaveIdempotencia {
   @@id([clienteId, clave])
   @@index([expiraEn])
   @@map("claves_idempotencia")
+}
+
+/// Pedidos cancelados que anunció pedidos (`pedido.cancelado.v1`). Desde que un pedido está acá, no se puede
+/// pagar, y cualquier pago APROBADO suyo se reembolsa (compensación de la saga, docs/adr/004-saga-del-pedido.md).
+model PedidoCancelado {
+  pedidoId     String   @id @map("pedido_id") @db.Uuid
+  motivo       String
+  canceladoEn  DateTime @map("cancelado_en") @db.Timestamptz(3)
+  registradoEn DateTime @default(now()) @map("registrado_en") @db.Timestamptz(3)
+
+  @@map("pedidos_cancelados")
+}
+
+// La "bandeja de salida" (patrón Outbox, igual que en pedidos): `pago.aprobado.v1` se guarda en la MISMA
+// transacción que el pago aprobado y el TrabajadorOutbox de @delivery/shared lo publica después.
+model OutboxEvent {
+  id            String    @id @db.Uuid
+  seq           BigInt    @unique @default(autoincrement())
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  payload       Json
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(3)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  @@index([publishedAt, seq])
+  @@index([aggregateId])
+  @@map("outbox_events")
 }

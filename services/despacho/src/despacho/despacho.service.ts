@@ -4,7 +4,7 @@ import { APP_CONFIG, AppConfig } from '../config';
 import { RedisService } from '../redis/redis.service';
 import { Eta, Punto, RuteoService } from './ruteo.service';
 
-/** Lo que despacho necesita de un `pedido.creado.v1` (contracts/events/pedidos.asyncapi.yaml). */
+/** Lo que despacho necesita de un `pedido.confirmado.v1` (contracts/events/pedidos.asyncapi.yaml). */
 export interface PedidoNuevo {
   pedido_id: string;
   cliente_id: string;

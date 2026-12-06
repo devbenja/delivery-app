@@ -8,12 +8,12 @@ import { inject } from 'vitest';
 import { contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
-import { ConsumidorPedidoCreado } from '../../src/despacho/pedido-creado.consumer';
+import { ConsumidorPedidoConfirmado } from '../../src/despacho/pedido-confirmado.consumer';
 
 // Nombres tomados del contrato (contracts/events/despacho.asyncapi.yaml), no del código.
 export const EXCHANGE = 'delivery.events';
-export const ROUTING_KEY = 'pedido.creado.v1';
-export const COLA_DLQ = 'despacho.pedido-creado.dlq';
+export const ROUTING_KEY = 'pedido.confirmado.v1';
+export const COLA_DLQ = 'despacho.pedido-confirmado.dlq';
 export const canalSeguimiento = (pedidoId: string) => `despacho:seguimiento:${pedidoId}`;
 
 // Puntos reales de Buenos Aires: el Obelisco y otros a distancia conocida (1° de latitud ≈ 111 km).
@@ -53,7 +53,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
   await app.init();
-  await app.get(ConsumidorPedidoCreado).listo();
+  await app.get(ConsumidorPedidoConfirmado).listo();
   return app;
 }
 
@@ -70,13 +70,13 @@ export function bearer(sub: string, rol: Rol): string {
 
 const contratoPedidos = contratoEventos('pedidos.asyncapi.yaml');
 
-/** Un `pedido.creado.v1` como lo publica el servicio de pedidos (se valida contra su contrato). */
-export function eventoPedidoCreado(entrega = OBELISCO, { comercioId = randomUUID(), clienteId = randomUUID() } = {}) {
+/** Un `pedido.confirmado.v1` como lo publica el servicio de pedidos (se valida contra su contrato). */
+export function eventoPedidoConfirmado(entrega = OBELISCO, { comercioId = randomUUID(), clienteId = randomUUID() } = {}) {
   const evento = {
     event_id: randomUUID(),
     trace_id: randomBytes(16).toString('hex'),
     timestamp: new Date().toISOString(),
-    event_type: 'pedido.creado.v1',
+    event_type: 'pedido.confirmado.v1',
     payload: {
       pedido_id: randomUUID(),
       cliente_id: clienteId,
@@ -86,9 +86,10 @@ export function eventoPedidoCreado(entrega = OBELISCO, { comercioId = randomUUID
       moneda: 'ARS',
       direccion_entrega: { calle: 'Av. Corrientes 1234', ...entrega },
       creado_en: new Date().toISOString(),
+      confirmado_en: new Date().toISOString(),
     },
   };
-  const validacion = contratoPedidos.validar('PedidoCreadoEvento', evento);
+  const validacion = contratoPedidos.validar('PedidoConfirmadoEvento', evento);
   if (!validacion.ok) throw new Error(`El evento de prueba no cumple el contrato: ${JSON.stringify(validacion.errores)}`);
   return evento;
 }

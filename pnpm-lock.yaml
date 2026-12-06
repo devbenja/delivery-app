@@ -136,6 +136,9 @@ importers:
       ajv-formats:
         specifier: ^3.0.0
         version: 3.0.1(ajv@8.20.0)
+      amqplib:
+        specifier: ^0.10.4
+        version: 0.10.9
       jose:
         specifier: ^6.0.0
         version: 6.3.0
@@ -146,6 +149,9 @@ importers:
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@types/amqplib':
+        specifier: ^0.10.5
+        version: 0.10.8
       '@types/express':
         specifier: ^5.0.0
         version: 5.0.6
@@ -199,6 +205,9 @@ importers:
         specifier: ^1.10.0
         version: 1.16.22
       '@testcontainers/postgresql':
+        specifier: ^11.0.0
+        version: 11.14.0(bare-buffer@3.7.4)
+      '@testcontainers/rabbitmq':
         specifier: ^11.0.0
         version: 11.14.0(bare-buffer@3.7.4)
       '@testcontainers/redis':
@@ -479,6 +488,9 @@ importers:
         specifier: ^1.10.0
         version: 1.16.22
       '@testcontainers/postgresql':
+        specifier: ^11.0.0
+        version: 11.14.0(bare-buffer@3.7.4)
+      '@testcontainers/rabbitmq':
         specifier: ^11.0.0
         version: 11.14.0(bare-buffer@3.7.4)
       '@types/express':

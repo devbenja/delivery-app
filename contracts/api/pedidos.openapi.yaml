@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -15,6 +15,7 @@ info:
     |---|---|---|---|
     | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 |
     | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | todos | 403 (hasta que existan sus relaciones con el pedido) |
+    | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 |
 
     Un pedido ajeno responde **404 y no 403**: así no se revela que ese id existe.
 
@@ -23,9 +24,17 @@ info:
     - Las fechas van en ISO 8601 UTC.
     - Los errores siguen el formato Problem Details (RFC 9457).
 
-    Temporal hasta fases posteriores:
+    La saga del pedido (desde v0.3.0, docs/adr/004-saga-del-pedido.md):
+
+    ```text
+    CREADO ──stock reservado──► PENDIENTE_PAGO ──pago aprobado──► CONFIRMADO
+      │                            │
+      └─stock rechazado──►  CANCELADO  ◄──cancelado por el cliente / vence el plazo de pago
+    ```
+
+    - `precio_unitario_centavos` lo envía la app, pero **catálogo lo verifica** al reservar: si no es el
+      precio del menú, el pedido se cancela (`PRECIO_DISTINTO`) antes de poder pagarse.
     - `cliente_id` sigue viajando en el cuerpo, pero debe coincidir con el `sub` del token (si no → 403).
-    - `precio_unitario_centavos` lo envía quien crea el pedido; cuando exista el catálogo lo tomará de ahí.
 
 servers:
   - url: http://localhost:3001
@@ -45,6 +54,9 @@ paths:
       description: |
         Guarda el pedido en estado `CREADO` y, **en la misma transacción**, registra el evento
         `pedido.creado.v1` en la tabla outbox para publicarlo después en RabbitMQ.
+
+        Después, sin intervención de la app, catálogo reserva el stock y el pedido pasa a `PENDIENTE_PAGO`
+        (o a `CANCELADO`). La app consulta `GET /pedidos/{pedidoId}` hasta ver uno de esos estados.
       tags: [pedidos]
       requestBody:
         required: true
@@ -100,6 +112,46 @@ paths:
         '404':
           $ref: '#/components/responses/NoEncontrado'
 
+  /pedidos/{pedidoId}/cancelar:
+    post:
+      operationId: cancelarPedido
+      summary: Cancelar un pedido que todavía no se pagó
+      description: |
+        Solo el cliente dueño, y solo mientras el pedido está `CREADO` o `PENDIENTE_PAGO`.
+        Pasa a `CANCELADO` (`CANCELADO_POR_CLIENTE`) y publica `pedido.cancelado.v1` (outbox): catálogo
+        devuelve el stock y, si un pago se aprobó justo en ese momento, pagos lo reembolsa.
+
+        Repetirlo sobre un pedido ya cancelado por el cliente devuelve 200 con el mismo pedido (idempotente).
+      tags: [pedidos]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pedido cancelado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El pedido ya está confirmado, o se canceló por otro motivo
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -137,7 +189,7 @@ components:
 
     Pedido:
       type: object
-      required: [id, cliente_id, comercio_id, estado, items, total_centavos, moneda, direccion_entrega, creado_en, actualizado_en]
+      required: [id, cliente_id, comercio_id, estado, items, total_centavos, moneda, direccion_entrega, motivo_cancelacion, vence_pago_en, creado_en, actualizado_en]
       properties:
         id:
           type: string
@@ -165,6 +217,15 @@ components:
           $ref: '#/components/schemas/Direccion'
         notas:
           type: [string, 'null']
+        motivo_cancelacion:
+          description: Por qué se canceló; `null` si no está `CANCELADO`.
+          oneOf:
+            - $ref: '#/components/schemas/MotivoCancelacion'
+            - type: 'null'
+        vence_pago_en:
+          type: string
+          format: date-time
+          description: Si a esta hora no hay un pago aprobado, el pedido se cancela (`PAGO_VENCIDO`) y el stock vuelve al menú.
         creado_en:
           type: string
           format: date-time
@@ -229,9 +290,14 @@ components:
     EstadoPedido:
       type: string
       description: |
-        Ciclo de vida completo del pedido. En la Fase 1 solo se alcanza `CREADO`;
-        las transiciones al resto de los estados se agregan en fases siguientes.
-      enum: [CREADO, CONFIRMADO, EN_PREPARACION, LISTO_PARA_RETIRO, EN_CAMINO, ENTREGADO, CANCELADO]
+        Ciclo de vida del pedido. Con la saga (v0.3.0) se alcanzan `CREADO`, `PENDIENTE_PAGO`, `CONFIRMADO`
+        y `CANCELADO`; la entrega la sigue despacho (`GET /api/pedidos/{id}/seguimiento`).
+      enum: [CREADO, PENDIENTE_PAGO, CONFIRMADO, EN_PREPARACION, LISTO_PARA_RETIRO, EN_CAMINO, ENTREGADO, CANCELADO]
+
+    MotivoCancelacion:
+      type: string
+      description: Igual que en contracts/events/pedidos.asyncapi.yaml.
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO]
 
     Problema:
       type: object

@@ -1,0 +1,103 @@
+asyncapi: 3.0.0
+info:
+  title: Eventos del Servicio de Pagos
+  version: 0.1.0
+  description: |
+    Paso 3 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **cobrar** y, si el pedido se canceló,
+    **reembolsar** (la compensación).
+
+    ## Qué publica (outbox de pagos → `delivery.events`)
+
+    `pago.aprobado.v1`: se registra en la outbox en la **misma transacción** que guarda el pago `APROBADO`.
+    Lo escucha pedidos (`pedidos.saga`) para confirmar el pedido.
+
+    Un pago `RECHAZADO` no publica nada: el pedido sigue esperando y el cliente puede probar otra tarjeta
+    (decisión de la Fase 7).
+
+    ## Qué consume (cola `pagos.pedido-cancelado`)
+
+    Enlazada a `pedido.cancelado.v1`, con `pagos.pedido-cancelado.reintento` (TTL 5 s) y `pagos.pedido-cancelado.dlq`.
+
+    1. Guarda el `pedido_id` en la tabla de pedidos cancelados (una sola vez: clave primaria).
+       Desde ese momento, `POST /pagos` para ese pedido responde 409.
+    2. Reembolsa cada pago `APROBADO` de ese pedido: la pasarela devuelve el dinero (idempotente por
+       referencia) y el pago pasa a `REEMBOLSADO`.
+
+    La misma revisión (paso 2) corre al terminar cada cobro. Así, si la cancelación llegó **mientras** se
+    cobraba, el dinero vuelve igual: nunca queda cobrado un pedido cancelado.
+
+servers:
+  local:
+    host: localhost:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: RabbitMQ de desarrollo (infra/docker-compose.yml)
+
+channels:
+  pagoAprobado:
+    address: pago.aprobado.v1
+    messages:
+      pagoAprobado:
+        $ref: '#/components/messages/PagoAprobado'
+  pedidoCancelado:
+    address: pagos.pedido-cancelado
+    description: Cola propia de pagos, enlazada a `pedido.cancelado.v1`.
+    messages:
+      pedidoCancelado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+
+operations:
+  publicarPagoAprobado:
+    action: send
+    channel:
+      $ref: '#/channels/pagoAprobado'
+  recibirPedidoCancelado:
+    action: receive
+    channel:
+      $ref: '#/channels/pedidoCancelado'
+
+components:
+  messages:
+    PagoAprobado:
+      name: pago.aprobado.v1
+      title: Pago aprobado
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PagoAprobadoEvento'
+
+  schemas:
+    PagoAprobadoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pago.aprobado.v1
+        payload:
+          type: object
+          required: [pago_id, pedido_id, cliente_id, monto_centavos, moneda]
+          properties:
+            pago_id:
+              type: string
+              format: uuid
+            pedido_id:
+              type: string
+              format: uuid
+            cliente_id:
+              type: string
+              format: uuid
+            monto_centavos:
+              type: integer
+              minimum: 1
+            moneda:
+              type: string
+              pattern: '^[A-Z]{3}$'

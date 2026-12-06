@@ -3,7 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import Redis from 'ioredis';
 import request from 'supertest';
 import { inject } from 'vitest';
-import { JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
+import { ConsumidorEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
@@ -22,6 +22,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     databaseUrl: inject('databaseUrl'),
     redisUrl: inject('redisUrl'),
+    rabbitmqUrl: inject('rabbitmqUrl'),
+    outboxPollMs: 100,
     port: 0,
     host: '127.0.0.1',
     jwtPublicKeyPem: claves.publicKey,
@@ -33,6 +35,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
   await app.init();
+  // Hasta que la cola esté declarada y enlazada, RabbitMQ descartaría lo que publique un test.
+  await app.get(ConsumidorEventos).listo();
   return app;
 }
 

@@ -1,0 +1,224 @@
+// Paso 2 de la saga (contracts/events/catalogo.asyncapi.yaml): reservar el stock al llegar
+// `pedido.creado.v1` y devolverlo (compensación) al llegar `pedido.cancelado.v1`.
+import { randomUUID } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { inject } from 'vitest';
+import { BusDePrueba, contratoEventos, esperarQue } from '@delivery/shared';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { crearProducto, dormir, nuevoComercio, productoValido, startApp, testDb } from './support/helpers';
+
+const contrato = contratoEventos('catalogo.asyncapi.yaml');
+
+describe('Saga del pedido: reservar y devolver stock', () => {
+  let app: INestApplication;
+  let db: PrismaClient;
+  let bus: BusDePrueba;
+
+  beforeAll(async () => {
+    app = await startApp();
+    db = testDb();
+    bus = await BusDePrueba.abrir(inject('rabbitmqUrl'));
+    await bus.escuchar('stock.reservado.v1', 'stock.rechazado.v1');
+  });
+
+  afterAll(async () => {
+    await bus?.cerrar();
+    await app?.close();
+    await db?.$disconnect();
+  });
+
+  /** Un comercio con dos productos: vigorón (stock 5) y tiste (stock 3). */
+  async function comercioConMenu() {
+    const comercioId = nuevoComercio();
+    const vigoron = (await crearProducto(app, comercioId, productoValido({ nombre: 'Vigorón', precio_centavos: 12000, moneda: 'NIO', stock: 5 })).expect(201)).body;
+    const tiste = (await crearProducto(app, comercioId, productoValido({ nombre: 'Tiste', precio_centavos: 4000, moneda: 'NIO', stock: 3 })).expect(201)).body;
+    return { comercioId, vigoron, tiste };
+  }
+
+  function pedidoCreado(comercioId: string, items: { producto: { id: string; nombre: string; precio_centavos: number }; cantidad: number; precio?: number }[], moneda = 'NIO') {
+    const lineas = items.map(({ producto, cantidad, precio }) => ({
+      producto_id: producto.id,
+      nombre: producto.nombre,
+      cantidad,
+      precio_unitario_centavos: precio ?? producto.precio_centavos,
+    }));
+    return {
+      pedido_id: randomUUID(),
+      cliente_id: randomUUID(),
+      comercio_id: comercioId,
+      items: lineas,
+      total_centavos: lineas.reduce((s, l) => s + l.cantidad * l.precio_unitario_centavos, 0),
+      moneda,
+      direccion_entrega: { calle: 'Altamira, Managua', lat: 12.1205, lng: -86.256 },
+      creado_en: new Date().toISOString(),
+    };
+  }
+
+  const cancelado = (p: { pedido_id: string; cliente_id: string; comercio_id: string }, motivo = 'CANCELADO_POR_CLIENTE') => ({
+    pedido_id: p.pedido_id,
+    cliente_id: p.cliente_id,
+    comercio_id: p.comercio_id,
+    motivo,
+    cancelado_en: new Date().toISOString(),
+  });
+
+  const stockDe = async (id: string) => (await db.producto.findUniqueOrThrow({ where: { id } })).stock;
+  const respuestaDe = (pedidoId: string) => bus.esperar((e) => e.payload.pedido_id === pedidoId);
+
+  it('reserva el stock de todos los ítems y responde stock.reservado.v1 (cumple el contrato, mismo trace_id)', async () => {
+    const { comercioId, vigoron, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [
+      { producto: vigoron, cantidad: 2 },
+      { producto: tiste, cantidad: 3 },
+    ]);
+
+    const enviado = await bus.publicar('pedido.creado.v1', pedido);
+    const respuesta = await respuestaDe(pedido.pedido_id);
+
+    expect(respuesta.event_type).toBe('stock.reservado.v1');
+    expect(contrato.validar('StockReservadoEvento', respuesta)).toEqual({ ok: true });
+    expect(respuesta.trace_id).toBe(enviado.trace_id);
+    expect(respuesta.payload).toEqual({ pedido_id: pedido.pedido_id, comercio_id: comercioId });
+    expect(await stockDe(vigoron.id)).toBe(3);
+    expect(await stockDe(tiste.id)).toBe(0);
+  });
+
+  it('el menú muestra el stock nuevo enseguida (se borra la copia de Redis)', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    await request(app.getHttpServer()).get(`/comercios/${comercioId}/productos`).expect(200); // llena la caché
+    const pedido = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 3 }]);
+
+    await bus.publicar('pedido.creado.v1', pedido);
+    await respuestaDe(pedido.pedido_id);
+
+    const menu = await request(app.getHttpServer()).get(`/comercios/${comercioId}/productos`).expect(200);
+    expect(menu.body.productos.find((p: { id: string }) => p.id === tiste.id)).toMatchObject({ stock: 0, disponible: false });
+  });
+
+  it('todo o nada: si un ítem no alcanza, no resta NINGUNO y responde SIN_STOCK con ese producto', async () => {
+    const { comercioId, vigoron, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [
+      { producto: vigoron, cantidad: 2 },
+      { producto: tiste, cantidad: 4 },
+    ]);
+
+    await bus.publicar('pedido.creado.v1', pedido);
+    const respuesta = await respuestaDe(pedido.pedido_id);
+
+    expect(respuesta.event_type).toBe('stock.rechazado.v1');
+    expect(contrato.validar('StockRechazadoEvento', respuesta)).toEqual({ ok: true });
+    expect(respuesta.payload).toMatchObject({ motivo: 'SIN_STOCK', producto_id: tiste.id });
+    expect(await stockDe(vigoron.id)).toBe(5);
+    expect(await stockDe(tiste.id)).toBe(3);
+  });
+
+  it('el mismo producto en dos líneas suma las cantidades', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [
+      { producto: tiste, cantidad: 2 },
+      { producto: tiste, cantidad: 2 },
+    ]);
+
+    await bus.publicar('pedido.creado.v1', pedido);
+
+    expect((await respuestaDe(pedido.pedido_id)).payload).toMatchObject({ motivo: 'SIN_STOCK', producto_id: tiste.id });
+    expect(await stockDe(tiste.id)).toBe(3);
+  });
+
+  it('el precio lo decide el catálogo: un precio distinto (o otra moneda) → PRECIO_DISTINTO', async () => {
+    const { comercioId, vigoron } = await comercioConMenu();
+    const barato = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1, precio: 1 }]);
+    const enDolares = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1 }], 'USD');
+
+    await bus.publicar('pedido.creado.v1', barato);
+    await bus.publicar('pedido.creado.v1', enDolares);
+
+    expect((await respuestaDe(barato.pedido_id)).payload).toMatchObject({ motivo: 'PRECIO_DISTINTO', producto_id: vigoron.id });
+    expect((await respuestaDe(enDolares.pedido_id)).payload).toMatchObject({ motivo: 'PRECIO_DISTINTO' });
+    expect(await stockDe(vigoron.id)).toBe(5);
+  });
+
+  it('un producto de OTRO comercio (o inexistente) → PRODUCTO_NO_ENCONTRADO', async () => {
+    const { vigoron } = await comercioConMenu();
+    const otro = await comercioConMenu();
+    const ajeno = pedidoCreado(otro.comercioId, [{ producto: vigoron, cantidad: 1 }]);
+    const inexistente = pedidoCreado(otro.comercioId, [{ producto: { id: randomUUID(), nombre: 'Fantasma', precio_centavos: 100 }, cantidad: 1 }]);
+
+    await bus.publicar('pedido.creado.v1', ajeno);
+    await bus.publicar('pedido.creado.v1', inexistente);
+
+    expect((await respuestaDe(ajeno.pedido_id)).payload).toMatchObject({ motivo: 'PRODUCTO_NO_ENCONTRADO', producto_id: vigoron.id });
+    expect((await respuestaDe(inexistente.pedido_id)).payload.motivo).toBe('PRODUCTO_NO_ENCONTRADO');
+    expect(await stockDe(vigoron.id)).toBe(5);
+  });
+
+  it('el mismo pedido.creado.v1 repetido (incluso al mismo tiempo) reserva UNA sola vez', async () => {
+    const { comercioId, vigoron } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 2 }]);
+
+    const sobre = await bus.publicar('pedido.creado.v1', pedido);
+    await Promise.all([bus.publicar('pedido.creado.v1', pedido, sobre), bus.publicar('pedido.creado.v1', pedido, sobre)]);
+    await respuestaDe(pedido.pedido_id);
+    await dormir(800);
+
+    expect(await stockDe(vigoron.id)).toBe(3);
+    expect(bus.delPedido(pedido.pedido_id)).toHaveLength(1);
+  });
+
+  it('dos pedidos por la última unidad al mismo tiempo: uno reserva y el otro SIN_STOCK', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    const a = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 2 }]);
+    const b = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 2 }]);
+
+    await Promise.all([bus.publicar('pedido.creado.v1', a), bus.publicar('pedido.creado.v1', b)]);
+    const tipos = [(await respuestaDe(a.pedido_id)).event_type, (await respuestaDe(b.pedido_id)).event_type].sort();
+
+    expect(tipos).toEqual(['stock.rechazado.v1', 'stock.reservado.v1']);
+    expect(await stockDe(tiste.id)).toBe(1);
+  });
+
+  it('compensación: pedido.cancelado.v1 devuelve el stock reservado, una sola vez aunque se repita', async () => {
+    const { comercioId, vigoron, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [
+      { producto: vigoron, cantidad: 2 },
+      { producto: tiste, cantidad: 1 },
+    ]);
+    await bus.publicar('pedido.creado.v1', pedido);
+    await respuestaDe(pedido.pedido_id);
+
+    const sobre = await bus.publicar('pedido.cancelado.v1', cancelado(pedido));
+    await bus.publicar('pedido.cancelado.v1', cancelado(pedido), sobre);
+
+    await esperarQue(async () => (await stockDe(vigoron.id)) === 5, 5_000, 'la devolución del stock');
+    await dormir(500);
+    expect(await stockDe(vigoron.id)).toBe(5);
+    expect(await stockDe(tiste.id)).toBe(3);
+    expect((await db.reserva.findUniqueOrThrow({ where: { pedidoId: pedido.pedido_id } })).estado).toBe('LIBERADA');
+  });
+
+  it('cancelar un pedido cuya reserva fue rechazada no suma stock de más', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 9 }]);
+    await bus.publicar('pedido.creado.v1', pedido);
+    await respuestaDe(pedido.pedido_id);
+
+    await bus.publicar('pedido.cancelado.v1', cancelado(pedido, 'SIN_STOCK'));
+    await dormir(500);
+
+    expect(await stockDe(tiste.id)).toBe(3);
+  });
+
+  it('fuera de orden: si la cancelación llega ANTES que el pedido, deja una lápida y nunca resta stock', async () => {
+    const { comercioId, vigoron } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 2 }]);
+
+    await bus.publicar('pedido.cancelado.v1', cancelado(pedido, 'PAGO_VENCIDO'));
+    await esperarQue(async () => (await db.reserva.findUnique({ where: { pedidoId: pedido.pedido_id } }))?.estado === 'CANCELADA', 5_000, 'la lápida');
+    await bus.publicar('pedido.creado.v1', pedido);
+    await dormir(800);
+
+    expect(await stockDe(vigoron.id)).toBe(5);
+    expect(bus.delPedido(pedido.pedido_id)).toHaveLength(0);
+  });
+});

@@ -1,0 +1,149 @@
+asyncapi: 3.0.0
+info:
+  title: Eventos del Servicio de Catálogo
+  version: 0.1.0
+  description: |
+    Paso 2 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **reservar el stock** y, si el pedido
+    se cancela, **devolverlo** (la compensación).
+
+    ## Qué consume (cola `catalogo.stock`)
+
+    Enlazada a `pedido.creado.v1` y `pedido.cancelado.v1`, con `catalogo.stock.reintento` (TTL 5 s) y
+    `catalogo.stock.dlq`.
+
+    | Evento | Qué hace catálogo |
+    | :--- | :--- |
+    | `pedido.creado.v1` | En **una** transacción: verifica que cada producto sea del comercio y tenga el mismo precio, y resta el stock de **todos** los ítems (o de ninguno). Guarda la reserva y registra `stock.reservado.v1` o `stock.rechazado.v1` en su outbox. |
+    | `pedido.creado.v1` repetido | Ya hay reserva para ese pedido: no hace nada (el evento de respuesta ya está en la outbox). |
+    | `pedido.cancelado.v1` con reserva `RESERVADA` | Devuelve el stock de cada ítem y marca la reserva `LIBERADA`. |
+    | `pedido.cancelado.v1` sin reserva todavía | Guarda una reserva `CANCELADA` (una "lápida"): si después llega el `pedido.creado.v1`, no resta nada. |
+    | `pedido.cancelado.v1` repetido, o con reserva `RECHAZADA` | Nada que devolver. |
+
+    Cada cambio de stock borra la copia del menú en Redis (Fase 5), así el menú muestra el stock real.
+
+    ## Qué publica (outbox de catálogo → `delivery.events`)
+
+    `stock.reservado.v1` y `stock.rechazado.v1`, que escucha pedidos (`pedidos.saga`).
+
+servers:
+  local:
+    host: localhost:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: RabbitMQ de desarrollo (infra/docker-compose.yml)
+
+channels:
+  stockReservado:
+    address: stock.reservado.v1
+    messages:
+      stockReservado:
+        $ref: '#/components/messages/StockReservado'
+  stockRechazado:
+    address: stock.rechazado.v1
+    messages:
+      stockRechazado:
+        $ref: '#/components/messages/StockRechazado'
+  stock:
+    address: catalogo.stock
+    description: Cola propia de catálogo, enlazada a `pedido.creado.v1` y `pedido.cancelado.v1`.
+    messages:
+      pedidoCreado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+      pedidoCancelado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+
+operations:
+  publicarStockReservado:
+    action: send
+    channel:
+      $ref: '#/channels/stockReservado'
+  publicarStockRechazado:
+    action: send
+    channel:
+      $ref: '#/channels/stockRechazado'
+  recibirPedidos:
+    action: receive
+    channel:
+      $ref: '#/channels/stock'
+
+components:
+  messages:
+    StockReservado:
+      name: stock.reservado.v1
+      title: Stock reservado para un pedido
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StockReservadoEvento'
+    StockRechazado:
+      name: stock.rechazado.v1
+      title: No se pudo reservar el stock de un pedido
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StockRechazadoEvento'
+
+  schemas:
+    StockReservadoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: El mismo `trace_id` del `pedido.creado.v1` que lo originó.
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: stock.reservado.v1
+        payload:
+          type: object
+          required: [pedido_id, comercio_id]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            comercio_id:
+              type: string
+              format: uuid
+
+    StockRechazadoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: stock.rechazado.v1
+        payload:
+          type: object
+          required: [pedido_id, comercio_id, motivo, producto_id]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            comercio_id:
+              type: string
+              format: uuid
+            motivo:
+              type: string
+              description: |
+                - `SIN_STOCK`: no alcanza el stock de `producto_id`.
+                - `PRODUCTO_NO_ENCONTRADO`: `producto_id` no existe o no es de ese comercio.
+                - `PRECIO_DISTINTO`: el precio del pedido no es el del catálogo (o la moneda no coincide).
+              enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO]
+            producto_id:
+              type: string
+              format: uuid
+              description: El primer producto que impidió la reserva.

@@ -28,3 +28,45 @@ model Producto {
   @@index([comercioId, nombre])
   @@map("productos")
 }
+
+enum EstadoReserva {
+  RESERVADA
+  RECHAZADA
+  LIBERADA
+  CANCELADA
+}
+
+/// La reserva de stock de UN pedido (paso 2 de la saga, docs/adr/004-saga-del-pedido.md).
+/// La clave primaria es el pedido: así un `pedido.creado.v1` repetido nunca resta dos veces.
+/// CANCELADA = "lápida": el pedido se canceló antes de que llegara su `pedido.creado.v1`.
+model Reserva {
+  pedidoId      String        @id @map("pedido_id") @db.Uuid
+  comercioId    String        @map("comercio_id") @db.Uuid
+  estado        EstadoReserva
+  /// Lo que se restó, agrupado por producto: [{ producto_id, cantidad }]. Es lo que se devuelve al liberar.
+  items         Json
+  motivo        String?
+  creadaEn      DateTime      @default(now()) @map("creada_en") @db.Timestamptz(3)
+  actualizadaEn DateTime      @updatedAt @map("actualizada_en") @db.Timestamptz(3)
+
+  @@map("reservas")
+}
+
+// La "bandeja de salida" (patrón Outbox, igual que en pedidos): el evento se guarda en la MISMA
+// transacción que la reserva y el TrabajadorOutbox de @delivery/shared lo publica después.
+model OutboxEvent {
+  id            String    @id @db.Uuid
+  seq           BigInt    @unique @default(autoincrement())
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  payload       Json
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(3)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  @@index([publishedAt, seq])
+  @@index([aggregateId])
+  @@map("outbox_events")
+}

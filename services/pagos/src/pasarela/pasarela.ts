@@ -24,6 +24,8 @@ export class ErrorPasarela extends Error {}
 
 export interface Pasarela {
   cobrar(solicitud: SolicitudCobro): Promise<ResultadoCobro>;
+  /** Devuelve el dinero de un cobro aprobado. Idempotente: con la misma referencia, devuelve una sola vez. */
+  reembolsar(referencia: string): Promise<void>;
 }
 
 type Tarjeta = { marca: MarcaTarjeta; ultimos4: string };
@@ -45,6 +47,8 @@ const RECHAZADAS: Record<string, { tarjeta: Tarjeta; motivo: MotivoRechazo }> = 
 export class PasarelaSimulada implements Pasarela {
   /** Cargos reales (aprobados): lo que "salió de la cuenta" del cliente. Los tests cuentan esto. */
   readonly cargos: (SolicitudCobro & { autorizacion: string })[] = [];
+  /** Referencias de los cargos devueltos (reembolsos). Los tests cuentan esto. */
+  readonly reembolsos: string[] = [];
   /** Cuántas veces se la llamó (aunque devuelva un resultado ya conocido). */
   llamadas = 0;
   private readonly resultados = new Map<string, ResultadoCobro>();
@@ -71,6 +75,13 @@ export class PasarelaSimulada implements Pasarela {
       throw new ErrorPasarela('Tiempo de espera agotado con la pasarela');
     }
     return resultado;
+  }
+
+  async reembolsar(referencia: string): Promise<void> {
+    if (this.latenciaMs > 0) await new Promise((r) => setTimeout(r, this.latenciaMs));
+    // Solo se devuelve lo que de verdad se cobró, y una sola vez.
+    if (!this.cargos.some((c) => c.referencia === referencia) || this.reembolsos.includes(referencia)) return;
+    this.reembolsos.push(referencia);
   }
 
   private decidir(token: string): ResultadoCobro {

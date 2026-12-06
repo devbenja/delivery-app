@@ -1,15 +1,36 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Eventos que el microservicio `pedidos` publica en RabbitMQ (Fase 1).
+    Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
+    **saga del pedido** (docs/adr/004-saga-del-pedido.md).
 
     Garantías:
     - Publicación **al menos una vez** (*at-least-once*) mediante el patrón Outbox: si el worker se
       reinicia a mitad de camino, un evento puede llegar repetido. Los consumidores deben deduplicar
-      usando `event_id`.
+      usando `event_id` o el `pedido_id` + su propio estado.
     - Los eventos de un mismo pedido se publican en el orden en que se registraron en la outbox.
+
+    ## La saga (pedidos es quien lleva el estado)
+
+    | Evento que llega | Estado del pedido | Qué publica pedidos |
+    | :--- | :--- | :--- |
+    | `stock.reservado.v1` (catálogo) | `CREADO` → `PENDIENTE_PAGO` | — |
+    | `stock.rechazado.v1` (catálogo) | `CREADO` → `CANCELADO` (motivo de catálogo) | `pedido.cancelado.v1` |
+    | `pago.aprobado.v1` (pagos) | `PENDIENTE_PAGO` → `CONFIRMADO` | `pedido.confirmado.v1` |
+    | `pago.aprobado.v1` con el pedido ya `CANCELADO` | sigue `CANCELADO` | — (pagos reembolsa al ver `pedido.cancelado.v1`) |
+    | Cualquier evento que no corresponde al estado actual (repetido o atrasado) | sin cambios | — |
+
+    Además, sin evento de por medio:
+    - `POST /pedidos/{id}/cancelar` (el cliente) y el vencimiento del plazo de pago (`vence_pago_en`)
+      pasan `CREADO`/`PENDIENTE_PAGO` → `CANCELADO` y publican `pedido.cancelado.v1`.
+
+    ## Cola que consume pedidos
+
+    Una sola cola, `pedidos.saga`, enlazada a `stock.reservado.v1`, `stock.rechazado.v1` y `pago.aprobado.v1`,
+    con la topología de siempre: `pedidos.saga.reintento` (TTL 5 s) y `pedidos.saga.dlq`.
+    Un mensaje roto o fuera de contrato va a la DLQ; una falla transitoria se reintenta hasta 3 veces.
 
 servers:
   local:
@@ -23,7 +44,7 @@ channels:
     address: pedido.creado.v1
     description: |
       Routing key `pedido.creado.v1` en el exchange `delivery.events` (tipo topic, durable).
-      Cada consumidor declara y enlaza su propia cola.
+      Cada consumidor declara y enlaza su propia cola. Lo escucha catálogo para reservar el stock.
     messages:
       pedidoCreado:
         $ref: '#/components/messages/PedidoCreado'
@@ -34,6 +55,65 @@ channels:
           name: delivery.events
           type: topic
           durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoConfirmado:
+    address: pedido.confirmado.v1
+    description: |
+      El pedido tiene stock reservado y está pagado. Lo escuchan notificaciones (avisarle a la cocina)
+      y despacho (buscar repartidor).
+    messages:
+      pedidoConfirmado:
+        $ref: '#/components/messages/PedidoConfirmado'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoCancelado:
+    address: pedido.cancelado.v1
+    description: |
+      El pedido se canceló antes de confirmarse. Dispara las compensaciones: catálogo devuelve el stock
+      y pagos reembolsa si llegó a cobrar.
+    messages:
+      pedidoCancelado:
+        $ref: '#/components/messages/PedidoCancelado'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  saga:
+    address: pedidos.saga
+    description: Cola propia de pedidos, enlazada a `stock.reservado.v1`, `stock.rechazado.v1` y `pago.aprobado.v1`.
+    messages:
+      stockReservado:
+        $ref: './catalogo.asyncapi.yaml#/components/messages/StockReservado'
+      stockRechazado:
+        $ref: './catalogo.asyncapi.yaml#/components/messages/StockRechazado'
+      pagoAprobado:
+        $ref: './pagos.asyncapi.yaml#/components/messages/PagoAprobado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: pedidos.saga
+          durable: true
+          exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
@@ -52,6 +132,28 @@ operations:
         mandatory: false
         bindingVersion: 0.3.0
 
+  publicarPedidoConfirmado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoConfirmado'
+    summary: Se registra en la outbox en la misma transacción que pasa el pedido a CONFIRMADO.
+    messages:
+      - $ref: '#/channels/pedidoConfirmado/messages/pedidoConfirmado'
+
+  publicarPedidoCancelado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoCancelado'
+    summary: Se registra en la outbox en la misma transacción que pasa el pedido a CANCELADO.
+    messages:
+      - $ref: '#/channels/pedidoCancelado/messages/pedidoCancelado'
+
+  recibirSaga:
+    action: receive
+    channel:
+      $ref: '#/channels/saga'
+    summary: Avanza (o cancela) el pedido según lo que respondieron catálogo y pagos.
+
 components:
   messages:
     PedidoCreado:
@@ -68,11 +170,11 @@ components:
       payload:
         $ref: '#/components/schemas/PedidoCreadoEvento'
       examples:
-        - name: pizzaMuzzarella
+        - name: vigoronEnAltamira
           payload:
             event_id: 3f1c2a9e-8b7d-4c6e-9f10-2a3b4c5d6e7f
             trace_id: 4bf92f3577b34da6a3ce929d0e0e4736
-            timestamp: '2026-12-04T15:30:00Z'
+            timestamp: '2026-12-06T15:30:00Z'
             event_type: pedido.creado.v1
             payload:
               pedido_id: 0b6f1c1e-6a7c-4a59-9d2b-6f3e8f2a1c10
@@ -80,16 +182,30 @@ components:
               comercio_id: 9a8b7c6d-5e4f-4a3b-9c1d-0e1f2a3b4c5d
               items:
                 - producto_id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
-                  nombre: Pizza muzzarella
+                  nombre: Vigorón
                   cantidad: 2
-                  precio_unitario_centavos: 1250
-              total_centavos: 2500
-              moneda: ARS
+                  precio_unitario_centavos: 12000
+              total_centavos: 24000
+              moneda: NIO
               direccion_entrega:
-                calle: Av. Siempre Viva 742
-                lat: -34.6037
-                lng: -58.3816
-              creado_en: '2026-12-04T15:30:00Z'
+                calle: Altamira, Managua
+                lat: 12.1205
+                lng: -86.256
+              creado_en: '2026-12-06T15:30:00Z'
+
+    PedidoConfirmado:
+      name: pedido.confirmado.v1
+      title: Pedido confirmado (stock reservado y pagado)
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoConfirmadoEvento'
+
+    PedidoCancelado:
+      name: pedido.cancelado.v1
+      title: Pedido cancelado
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoCanceladoEvento'
 
   schemas:
     PedidoCreadoEvento:
@@ -98,13 +214,9 @@ components:
       required: [event_id, trace_id, timestamp, event_type, payload]
       properties:
         event_id:
-          type: string
-          format: uuid
-          description: Único por evento; los consumidores lo usan para descartar duplicados.
+          $ref: '#/components/schemas/EventId'
         trace_id:
-          type: string
-          pattern: '^[0-9a-f]{32}$'
-          description: Trace ID W3C (32 caracteres hexadecimales).
+          $ref: '#/components/schemas/TraceId'
         timestamp:
           type: string
           format: date-time
@@ -113,8 +225,50 @@ components:
           type: string
           const: pedido.creado.v1
         payload:
+          $ref: '#/components/schemas/DatosPedido'
+
+    PedidoConfirmadoEvento:
+      type: object
+      description: Mismos datos que `pedido.creado.v1` (así quien lo consume no necesita preguntar nada) más la hora de confirmación.
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/EventId'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.confirmado.v1
+        payload:
+          allOf:
+            - $ref: '#/components/schemas/DatosPedido'
+            - type: object
+              required: [confirmado_en]
+              properties:
+                confirmado_en:
+                  type: string
+                  format: date-time
+
+    PedidoCanceladoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/EventId'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.cancelado.v1
+        payload:
           type: object
-          required: [pedido_id, cliente_id, comercio_id, items, total_centavos, moneda, direccion_entrega, creado_en]
+          required: [pedido_id, cliente_id, comercio_id, motivo, cancelado_en]
           properties:
             pedido_id:
               type: string
@@ -125,42 +279,79 @@ components:
             comercio_id:
               type: string
               format: uuid
-            items:
-              type: array
-              minItems: 1
-              items:
-                type: object
-                required: [producto_id, nombre, cantidad, precio_unitario_centavos]
-                properties:
-                  producto_id:
-                    type: string
-                    format: uuid
-                  nombre:
-                    type: string
-                  cantidad:
-                    type: integer
-                    minimum: 1
-                  precio_unitario_centavos:
-                    type: integer
-                    minimum: 1
-            total_centavos:
-              type: integer
-              minimum: 1
-            moneda:
-              type: string
-              pattern: '^[A-Z]{3}$'
-            direccion_entrega:
-              type: object
-              required: [calle, lat, lng]
-              properties:
-                calle:
-                  type: string
-                referencia:
-                  type: string
-                lat:
-                  type: number
-                lng:
-                  type: number
-            creado_en:
+            motivo:
+              $ref: '#/components/schemas/MotivoCancelacion'
+            cancelado_en:
               type: string
               format: date-time
+
+    MotivoCancelacion:
+      type: string
+      description: |
+        - `SIN_STOCK`, `PRODUCTO_NO_ENCONTRADO`, `PRECIO_DISTINTO`: catálogo no pudo reservar.
+        - `CANCELADO_POR_CLIENTE`: el cliente lo canceló antes de pagar.
+        - `PAGO_VENCIDO`: pasó el plazo de pago sin un pago aprobado.
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO]
+
+    EventId:
+      type: string
+      format: uuid
+      description: Único por evento; los consumidores lo usan para descartar duplicados.
+
+    TraceId:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+      description: Trace ID W3C (32 caracteres hexadecimales).
+
+    DatosPedido:
+      type: object
+      required: [pedido_id, cliente_id, comercio_id, items, total_centavos, moneda, direccion_entrega, creado_en]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        cliente_id:
+          type: string
+          format: uuid
+        comercio_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [producto_id, nombre, cantidad, precio_unitario_centavos]
+            properties:
+              producto_id:
+                type: string
+                format: uuid
+              nombre:
+                type: string
+              cantidad:
+                type: integer
+                minimum: 1
+              precio_unitario_centavos:
+                type: integer
+                minimum: 1
+        total_centavos:
+          type: integer
+          minimum: 1
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        direccion_entrega:
+          type: object
+          required: [calle, lat, lng]
+          properties:
+            calle:
+              type: string
+            referencia:
+              type: string
+            lat:
+              type: number
+            lng:
+              type: number
+        creado_en:
+          type: string
+          format: date-time

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { BadGatewayException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { filaOutbox, type TrabajadorOutbox } from '@delivery/shared';
 import { Prisma, type Pago } from '../generated/prisma/client';
 import { PASARELA, ErrorPasarela, type Pasarela } from '../pasarela/pasarela';
 import { PedidosClient } from '../pedidos/pedidos.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdempotenciaService } from './idempotencia.service';
+import { ReembolsosService } from './reembolsos.service';
 import type { PagarDto, PagoDto } from './pagos.types';
 
 export interface ResultadoPagar {
@@ -35,13 +37,20 @@ export function aDto(p: Pago): PagoDto {
 @Injectable()
 export class PagosService {
   private readonly logger = new Logger(PagosService.name);
+  private trabajador?: TrabajadorOutbox;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly idempotencia: IdempotenciaService,
     private readonly pedidos: PedidosClient,
     @Inject(PASARELA) private readonly pasarela: Pasarela,
+    private readonly reembolsos: ReembolsosService,
   ) {}
+
+  /** Lo conecta el módulo: para publicar `pago.aprobado.v1` enseguida en vez de esperar al próximo ciclo. */
+  usarTrabajador(trabajador: TrabajadorOutbox) {
+    this.trabajador = trabajador;
+  }
 
   /**
    * Cobra un pedido una sola vez por Idempotency-Key:
@@ -85,8 +94,13 @@ export class PagosService {
     const pedido = await this.pedidos.obtener(pedidoId, authorization);
     // Defensa extra: aunque pedidos ya filtra por dueño, el pago se hace solo a nombre propio.
     if (!pedido || pedido.cliente_id !== clienteId) throw new NotFoundException(`No existe el pedido ${pedidoId}`);
-    if (pedido.estado !== 'CREADO') {
+    // Saga (docs/adr/004-saga-del-pedido.md): solo se cobra con el stock ya reservado.
+    if (pedido.estado !== 'PENDIENTE_PAGO') {
       throw new ConflictException(`El pedido ${pedidoId} no se puede pagar: está ${pedido.estado}`);
+    }
+    // Pedidos puede tardar un instante en mostrarlo cancelado; la cancelación que ya llegó acá manda.
+    if (await this.reembolsos.estaCancelado(pedidoId)) {
+      throw new ConflictException(`El pedido ${pedidoId} no se puede pagar: está CANCELADO`);
     }
 
     try {
@@ -124,12 +138,33 @@ export class PagosService {
       throw new BadGatewayException('La pasarela de pagos no respondió. Reintenta con la misma Idempotency-Key.');
     }
 
-    return this.prisma.pago.update({
-      where: { id: pago.id },
-      data:
-        resultado.estado === 'APROBADO'
-          ? { estado: 'APROBADO', tarjetaMarca: resultado.tarjeta.marca, tarjetaUltimos4: resultado.tarjeta.ultimos4, autorizacion: resultado.autorizacion }
-          : { estado: 'RECHAZADO', tarjetaMarca: resultado.tarjeta?.marca, tarjetaUltimos4: resultado.tarjeta?.ultimos4, motivoRechazo: resultado.motivo },
+    if (resultado.estado === 'RECHAZADO') {
+      return this.prisma.pago.update({
+        where: { id: pago.id },
+        data: { estado: 'RECHAZADO', tarjetaMarca: resultado.tarjeta?.marca, tarjetaUltimos4: resultado.tarjeta?.ultimos4, motivoRechazo: resultado.motivo },
+      });
+    }
+
+    // Aprobado: el pago y su evento en la MISMA transacción (outbox), como en pedidos.
+    const aprobado = await this.prisma.$transaction(async (tx) => {
+      const actualizado = await tx.pago.update({
+        where: { id: pago.id },
+        data: { estado: 'APROBADO', tarjetaMarca: resultado.tarjeta.marca, tarjetaUltimos4: resultado.tarjeta.ultimos4, autorizacion: resultado.autorizacion },
+      });
+      await tx.outboxEvent.create({
+        data: filaOutbox({
+          eventType: 'pago.aprobado.v1',
+          aggregateType: 'pago',
+          aggregateId: pago.id,
+          payload: { pago_id: pago.id, pedido_id: pago.pedidoId, cliente_id: pago.clienteId, monto_centavos: pago.montoCentavos, moneda: pago.moneda },
+        }),
+      });
+      return actualizado;
     });
+    this.trabajador?.avisar();
+
+    // Si el pedido se canceló MIENTRAS se cobraba, el dinero vuelve ya (si esto falla, lo retoma el barrido).
+    await this.reembolsos.reembolsarSiCancelado(pago.pedidoId).catch((err: Error) => this.logger.warn(`Reembolso pendiente del pedido ${pago.pedidoId}: ${err.message}`));
+    return this.prisma.pago.findUniqueOrThrow({ where: { id: aprobado.id } });
   }
 }

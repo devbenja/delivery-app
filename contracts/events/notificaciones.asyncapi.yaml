@@ -1,11 +1,16 @@
 asyncapi: 3.0.0
 info:
   title: Eventos que consume el Servicio de Notificaciones
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    El microservicio `notificaciones` escucha `pedido.creado.v1` y avisa a las dos partes:
+    El microservicio `notificaciones` escucha `pedido.confirmado.v1` (el pedido tiene stock y está pagado)
+    y avisa a las dos partes:
     - al **cliente**: "Recibimos tu pedido".
     - al **comercio**: "Tienes un pedido nuevo".
+
+    Desde v0.2.0 escucha `pedido.confirmado.v1` en vez de `pedido.creado.v1`: la cocina solo se entera de
+    pedidos pagados (docs/adr/004-saga-del-pedido.md). Al arrancar borra la cola vieja `notificaciones.pedido-creado`
+    (y su `.reintento` y `.dlq`) para que no acumule eventos que ya nadie lee.
 
     En esta fase el "envío" se simula: cada aviso se guarda en la tabla `notificaciones.notificaciones`
     y se escribe en el log. El email o push real llega cuando existan las apps.
@@ -13,19 +18,19 @@ info:
     ## Topología en RabbitMQ (la declara este servicio al arrancar)
 
     ```text
-    delivery.events (topic) ──pedido.creado.v1──► notificaciones.pedido-creado ──► consumidor
+    delivery.events (topic) ──pedido.confirmado.v1──► notificaciones.pedido-confirmado ──► consumidor
                                                       │  ▲                    │
                                      nack sin requeue │  │ vence el TTL (5 s)  │ falla transitoria
                                                       ▼  │                    ▼
-                               notificaciones.pedido-creado.dlq     notificaciones.pedido-creado.reintento
+                               notificaciones.pedido-confirmado.dlq     notificaciones.pedido-confirmado.reintento
                                (sin consumidor: se revisa a mano)    (sin consumidor: solo espera)
     ```
 
     | Cola | Durable | Argumentos |
     | :--- | :--- | :--- |
-    | `notificaciones.pedido-creado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-creado.dlq` |
-    | `notificaciones.pedido-creado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-creado` |
-    | `notificaciones.pedido-creado.dlq` | sí | — |
+    | `notificaciones.pedido-confirmado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-confirmado.dlq` |
+    | `notificaciones.pedido-confirmado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-confirmado` |
+    | `notificaciones.pedido-confirmado.dlq` | sí | — |
 
     La cola principal es **durable** y queda enlazada aunque el servicio esté apagado: los eventos
     esperan ahí hasta que vuelva. (Sin una cola enlazada, RabbitMQ descarta lo que se publica.)
@@ -36,7 +41,7 @@ info:
     | :--- | :--- | :--- |
     | Procesado bien | `ack` | se borra de la cola |
     | Ya procesado antes (mismo `event_id`) | `ack` sin hacer nada | duplicado descartado |
-    | JSON roto o no cumple `PedidoCreadoEvento` | `nack` sin requeue | va directo a la DLQ (reintentar no lo arregla) |
+    | JSON roto o no cumple `PedidoConfirmadoEvento` | `nack` sin requeue | va directo a la DLQ (reintentar no lo arregla) |
     | Falla transitoria (p. ej. Postgres caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` | vuelve a la cola principal en 5 s |
     | Falla transitoria en el 3.er intento | `nack` sin requeue | va a la DLQ |
 
@@ -54,55 +59,55 @@ servers:
     description: RabbitMQ de desarrollo (infra/docker-compose.yml)
 
 channels:
-  pedidoCreado:
-    address: notificaciones.pedido-creado
+  pedidoConfirmado:
+    address: notificaciones.pedido-confirmado
     description: |
-      Cola propia de este servicio, enlazada a `delivery.events` con la routing key `pedido.creado.v1`.
+      Cola propia de este servicio, enlazada a `delivery.events` con la routing key `pedido.confirmado.v1`.
       El mensaje es el que define el contrato del productor (`pedidos.asyncapi.yaml`).
     messages:
-      pedidoCreado:
-        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+      pedidoConfirmado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-creado
+          name: notificaciones.pedido-confirmado
           durable: true
           exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoCreadoReintento:
-    address: notificaciones.pedido-creado.reintento
+  pedidoConfirmadoReintento:
+    address: notificaciones.pedido-confirmado.reintento
     description: Sala de espera. Sin consumidores; al vencer el TTL el mensaje vuelve a la cola principal.
     messages:
-      pedidoCreadoReintento:
-        $ref: '#/components/messages/PedidoCreadoReintento'
+      pedidoConfirmadoReintento:
+        $ref: '#/components/messages/PedidoConfirmadoReintento'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-creado.reintento
+          name: notificaciones.pedido-confirmado.reintento
           durable: true
           exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoCreadoDlq:
-    address: notificaciones.pedido-creado.dlq
+  pedidoConfirmadoDlq:
+    address: notificaciones.pedido-confirmado.dlq
     description: |
       Dead Letter Queue: mensajes que no se pudieron procesar. Nadie los consume automáticamente;
       se inspeccionan en el panel de RabbitMQ (http://localhost:15672) y se reenvían a mano si corresponde.
     messages:
-      pedidoCreadoFallido:
-        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+      pedidoConfirmadoFallido:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-creado.dlq
+          name: notificaciones.pedido-confirmado.dlq
           durable: true
           exclusive: false
           autoDelete: false
@@ -110,25 +115,25 @@ channels:
         bindingVersion: 0.3.0
 
 operations:
-  recibirPedidoCreado:
+  recibirPedidoConfirmado:
     action: receive
     channel:
-      $ref: '#/channels/pedidoCreado'
+      $ref: '#/channels/pedidoConfirmado'
     summary: Avisa al cliente y al comercio que hay un pedido nuevo.
     messages:
-      - $ref: '#/channels/pedidoCreado/messages/pedidoCreado'
+      - $ref: '#/channels/pedidoConfirmado/messages/pedidoConfirmado'
     bindings:
       amqp:
         ack: true
         bindingVersion: 0.3.0
 
-  reprogramarPedidoCreado:
+  reprogramarPedidoConfirmado:
     action: send
     channel:
-      $ref: '#/channels/pedidoCreadoReintento'
+      $ref: '#/channels/pedidoConfirmadoReintento'
     summary: Ante una falla transitoria, deja una copia del mensaje esperando 5 s para reintentar.
     messages:
-      - $ref: '#/channels/pedidoCreadoReintento/messages/pedidoCreadoReintento'
+      - $ref: '#/channels/pedidoConfirmadoReintento/messages/pedidoConfirmadoReintento'
     bindings:
       amqp:
         deliveryMode: 2
@@ -137,8 +142,8 @@ operations:
 
 components:
   messages:
-    PedidoCreadoReintento:
-      name: pedido.creado.v1
+    PedidoConfirmadoReintento:
+      name: pedido.confirmado.v1
       title: Pedido creado (reintento)
       summary: El mismo cuerpo original, intacto, con el contador de intentos en un header.
       contentType: application/json
@@ -152,4 +157,4 @@ components:
             maximum: 2
             description: Intentos fallidos hasta ahora. Al fallar el 3.er intento el mensaje va a la DLQ.
       payload:
-        $ref: './pedidos.asyncapi.yaml#/components/schemas/PedidoCreadoEvento'
+        $ref: './pedidos.asyncapi.yaml#/components/schemas/PedidoConfirmadoEvento'

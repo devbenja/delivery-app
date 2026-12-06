@@ -13,7 +13,7 @@ Repartidor ── PUT /repartidores/me/ubicacion (cada 5 s) ──► GEOADD des
                                                             ¿tiene pedido? → PUBLISH despacho:seguimiento:{pedido}
                                                             ¿está libre?   → intenta asignarle un pendiente
 
-RabbitMQ  ── pedido.creado.v1 ──► registra el pedido (ZSET de pendientes)
+RabbitMQ  ── pedido.confirmado.v1 ──► registra el pedido (ZSET de pendientes)
                                   GEOSEARCH 5 km alrededor del retiro, del más cercano al más lejano
                                   └─► primer repartidor activo y libre: SET …:pedido NX  (gana uno solo)
 

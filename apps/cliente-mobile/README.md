@@ -1,6 +1,23 @@
 # 🍔 App del Cliente (Expo)
 
-App de React Native (Expo) donde el cliente sigue su pedido en un **mapa MapLibre GL** con calles de OpenStreetMap.
+App de React Native (Expo) donde el cliente **elige un comercio, arma el carrito, paga** y sigue su pedido en un **mapa MapLibre GL** con calles de OpenStreetMap.
+
+## Compra (saga del pedido, `docs/adr/004-saga-del-pedido.md`)
+
+```text
+GET  /api/comercios                    → dónde se puede pedir
+GET  /api/comercios/{id}/productos     → menú en córdobas (C$)
+POST /api/pedidos                      → CREADO: el catálogo reserva el stock
+GET  /api/pedidos/{id}  (cada 1 s)     → PENDIENTE_PAGO (a pagar) o CANCELADO (con el motivo)
+POST /api/pagos  + Idempotency-Key     → APROBADO → el pedido pasa a CONFIRMADO → mapa
+POST /api/pedidos/{id}/cancelar        → antes de pagar; el stock vuelve al menú
+```
+
+- **Carrito** (`src/carrito.ts`): lógica pura e inmutable; no deja pasar del stock ni de 99 unidades por producto. Los precios igual los verifica el catálogo al reservar.
+- **Pago** (`src/pedido-flujo.ts`, `IntentoDePago`): una Idempotency-Key por intento. Si no llega respuesta y se toca "Pagar" de nuevo, se manda la misma clave y no se cobra dos veces; con otra tarjeta, otra clave. Una tarjeta rechazada **no** cancela el pedido: se puede probar otra.
+- **Entrega**: por ahora se elige uno de los barrios de Managua de `BARRIOS_MANAGUA` y una referencia opcional.
+
+## Seguimiento
 
 ```text
 GET /api/pedidos/{id}/seguimiento   → estado, entrega y ETA (se vuelve a pedir cada 30 s)
@@ -10,7 +27,7 @@ WS  /api/seguimiento                → posición del repartidor en vivo (cada v
 - **WebSocket** (`src/seguimiento-socket.ts`): se autentica con el token en el primer mensaje, pide seguir el pedido y reconecta solo con espera creciente (0,5 s, 1 s, 2 s… hasta 10 s). No reintenta si el token fue rechazado (4401) o el pedido no es suyo.
 - **Mapa** (`src/mapa-html.ts`): una sola página con MapLibre GL que se muestra en un `iframe` (web, `Mapa.web.tsx`) o en un `WebView` (celular, `Mapa.tsx`). MapLibre se carga de jsDelivr con la versión fija y su huella SRI.
 - **Tiles:** usa los servidores de OpenStreetMap, que sirven para desarrollo. En producción hay que usar un proveedor de tiles propio o pago (su política de uso no permite tráfico alto).
-- Por ahora el número de pedido se escribe a mano (todavía no hay una lista "mis pedidos").
+- Un pedido hecho en otro momento se abre pegando su número en "¿Ya pediste?" (todavía no hay una lista "mis pedidos").
 
 ## Comandos (desde esta carpeta)
 

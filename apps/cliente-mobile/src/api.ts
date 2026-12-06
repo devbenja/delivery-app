@@ -1,5 +1,7 @@
 // Las llamadas HTTP de la app del cliente. Solo habla con el API Gateway.
 import { API_URL } from './config';
+import type { ProductoMenu } from './carrito';
+import type { EstadoPedido, MotivoCancelacion, MotivoRechazo } from './pedido-flujo';
 import type { SeguimientoInicial } from './seguimiento-socket';
 
 export interface Usuario {
@@ -36,16 +38,70 @@ export async function login(email: string, password: string, base = API_URL): Pr
   return { token: cuerpo.access_token, usuario: cuerpo.usuario };
 }
 
+export interface Comercio {
+  id: string;
+  nombre: string;
+}
+
+export interface Direccion {
+  calle: string;
+  referencia?: string;
+  lat: number;
+  lng: number;
+}
+
+export interface CrearPedido {
+  cliente_id: string;
+  comercio_id: string;
+  moneda: string;
+  items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
+  direccion_entrega: Direccion;
+  notas?: string;
+}
+
+export interface Pedido {
+  id: string;
+  estado: EstadoPedido;
+  total_centavos: number;
+  moneda: string;
+  motivo_cancelacion: MotivoCancelacion | null;
+  vence_pago_en: string;
+}
+
+export interface Pago {
+  id: string;
+  estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'REEMBOLSADO';
+  motivo_rechazo: MotivoRechazo | null;
+}
+
 export function crearApi(token: string, base = API_URL) {
+  async function pedir<T>(ruta: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+    const res = await fetch(`${base}${ruta}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/json',
+        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...init.headers,
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    });
+    if (res.status === 401) throw new SesionVencida();
+    if (!res.ok) throw await errorDe(res);
+    return (await res.json()) as T;
+  }
+  const id = encodeURIComponent;
+
   return {
-    async seguimiento(pedidoId: string): Promise<SeguimientoInicial> {
-      const res = await fetch(`${base}/pedidos/${encodeURIComponent(pedidoId)}/seguimiento`, {
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      });
-      if (res.status === 401) throw new SesionVencida();
-      if (!res.ok) throw await errorDe(res);
-      return (await res.json()) as SeguimientoInicial;
-    },
+    seguimiento: (pedidoId: string) => pedir<SeguimientoInicial>(`/pedidos/${id(pedidoId)}/seguimiento`),
+    comercios: async () => (await pedir<{ comercios: Comercio[] }>('/comercios')).comercios,
+    menu: async (comercioId: string) => (await pedir<{ productos: ProductoMenu[] }>(`/comercios/${id(comercioId)}/productos`)).productos,
+    crearPedido: (cuerpo: CrearPedido) => pedir<Pedido>('/pedidos', { method: 'POST', body: cuerpo }),
+    pedido: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}`),
+    cancelar: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}/cancelar`, { method: 'POST' }),
+    /** La clave de idempotencia es una por intento: si se reintenta el mismo intento, se repite la misma. */
+    pagar: (pedidoId: string, tokenTarjeta: string, claveIdempotencia: string) =>
+      pedir<Pago>('/pagos', { method: 'POST', body: { pedido_id: pedidoId, token_tarjeta: tokenTarjeta }, headers: { 'idempotency-key': claveIdempotencia } }),
   };
 }
 

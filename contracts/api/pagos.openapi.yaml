@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pagos
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API REST del microservicio `pagos`: cobra un pedido con una tarjeta **tokenizada** y garantiza que
     un mismo intento de pago nunca se cobre dos veces.
@@ -55,6 +55,13 @@ info:
 
     Hacia la pasarela también se cobra de forma idempotente: se le manda el `id` del pago como referencia,
     así un reintento después de un timeout no genera un segundo cargo.
+
+    ## La saga del pedido (desde v0.2.0, docs/adr/004-saga-del-pedido.md)
+
+    - Solo se cobra un pedido en estado `PENDIENTE_PAGO` (catálogo ya reservó el stock). Cualquier otro → `409`.
+    - Un pago `APROBADO` publica `pago.aprobado.v1` (outbox) y pedidos confirma el pedido.
+    - Si el pedido se cancela (`pedido.cancelado.v1`), los pagos aprobados de ese pedido se **reembolsan**
+      (`REEMBOLSADO`) y ya no se puede volver a pagarlo (`409`). Ver contracts/events/pagos.asyncapi.yaml.
 
     Quién puede qué:
 
@@ -254,8 +261,9 @@ components:
       type: string
       description: |
         `PENDIENTE` = se le pidió el cobro a la pasarela y todavía no hay respuesta (por ejemplo, después de un
-        timeout); `APROBADO` y `RECHAZADO` son finales.
-      enum: [PENDIENTE, APROBADO, RECHAZADO]
+        timeout). `RECHAZADO` es final. `APROBADO` es final salvo que el pedido se cancele: entonces se devuelve
+        el dinero y pasa a `REEMBOLSADO` (la compensación de la saga).
+      enum: [PENDIENTE, APROBADO, RECHAZADO, REEMBOLSADO]
 
     MotivoRechazo:
       type: string

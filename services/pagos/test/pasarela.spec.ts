@@ -48,4 +48,24 @@ describe('PasarelaSimulada', () => {
     expect(await pasarela.cobrar(cobro('tok_timeout_tras_cobrar', referencia))).toMatchObject({ estado: 'APROBADO' });
     expect(pasarela.cargos).toHaveLength(1);
   });
+
+  it('reembolsar devuelve el cargo UNA vez aunque se pida dos veces (idempotente por referencia)', async () => {
+    const referencia = randomUUID();
+    await pasarela.cobrar(cobro('tok_visa_aprobada', referencia));
+
+    await pasarela.reembolsar(referencia);
+    await pasarela.reembolsar(referencia);
+
+    expect(pasarela.reembolsos).toEqual([referencia]);
+  });
+
+  it('no hay nada que reembolsar de un cobro rechazado o inexistente', async () => {
+    const rechazado = randomUUID();
+    await pasarela.cobrar(cobro('tok_fondos_insuficientes', rechazado));
+
+    await pasarela.reembolsar(rechazado);
+    await pasarela.reembolsar(randomUUID());
+
+    expect(pasarela.reembolsos).toEqual([]);
+  });
 });

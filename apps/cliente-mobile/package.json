@@ -27,5 +27,5 @@
     "typecheck": "tsc --noEmit"
   },
   "private": true,
-  "description": "App del cliente (Expo): sigue en un mapa al repartidor que lleva su pedido"
+  "description": "App del cliente (Expo): elige comercio, arma el carrito, paga y sigue en un mapa al repartidor"
 }

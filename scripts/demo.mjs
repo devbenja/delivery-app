@@ -3,9 +3,13 @@
 //
 //   pnpm demo:preparar   Crea (o reutiliza) un comercio, una clienta y un repartidor en Managua,
 //                        con la ubicación del comercio y un menú en córdobas.
-//   pnpm demo:pedido     La clienta hace un pedido nuevo al comercio (muestra el número de pedido).
-//   pnpm demo:pagar      La clienta paga su último pedido con una tarjeta de prueba (con Idempotency-Key).
+//   pnpm demo:pedido     La clienta hace un pedido nuevo y espera a que el comercio reserve el stock (saga).
+//   pnpm demo:pagar      La clienta paga su último pedido con una tarjeta de prueba (con Idempotency-Key);
+//                        si se aprueba, el pedido se confirma y recién ahí avisa a la cocina y busca moto.
+//   pnpm demo:cancelar   La clienta cancela su último pedido sin pagar: el stock vuelve al menú (compensación).
 //   pnpm demo:entregar   El repartidor marca entregado el pedido que lleva (como el botón de su app).
+//
+// Todo esto también se puede hacer desde la app del cliente (comercios → menú → pagar).
 //
 // Las cuentas y su contraseña quedan en .demo/cuentas.json (ignorado por git): son solo para tu máquina.
 // Todo pasa por el API Gateway, igual que las apps.
@@ -156,7 +160,8 @@ async function preparar() {
 
 Contraseña: ${estado.password}
 
-Siguiente paso: en la app del repartidor activa "Ubicación simulada" y "Conectado", y después corre  pnpm demo:pedido`);
+Siguiente paso: en la app del repartidor activa "Ubicación simulada" y "Conectado", y después haz un pedido
+desde la app del cliente (o corre  pnpm demo:pedido  y  pnpm demo:pagar).`);
 }
 
 async function pedido() {
@@ -185,17 +190,30 @@ async function pedido() {
   );
   estado.ultimoPedido = creado.id;
   guardarEstado(estado);
-  const asignacion = await esperarAsignacion(estado, creado.id, cliente.token);
 
   console.log(`✓ Pedido nuevo de ${estado.cuentas.cliente.nombre}: ${creado.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', ')}
   Total: ${dinero(creado.total_centavos)} · Entrega en ${entrega.calle}
+  Número de pedido: ${creado.id}`);
 
-  Número de pedido (pégalo en la app del cliente, http://localhost:8082):
-  ${creado.id}
+  // Paso 1 de la saga: el catálogo reserva el stock (o rechaza el pedido).
+  const reservado = await esperarEstado(creado.id, cliente.token, ['PENDIENTE_PAGO', 'CANCELADO']);
+  if (reservado.estado === 'CANCELADO') salir(`El catálogo no pudo reservar: ${reservado.motivo_cancelacion}. El pedido quedó cancelado.`);
+  const minutos = Math.round((new Date(reservado.vence_pago_en) - Date.now()) / 60000);
+  console.log(`  Stock reservado → PENDIENTE_PAGO. Hay ${minutos} min para pagar; si no, se cancela solo y el stock vuelve.
 
-  · El panel del comercio suena con el aviso en unos segundos.
-  · ${asignacion}
-  · Para cobrarlo: pnpm demo:pagar`);
+  · Págalo:          pnpm demo:pagar            (o con una tarjeta sin fondos: pnpm demo:pagar tok_fondos_insuficientes)
+  · O cancélalo:     pnpm demo:cancelar
+  · La cocina y el repartidor recién se enteran cuando está pagado.`);
+}
+
+/** Pregunta el pedido cada medio segundo hasta que llegue a uno de esos estados (la saga va por eventos). */
+async function esperarEstado(pedidoId, token, estados, segundos = 15) {
+  for (let i = 0; i < segundos * 2; i++) {
+    const p = esperado(await llamar('GET', `/pedidos/${pedidoId}`, { token }), 200, 'Leer pedido');
+    if (estados.includes(p.estado)) return p;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  salir(`El pedido no llegó a ${estados.join(' ni ')} en ${segundos} s. ¿Están corriendo catálogo, pedidos y RabbitMQ?`);
 }
 
 /**
@@ -251,7 +269,7 @@ async function pagar() {
   const cuerpo = { pedido_id: estado.ultimoPedido, token_tarjeta: token };
 
   const res = await llamar('POST', '/pagos', { token: cliente.token, body: cuerpo, clave });
-  if (res.status === 409) salir('Ese pedido ya está pagado (o tiene un pago en curso): un pedido se cobra una sola vez. Haz otro con pnpm demo:pedido');
+  if (res.status === 409) salir(`No se puede pagar: ${res.body?.detail ?? 'el pedido ya está pagado, cancelado o todavía reservando'}. Haz otro con pnpm demo:pedido`);
   if (res.status !== 201) salir(`El pago respondió ${res.status}: ${res.body?.detail ?? JSON.stringify(res.body)}`);
   const pago = res.body;
   const tarjeta = pago.tarjeta ? `${pago.tarjeta.marca} ****${pago.tarjeta.ultimos4}` : 'tarjeta desconocida';
@@ -260,10 +278,36 @@ async function pagar() {
   // Se repite la MISMA solicitud con la MISMA clave, como haría una app con mala señal.
   const repetida = await llamar('POST', '/pagos', { token: cliente.token, body: cuerpo, clave });
   console.log(`  Reintento con la misma Idempotency-Key → mismo pago: ${repetida.body?.id === pago.id ? 'sí' : 'NO'} (no se cobró dos veces)`);
-  if (pago.estado === 'RECHAZADO') console.log('  Prueba otra tarjeta: pnpm demo:pagar tok_mastercard_aprobada');
+  if (pago.estado === 'RECHAZADO') {
+    console.log(`  El pedido sigue PENDIENTE_PAGO con el stock reservado: prueba otra tarjeta (pnpm demo:pagar tok_mastercard_aprobada)
+  o cancélalo (pnpm demo:cancelar).`);
+    return;
+  }
+
+  // Paso 2 de la saga: con el pago aprobado, pedidos confirma y recién ahí avisa a la cocina y a despacho.
+  await esperarEstado(estado.ultimoPedido, cliente.token, ['CONFIRMADO']);
+  console.log(`  Pedido CONFIRMADO: el panel del comercio suena y despacho busca repartidor.
+  · ${await esperarAsignacion(estado, estado.ultimoPedido, cliente.token)}
+  · Míralo en la app del cliente (http://localhost:8082) con el número ${estado.ultimoPedido}`);
 }
 
-const acciones = { preparar, pedido, pagar, entregar };
+/** La clienta cancela antes de pagar: el catálogo devuelve el stock (la compensación de la saga). */
+async function cancelar() {
+  const estado = estadoOFallar();
+  if (!estado.ultimoPedido) salir('Todavía no hay pedidos. Corre primero: pnpm demo:pedido');
+  const { comercio, cliente } = await sesiones(estado);
+  const res = await llamar('POST', `/pedidos/${estado.ultimoPedido}/cancelar`, { token: cliente.token });
+  if (res.status === 409) salir('Ese pedido ya no se puede cancelar (ya está pagado y confirmado).');
+  const pedido = esperado(res, 200, 'Cancelar pedido');
+  console.log(`✓ Pedido ${pedido.id} CANCELADO (${pedido.motivo_cancelacion}).`);
+
+  const ids = new Set(pedido.items.map((i) => i.producto_id));
+  await new Promise((r) => setTimeout(r, 1500));
+  const { productos } = esperado(await llamar('GET', `/comercios/${comercio.id}/productos`), 200, 'Menú del comercio');
+  for (const p of productos.filter((p) => ids.has(p.id))) console.log(`  Stock de ${p.nombre}: ${p.stock} (las unidades reservadas volvieron al menú)`);
+}
+
+const acciones = { preparar, pedido, pagar, cancelar, entregar };
 const accion = acciones[process.argv[2]];
-if (!accion) salir('Uso: node scripts/demo.mjs preparar | pedido | pagar [token_tarjeta] | entregar');
+if (!accion) salir('Uso: node scripts/demo.mjs preparar | pedido | pagar [token_tarjeta] | cancelar | entregar');
 await accion();

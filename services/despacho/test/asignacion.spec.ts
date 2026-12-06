@@ -14,7 +14,8 @@ import {
   canalSeguimiento,
   conectarRabbit,
   esperarHasta,
-  eventoPedidoCreado,
+  EXCHANGE,
+  eventoPedidoConfirmado,
   OBELISCO,
   publicar,
   startApp,
@@ -58,7 +59,7 @@ describe('asignación de pedidos', () => {
     const cerca = randomUUID();
     await ubicar(randomUUID(), A_1200_M);
     await ubicar(cerca, A_300_M);
-    const evento = eventoPedidoCreado(OBELISCO);
+    const evento = eventoPedidoConfirmado(OBELISCO);
 
     await publicar(rabbit.canal, evento);
 
@@ -68,13 +69,23 @@ describe('asignación de pedidos', () => {
     expect(s.entrega).toEqual({ calle: 'Av. Corrientes 1234', ...OBELISCO });
   });
 
+  it('un pedido sin pagar (pedido.creado.v1) ni siquiera se registra: solo se escucha pedido.confirmado.v1', async () => {
+    const evento = { ...eventoPedidoConfirmado(OBELISCO), event_type: 'pedido.creado.v1' };
+
+    rabbit.canal.publish(EXCHANGE, 'pedido.creado.v1', Buffer.from(JSON.stringify(evento)), { persistent: true, messageId: evento.event_id });
+    await rabbit.canal.waitForConfirms();
+    await new Promise((r) => setTimeout(r, 800));
+
+    await http().get(`/pedidos/${evento.payload.pedido_id}/seguimiento`).set('Authorization', bearer(randomUUID(), 'ADMIN')).expect(404);
+  });
+
   it('si el comercio cargó su ubicación, busca cerca del comercio (punto de retiro)', async () => {
     const comercio = randomUUID();
     const cercaDelComercio = randomUUID();
     await http().put('/comercios/me/ubicacion').set('Authorization', bearer(comercio, 'COMERCIO')).send(A_8_KM);
     await ubicar(randomUUID(), A_300_M); // cerca de la entrega, lejos del comercio
     await ubicar(cercaDelComercio, { lat: A_8_KM.lat - 0.002, lng: A_8_KM.lng });
-    const evento = eventoPedidoCreado(OBELISCO, { comercioId: comercio });
+    const evento = eventoPedidoConfirmado(OBELISCO, { comercioId: comercio });
 
     await publicar(rabbit.canal, evento);
 
@@ -88,8 +99,8 @@ describe('asignación de pedidos', () => {
   it('un repartidor ocupado no recibe otro pedido', async () => {
     const unico = randomUUID();
     await ubicar(unico, A_300_M);
-    const primero = eventoPedidoCreado();
-    const segundo = eventoPedidoCreado();
+    const primero = eventoPedidoConfirmado();
+    const segundo = eventoPedidoConfirmado();
 
     await publicar(rabbit.canal, primero);
     await esperarEstado(primero.payload.pedido_id, 'ASIGNADO');
@@ -104,21 +115,28 @@ describe('asignación de pedidos', () => {
   it('dos pedidos al mismo tiempo nunca se quedan con el mismo repartidor', async () => {
     const unico = randomUUID();
     await ubicar(unico, A_300_M);
-    const eventos = Array.from({ length: 5 }, () => eventoPedidoCreado());
+    const eventos = Array.from({ length: 5 }, () => eventoPedidoConfirmado());
 
     await Promise.all(eventos.map((e) => publicar(rabbit.canal, e)));
 
-    const estados = await esperarHasta(async () => {
+    // Se espera a que el repartidor tenga su pedido y a que despacho registre los cinco. Antes la foto se tomaba
+    // apenas los cinco tenían algún estado, y podía caer entre "reservo al repartidor" y "marco ASIGNADO".
+    await esperarHasta(async () => ((await miAsignacion(unico)).body.pedido ? true : undefined));
+    const estados = async () => {
       const lista = await Promise.all(eventos.map(async (e) => (await seguimiento(e.payload.pedido_id)).body.estado as string | undefined));
-      return lista.every(Boolean) ? lista : undefined;
-    });
-    expect(estados.filter((e) => e === 'ASIGNADO')).toHaveLength(1);
-    expect(estados.filter((e) => e === 'BUSCANDO_REPARTIDOR')).toHaveLength(4);
+      return lista.every(Boolean) && lista.includes('ASIGNADO') ? lista : undefined;
+    };
+    const foto = await esperarHasta(estados);
+    expect(foto.filter((e) => e === 'ASIGNADO')).toHaveLength(1);
+    expect(foto.filter((e) => e === 'BUSCANDO_REPARTIDOR')).toHaveLength(4);
+    // Y sigue así un rato después: nadie más se quedó con el mismo repartidor.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(((await estados()) ?? []).filter((e) => e === 'ASIGNADO')).toHaveLength(1);
   });
 
   it('sin repartidores cerca queda BUSCANDO_REPARTIDOR y se asigna apenas uno se conecta cerca', async () => {
     await ubicar(randomUUID(), A_8_KM); // fuera del radio de 5 km
-    const evento = eventoPedidoCreado(OBELISCO);
+    const evento = eventoPedidoConfirmado(OBELISCO);
     await publicar(rabbit.canal, evento);
     await esperarEstado(evento.payload.pedido_id, 'BUSCANDO_REPARTIDOR');
 
@@ -134,7 +152,7 @@ describe('asignación de pedidos', () => {
     const segundo = randomUUID();
     await ubicar(primero, A_300_M);
     await ubicar(segundo, A_1200_M);
-    const evento = eventoPedidoCreado();
+    const evento = eventoPedidoConfirmado();
 
     await publicar(rabbit.canal, evento);
     await esperarEstado(evento.payload.pedido_id, 'ASIGNADO');
@@ -146,7 +164,7 @@ describe('asignación de pedidos', () => {
   });
 
   it('un mensaje que no cumple el contrato va a la DLQ', async () => {
-    const id = await publicar(rabbit.canal, { event_type: 'pedido.creado.v1', payload: { pedido_id: 'x' } });
+    const id = await publicar(rabbit.canal, { event_type: 'pedido.confirmado.v1', payload: { pedido_id: 'x' } });
 
     expect(await buscarEnDlq(rabbit.canal, id)).toBeDefined();
   });
@@ -155,8 +173,8 @@ describe('asignación de pedidos', () => {
     it('el repartidor marca entregado: 204, queda libre y toma el siguiente pedido pendiente', async () => {
       const repartidor = randomUUID();
       await ubicar(repartidor, A_300_M);
-      const primero = eventoPedidoCreado();
-      const segundo = eventoPedidoCreado();
+      const primero = eventoPedidoConfirmado();
+      const segundo = eventoPedidoConfirmado();
       await publicar(rabbit.canal, primero);
       await esperarEstado(primero.payload.pedido_id, 'ASIGNADO');
       await publicar(rabbit.canal, segundo);
@@ -173,7 +191,7 @@ describe('asignación de pedidos', () => {
     it('repetirlo responde 204; otro repartidor recibe 404 y un CLIENTE 403', async () => {
       const repartidor = randomUUID();
       await ubicar(repartidor, A_300_M);
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
       await publicar(rabbit.canal, evento);
       await esperarEstado(evento.payload.pedido_id, 'ASIGNADO');
       const url = `/pedidos/${evento.payload.pedido_id}/entregado`;
@@ -190,7 +208,7 @@ describe('asignación de pedidos', () => {
     it('cada ubicación del repartidor asignado se publica en despacho:seguimiento:{pedidoId}', async () => {
       const repartidor = randomUUID();
       await ubicar(repartidor, A_1200_M);
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
       await publicar(rabbit.canal, evento);
       await esperarEstado(evento.payload.pedido_id, 'ASIGNADO');
 

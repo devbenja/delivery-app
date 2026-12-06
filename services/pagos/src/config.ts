@@ -6,6 +6,12 @@ export interface AppConfig {
   port: number;
   /** Interfaz de red donde escucha. 127.0.0.1 = solo esta máquina: desde afuera se entra por el gateway. */
   host: string;
+  /** RabbitMQ: pagos publica `pago.aprobado.v1` (outbox) y escucha `pedido.cancelado.v1` para reembolsar. */
+  rabbitmqUrl: string;
+  /** Cada cuántos ms el trabajador revisa la outbox. */
+  outboxPollMs: number;
+  /** Cada cuántos ms se buscan pagos aprobados de pedidos cancelados que falte reembolsar. */
+  barridoMs: number;
   /** Clave pública RS256 (PEM) del servicio de usuarios: pagos verifica los tokens por su cuenta. */
   jwtPublicKeyPem: string;
   /** Servicio de pedidos: de ahí sale el monto a cobrar (nunca del cuerpo de la solicitud). */
@@ -36,6 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl: env.DATABASE_URL,
     port: Number(env.PORT ?? 3006),
     host: env.HOST ?? '127.0.0.1',
+    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
+    outboxPollMs: Number(env.OUTBOX_POLL_MS ?? 1000),
+    barridoMs: Number(env.BARRIDO_MS ?? 30_000),
     jwtPublicKeyPem,
     pedidosUrl: env.PEDIDOS_URL ?? 'http://127.0.0.1:3001',
     pedidosTimeoutMs: Number(env.PEDIDOS_TIMEOUT_MS ?? 3_000),

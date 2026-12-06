@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
@@ -22,7 +23,7 @@ const UUID = { type: 'string', format: 'uuid' } as const;
 
 /**
  * Todas las rutas exigen token (JwtAuthGuard → 401). Las reglas de "quién puede qué"
- * están en contracts/api/pedidos.openapi.yaml (v0.2.0).
+ * están en contracts/api/pedidos.openapi.yaml (v0.3.0).
  */
 @Controller('pedidos')
 @UseGuards(JwtAuthGuard)
@@ -68,5 +69,27 @@ export class PedidosController {
       throw new NotFoundException(`No existe el pedido ${pedidoId}`);
     }
     return pedido;
+  }
+
+  /** Solo el cliente dueño, antes de pagar. Dispara las compensaciones de la saga (pedido.cancelado.v1). */
+  @Post(':pedidoId/cancelar')
+  @HttpCode(200)
+  async cancelar(
+    @Req() req: RequestAutenticado,
+    @Param('pedidoId') pedidoId: string,
+    @Headers('traceparent') traceparent: string | undefined,
+  ): Promise<PedidoDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'CLIENTE') throw new ForbiddenException('Solo el cliente puede cancelar su pedido');
+
+    const validacion = this.contrato.validarValor(UUID, pedidoId, 'pedidoId');
+    if (!validacion.ok) throw new ValidacionFallida(validacion.errores);
+
+    const resultado = await this.pedidos.cancelarPorCliente(sub, pedidoId, traceIdDesde(traceparent));
+    if (resultado.tipo === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
+    if (resultado.tipo === 'no-cancelable') {
+      throw new ConflictException(`El pedido ${pedidoId} no se puede cancelar: está ${resultado.estado}`);
+    }
+    return resultado.pedido;
   }
 }

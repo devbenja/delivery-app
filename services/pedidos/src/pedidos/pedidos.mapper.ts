@@ -1,5 +1,5 @@
 import type { Pedido, PedidoItem } from '../generated/prisma/client';
-import { DireccionDto, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';
+import { DireccionDto, MotivoCancelacion, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';
 
 type PedidoConItems = Pedido & { items: PedidoItem[] };
 
@@ -31,6 +31,8 @@ export function aPedidoDto(p: PedidoConItems): PedidoDto {
     moneda: p.moneda,
     direccion_entrega: direccion(p),
     notas: p.notas,
+    motivo_cancelacion: p.motivoCancelacion as MotivoCancelacion | null,
+    vence_pago_en: p.vencePagoEn.toISOString(),
     creado_en: p.creadoEn.toISOString(),
     actualizado_en: p.actualizadoEn.toISOString(),
   };
@@ -43,15 +45,20 @@ export function sobrePedidoCreado(eventId: string, traceId: string, pedido: Pedi
     trace_id: traceId,
     timestamp: pedido.creado_en,
     event_type: PEDIDO_CREADO_V1,
-    payload: {
-      pedido_id: pedido.id,
-      cliente_id: pedido.cliente_id,
-      comercio_id: pedido.comercio_id,
-      items: pedido.items,
-      total_centavos: pedido.total_centavos,
-      moneda: pedido.moneda,
-      direccion_entrega: pedido.direccion_entrega,
-      creado_en: pedido.creado_en,
-    },
+    payload: datosDelPedido(pedido),
+  };
+}
+
+/** Los datos del pedido que viajan en `pedido.creado.v1` y `pedido.confirmado.v1` (esquema DatosPedido). */
+export function datosDelPedido(pedido: PedidoDto) {
+  return {
+    pedido_id: pedido.id,
+    cliente_id: pedido.cliente_id,
+    comercio_id: pedido.comercio_id,
+    items: pedido.items,
+    total_centavos: pedido.total_centavos,
+    moneda: pedido.moneda,
+    direccion_entrega: pedido.direccion_entrega,
+    creado_en: pedido.creado_en,
   };
 }

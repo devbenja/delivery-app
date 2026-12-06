@@ -1,4 +1,4 @@
-// Forma de `pedido.creado.v1` según contracts/events/pedidos.asyncapi.yaml (esquema PedidoCreadoEvento).
+// Forma de `pedido.confirmado.v1` según contracts/events/pedidos.asyncapi.yaml (esquema PedidoConfirmadoEvento).
 // El consumidor valida cada mensaje contra el YAML antes de tratarlo como este tipo.
 
 export interface ItemPedido {
@@ -8,11 +8,11 @@ export interface ItemPedido {
   precio_unitario_centavos: number;
 }
 
-export interface PedidoCreadoEvento {
+export interface PedidoConfirmadoEvento {
   event_id: string;
   trace_id: string;
   timestamp: string;
-  event_type: 'pedido.creado.v1';
+  event_type: 'pedido.confirmado.v1';
   payload: {
     pedido_id: string;
     cliente_id: string;
@@ -22,5 +22,6 @@ export interface PedidoCreadoEvento {
     moneda: string;
     direccion_entrega: { calle: string; referencia?: string; lat: number; lng: number };
     creado_en: string;
+    confirmado_en: string;
   };
 }

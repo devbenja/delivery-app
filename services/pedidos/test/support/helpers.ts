@@ -28,6 +28,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     host: '127.0.0.1',
     outboxPollMs: 100,
     outboxWorkerEnabled: false,
+    plazoPagoMs: 15 * 60 * 1000,
+    barridoMs: 60_000,
     jwtPublicKeyPem: claves.publicKey,
     ...overrides,
   };

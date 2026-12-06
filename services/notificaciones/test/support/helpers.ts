@@ -6,15 +6,15 @@ import { contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/s
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
-import { ConsumidorPedidoCreado } from '../../src/consumidor/pedido-creado.consumer';
+import { ConsumidorPedidoConfirmado } from '../../src/consumidor/pedido-confirmado.consumer';
 
 // Nombres tomados del contrato (contracts/events/notificaciones.asyncapi.yaml), no del código:
 // si el código se aparta del contrato, los tests lo detectan.
 export const EXCHANGE = 'delivery.events';
-export const ROUTING_KEY = 'pedido.creado.v1';
-export const COLA = 'notificaciones.pedido-creado';
-export const COLA_REINTENTO = 'notificaciones.pedido-creado.reintento';
-export const COLA_DLQ = 'notificaciones.pedido-creado.dlq';
+export const ROUTING_KEY = 'pedido.confirmado.v1';
+export const COLA = 'notificaciones.pedido-confirmado';
+export const COLA_REINTENTO = 'notificaciones.pedido-confirmado.reintento';
+export const COLA_DLQ = 'notificaciones.pedido-confirmado.dlq';
 
 /** En los tests la sala de espera dura 400 ms en vez de 5 s. */
 export const REINTENTO_MS_TEST = 400;
@@ -45,7 +45,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
   await app.init();
-  await app.get(ConsumidorPedidoCreado).listo();
+  await app.get(ConsumidorPedidoConfirmado).listo();
   return app;
 }
 
@@ -67,13 +67,13 @@ export function testDb(): PrismaClient {
 
 const contrato = contratoEventos('pedidos.asyncapi.yaml');
 
-/** Un `pedido.creado.v1` como lo publica el servicio de pedidos (se valida contra su contrato). */
-export function eventoPedidoCreado() {
+/** Un `pedido.confirmado.v1` como lo publica el servicio de pedidos (se valida contra su contrato). */
+export function eventoPedidoConfirmado() {
   const evento = {
     event_id: randomUUID(),
     trace_id: randomBytes(16).toString('hex'),
     timestamp: new Date().toISOString(),
-    event_type: 'pedido.creado.v1',
+    event_type: 'pedido.confirmado.v1',
     payload: {
       pedido_id: randomUUID(),
       cliente_id: randomUUID(),
@@ -86,9 +86,10 @@ export function eventoPedidoCreado() {
       moneda: 'NIO',
       direccion_entrega: { calle: 'Av. Siempre Viva 742', lat: -34.6037, lng: -58.3816 },
       creado_en: new Date().toISOString(),
+      confirmado_en: new Date().toISOString(),
     },
   };
-  const validacion = contrato.validar('PedidoCreadoEvento', evento);
+  const validacion = contrato.validar('PedidoConfirmadoEvento', evento);
   if (!validacion.ok) throw new Error(`El evento de prueba no cumple el contrato: ${JSON.stringify(validacion.errores)}`);
   return evento;
 }

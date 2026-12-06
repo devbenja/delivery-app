@@ -10,7 +10,7 @@ import {
   bearer,
   conectarRabbit,
   esperarHasta,
-  eventoPedidoCreado,
+  eventoPedidoConfirmado,
   OBELISCO,
   OsrmFalso,
   publicar,
@@ -50,7 +50,7 @@ describe('seguimiento', () => {
   /** Crea un pedido de `cliente` y espera a que se asigne a `repartidor`, que está a 1,2 km. */
   async function pedidoAsignado(cliente = randomUUID(), repartidor = randomUUID()) {
     await http().put('/repartidores/me/ubicacion').set('Authorization', bearer(repartidor, 'REPARTIDOR')).send(A_1200_M);
-    const evento = eventoPedidoCreado(OBELISCO, { clienteId: cliente });
+    const evento = eventoPedidoConfirmado(OBELISCO, { clienteId: cliente });
     await publicar(rabbit.canal, evento);
     const pedidoId = evento.payload.pedido_id;
     await esperarHasta(async () => {

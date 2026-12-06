@@ -57,26 +57,35 @@ Se puede correr las veces que quieras: reutiliza lo que ya existe.
 
 1. **Panel del comercio** (5173): entra con la cuenta de la fritanga y ve el menú con precios en C$.
 2. **App del repartidor** (8081): entra con Mateo, activa **Ubicación simulada** y luego **Conectado**. Queda esperando cerca de Metrocentro.
-3. En la terminal:
+3. **App del cliente** (8082): entra con Ana y haz un pedido de punta a punta:
+   1. Toca la fritanga, suma platos con **+** y elige el barrio de entrega (Centro, Altamira, Bolonia, Los Robles o Villa Fontana).
+   2. **Pedir**: verás "Reservando tus productos…" mientras el catálogo aparta el stock (es el primer paso de la saga).
+   3. **Paga** con una tarjeta de prueba. Si eliges una sin fondos, el pedido **no** se cancela: los productos siguen reservados y puedes probar otra tarjeta o tocar **Cancelar pedido** (el stock vuelve al menú).
+   4. Con el pago aprobado, el pedido pasa a **CONFIRMADO**: recién ahí suena el panel del comercio y despacho busca repartidor. La app pasa sola al mapa de Managua con la moto en vivo.
+
+   > Hay **15 minutos para pagar**. Si no, el pedido se cancela solo (`PAGO_VENCIDO`) y el stock vuelve al menú.
+
+   > **Un repartidor lleva un pedido a la vez.** Si Mateo todavía lleva un pedido anterior, el nuevo espera en la fila y el cliente ve "Buscando repartidor". Cuando Mateo toca **Entregado** en su app, o corres `pnpm demo:entregar`, despacho le asigna el siguiente, del más viejo al más nuevo. Ojo: apenas tocas Entregado, la tarjeta de Mateo cambia al siguiente pedido, así que no la toques dos veces seguidas.
+
+4. Lo mismo desde la terminal:
 
    ```powershell
    pnpm demo:pedido
    ```
 
-   Ana le pide dos platos al azar a la fritanga, con entrega en el Centro, Altamira o Bolonia. Después de crear el pedido:
-   - el script muestra el **número de pedido**;
-   - el panel del comercio suena con el aviso de pedido nuevo;
-   - el script espera unos segundos y te dice si despacho ya se lo asignó a Mateo. Si no, te dice por qué: Mateo no está conectado, o todavía lleva otro pedido.
-
-   > **Un repartidor lleva un pedido a la vez.** Si Mateo todavía lleva un pedido anterior, el nuevo espera en la fila y el cliente ve "Buscando repartidor". Cuando Mateo toca **Entregado** en su app, o corres `pnpm demo:entregar`, despacho le asigna el siguiente, del más viejo al más nuevo. Ojo: apenas tocas Entregado, la tarjeta de Mateo cambia al siguiente pedido, así que no la toques dos veces seguidas.
-4. **App del cliente** (8082): entra con Ana y pega el número de pedido. Ves el mapa de Managua con el repartidor moviéndose en vivo.
-5. Para cobrarlo:
+   Ana pide dos platos al azar. El script muestra el **número de pedido** y espera a que el catálogo reserve el stock (`PENDIENTE_PAGO`). Después:
 
    ```powershell
    pnpm demo:pagar
    ```
 
-   Paga el último pedido con una tarjeta de prueba y **repite el mismo pago con la misma Idempotency-Key**, para mostrar que no cobra dos veces. Un pedido se paga una sola vez: para otro cobro, haz otro pedido.
+   Paga con una tarjeta de prueba y **repite el mismo pago con la misma Idempotency-Key**, para mostrar que no cobra dos veces. Luego espera a que el pedido quede **CONFIRMADO** y te dice si despacho ya se lo asignó a Mateo. En la app del cliente puedes pegar el número en "¿Ya pediste?" para verlo.
+
+   ```powershell
+   pnpm demo:cancelar
+   ```
+
+   Cancela el último pedido sin pagar y muestra el stock que volvió al menú (la compensación de la saga).
 
 Tarjetas de prueba (`pnpm demo:pagar <token>`):
 
@@ -87,7 +96,7 @@ Tarjetas de prueba (`pnpm demo:pagar <token>`):
 | `tok_fondos_insuficientes` | Rechazado: fondos insuficientes |
 | `tok_tarjeta_vencida` | Rechazado: tarjeta vencida |
 
-Por ahora el pago se hace desde la terminal: las apps todavía no tienen pantalla de pago.
+En la app del cliente estas tarjetas aparecen para elegir al pagar.
 
 ## Notas
 

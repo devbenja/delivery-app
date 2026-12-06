@@ -14,6 +14,7 @@ datasource db {
 
 enum EstadoPedido {
   CREADO
+  PENDIENTE_PAGO
   CONFIRMADO
   EN_PREPARACION
   LISTO_PARA_RETIRO
@@ -36,11 +37,17 @@ model Pedido {
   direccionLat        Float        @map("direccion_lat")
   direccionLng        Float        @map("direccion_lng")
   notas               String?
+  /// Por qué se canceló (contracts: MotivoCancelacion); null si no está CANCELADO.
+  motivoCancelacion   String?      @map("motivo_cancelacion")
+  /// Si a esta hora no hay pago aprobado, el pedido se cancela (PAGO_VENCIDO) y el stock vuelve al menú.
+  vencePagoEn         DateTime     @map("vence_pago_en") @db.Timestamptz(3)
   creadoEn            DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn       DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   items               PedidoItem[]
 
   @@index([clienteId])
+  // El barrido de vencimientos busca por estado y plazo.
+  @@index([estado, vencePagoEn])
   @@map("pedidos")
 }
 

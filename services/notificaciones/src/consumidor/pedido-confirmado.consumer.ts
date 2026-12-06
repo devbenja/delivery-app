@@ -2,25 +2,26 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } f
 import amqp, { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { contratoEventos } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
-import { DespachoService, PedidoNuevo } from './despacho.service';
-import { COLA, COLA_REINTENTO, declararTopologia } from './topologia';
+import { PedidoConfirmadoEvento } from '../notificaciones/eventos';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
+import { COLA, COLA_REINTENTO, declararTopologia } from '../topologia';
 
 /** Headers que agrega RabbitMQ al mover un mensaje entre colas; no se copian al reprogramarlo. */
 const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-queue', 'x-first-death-reason'];
 
 /**
- * El "recepcionista del despacho": escucha la cola despacho.pedido-creado y decide qué hacer con cada
- * carta (contracts/events/despacho.asyncapi.yaml):
+ * El "cartero que reparte": escucha la cola notificaciones.pedido-confirmado y decide qué hacer con cada
+ * carta (contracts/events/notificaciones.asyncapi.yaml):
  *   - procesada bien o repetida      → ack
  *   - ilegible o fuera de contrato    → nack sin requeue → DLQ (reintentar no la arregla)
- *   - falla transitoria (Redis caído) → copia a la sala de espera con x-intentos + 1, y ack
+ *   - falla transitoria               → copia a la sala de espera con x-intentos + 1, y ack
  *   - falla en el último intento      → nack sin requeue → DLQ
  *
  * Si RabbitMQ está caído o se corta la conexión, reintenta conectarse cada `reconexionMs`.
  */
 @Injectable()
-export class ConsumidorPedidoCreado implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly logger = new Logger(ConsumidorPedidoCreado.name);
+export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(ConsumidorPedidoConfirmado.name);
   private readonly contrato = contratoEventos('pedidos.asyncapi.yaml');
 
   private conexion?: ChannelModel;
@@ -35,7 +36,7 @@ export class ConsumidorPedidoCreado implements OnApplicationBootstrap, OnModuleD
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly despacho: DespachoService,
+    private readonly notificaciones: NotificacionesService,
   ) {}
 
   /** Se resuelve la primera vez que el consumidor queda escuchando la cola. */
@@ -63,7 +64,7 @@ export class ConsumidorPedidoCreado implements OnApplicationBootstrap, OnModuleD
     let conexion: ChannelModel | undefined;
     try {
       // connection_name: así se la reconoce en el panel de RabbitMQ (pestaña Connections).
-      conexion = await amqp.connect(this.config.rabbitmqUrl, { clientProperties: { connection_name: 'despacho' } });
+      conexion = await amqp.connect(this.config.rabbitmqUrl, { clientProperties: { connection_name: 'notificaciones' } });
       conexion.on('error', (err) => this.logger.warn(`Conexión con RabbitMQ con error: ${err.message}`));
       conexion.on('close', () => {
         this.conexion = undefined;
@@ -130,7 +131,7 @@ export class ConsumidorPedidoCreado implements OnApplicationBootstrap, OnModuleD
       return;
     }
 
-    const validacion = this.contrato.validar('PedidoCreadoEvento', evento);
+    const validacion = this.contrato.validar('PedidoConfirmadoEvento', evento);
     if (!validacion.ok) {
       this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${JSON.stringify(validacion.errores)}`);
       canal.nack(msg, false, false);
@@ -138,7 +139,7 @@ export class ConsumidorPedidoCreado implements OnApplicationBootstrap, OnModuleD
     }
 
     try {
-      await this.despacho.registrarPedido((evento as { payload: PedidoNuevo }).payload);
+      await this.notificaciones.avisarPedidoConfirmado(evento as PedidoConfirmadoEvento);
       canal.ack(msg); // recién ahora: si nos caemos antes, RabbitMQ lo reentrega
     } catch (err) {
       await this.reprogramarOFallar(canal, msg, id, err as Error);

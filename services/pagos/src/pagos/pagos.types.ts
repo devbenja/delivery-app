@@ -9,7 +9,7 @@ export interface PagoDto {
   id: string;
   pedido_id: string;
   cliente_id: string;
-  estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+  estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'REEMBOLSADO';
   monto_centavos: number;
   moneda: string;
   tarjeta: { marca: 'VISA' | 'MASTERCARD'; ultimos4: string } | null;

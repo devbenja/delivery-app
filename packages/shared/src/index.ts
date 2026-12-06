@@ -4,3 +4,8 @@ export { JWT_AUDIENCE, JWT_ISSUER, JwtAuthGuard, ROLES, VERIFICADOR_JWT, Verific
 export type { Identidad, RequestAutenticado, Rol } from './jwt';
 export { DemasiadosIntentos, NoAutenticado, ProblemDetailsFilter, ValidacionFallida } from './problem-details';
 export type { Problema } from './problem-details';
+export { ConsumidorEventos, declararTopologia, EXCHANGE_EVENTOS } from './eventos/consumidor';
+export type { ManejadorEvento, OpcionesConsumidor } from './eventos/consumidor';
+export { filaOutbox, PublicadorEventos, TrabajadorOutbox } from './eventos/outbox';
+export type { PrismaParaOutbox, Sobre } from './eventos/outbox';
+export { BusDePrueba, esperarQue } from './eventos/bus-de-prueba';

@@ -1,12 +1,23 @@
 import { DynamicModule, Module } from '@nestjs/common';
-import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
+import {
+  ConsumidorEventos,
+  contratoEventos,
+  JwtAuthGuard,
+  PublicadorEventos,
+  TrabajadorOutbox,
+  VERIFICADOR_JWT,
+  VerificadorJwt,
+} from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
 import { IdempotenciaService } from './pagos/idempotencia.service';
 import { PagosController } from './pagos/pagos.controller';
 import { PagosService } from './pagos/pagos.service';
+import { ReembolsosService } from './pagos/reembolsos.service';
 import { PASARELA, PasarelaSimulada } from './pasarela/pasarela';
 import { PedidosClient } from './pedidos/pedidos.client';
 import { PrismaService } from './prisma/prisma.service';
+
+const pedidos = contratoEventos('pedidos.asyncapi.yaml');
 
 @Module({})
 export class AppModule {
@@ -20,11 +31,36 @@ export class AppModule {
         IdempotenciaService,
         PedidosClient,
         PagosService,
+        ReembolsosService,
         // Para cambiar a una pasarela real alcanza con otra clase que cumpla la interfaz `Pasarela`.
         { provide: PASARELA, useFactory: () => new PasarelaSimulada(config.pasarelaLatenciaMs) },
         JwtAuthGuard,
         // Solo la clave pública: pagos puede verificar pulseras, nunca fabricarlas.
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },
+        // Saga del pedido: outbox para `pago.aprobado.v1` y consumidor de `pedido.cancelado.v1` (reembolsos).
+        { provide: PublicadorEventos, useFactory: () => new PublicadorEventos(config.rabbitmqUrl, 'pagos') },
+        {
+          provide: TrabajadorOutbox,
+          inject: [PrismaService, PublicadorEventos, PagosService],
+          useFactory: (prisma: PrismaService, publicador: PublicadorEventos, pagos: PagosService) => {
+            const trabajador = new TrabajadorOutbox(prisma, publicador, config.outboxPollMs);
+            pagos.usarTrabajador(trabajador);
+            return trabajador;
+          },
+        },
+        {
+          provide: ConsumidorEventos,
+          inject: [ReembolsosService],
+          useFactory: (reembolsos: ReembolsosService) =>
+            new ConsumidorEventos({
+              nombre: 'pagos',
+              rabbitmqUrl: config.rabbitmqUrl,
+              cola: 'pagos.pedido-cancelado',
+              eventos: {
+                'pedido.cancelado.v1': { validar: (e) => pedidos.validar('PedidoCanceladoEvento', e), manejar: (e) => reembolsos.registrarCancelacion(e) },
+              },
+            }),
+        },
       ],
     };
   }

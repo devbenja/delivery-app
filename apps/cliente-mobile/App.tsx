@@ -1,7 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Usuario } from './src/api';
+import { Text, TextInput, View } from 'react-native';
+import { Boton, estilos } from './src/ui';
+import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Usuario } from './src/api';
+import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
 import { conPosicion } from './src/seguimiento-estado';
@@ -12,16 +14,17 @@ interface Sesion {
   usuario: Usuario;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Dónde está el cliente: el inicio, el menú de un comercio, un pedido mientras corre la saga, o el mapa. */
+type Vista = { tipo: 'inicio' } | { tipo: 'menu'; comercio: Comercio } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
 
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
-  const [pedidoId, setPedidoId] = useState<string | null>(null);
+  const [vista, setVista] = useState<Vista>({ tipo: 'inicio' });
   const [aviso, setAviso] = useState<string | null>(null);
 
   function vencer() {
     setSesion(null);
-    setPedidoId(null);
+    setVista({ tipo: 'inicio' });
     setAviso('Tu sesión venció. Vuelve a entrar.');
   }
 
@@ -36,10 +39,8 @@ export default function App() {
             setSesion(s);
           }}
         />
-      ) : !pedidoId ? (
-        <ElegirPedido usuario={sesion.usuario} alElegir={setPedidoId} alSalir={() => setSesion(null)} />
       ) : (
-        <Seguimiento sesion={sesion} pedidoId={pedidoId} alVolver={() => setPedidoId(null)} alVencer={vencer} />
+        <Cliente sesion={sesion} vista={vista} irA={setVista} alSalir={() => setSesion(null)} alVencer={vencer} />
       )}
     </View>
   );
@@ -85,28 +86,27 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
   );
 }
 
-function ElegirPedido({ usuario, alElegir, alSalir }: { usuario: Usuario; alElegir: (id: string) => void; alSalir: () => void }) {
-  const [texto, setTexto] = useState('');
-  const valido = UUID.test(texto.trim());
-  return (
-    <View style={estilos.centrado}>
-      <View style={estilos.cabecera}>
-        <Text style={estilos.nombre}>Hola, {usuario.nombre}</Text>
-        <Boton texto="Salir" alTocar={alSalir} secundario />
-      </View>
-      <Text style={estilos.etiqueta}>Número de pedido</Text>
-      <TextInput
-        style={estilos.campo}
-        value={texto}
-        onChangeText={setTexto}
-        autoCapitalize="none"
-        placeholder="ej. 3f2b6c1e-..."
-        accessibilityLabel="Número de pedido"
-        onSubmitEditing={() => valido && alElegir(texto.trim())}
-      />
-      <Boton texto="Seguir mi pedido" alTocar={() => alElegir(texto.trim())} deshabilitado={!valido} />
-    </View>
-  );
+function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vista: Vista; irA: (v: Vista) => void; alSalir: () => void; alVencer: () => void }) {
+  const api = useApi(sesion.token);
+  const inicio = () => irA({ tipo: 'inicio' });
+  switch (vista.tipo) {
+    case 'inicio':
+      return (
+        <Inicio
+          usuario={sesion.usuario}
+          api={api}
+          alElegirComercio={(comercio) => irA({ tipo: 'menu', comercio })}
+          alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
+          alSalir={alSalir}
+        />
+      );
+    case 'menu':
+      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
+    case 'pedido':
+      return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId })} alVolver={inicio} alVencer={alVencer} />;
+    case 'seguimiento':
+      return <Seguimiento sesion={sesion} pedidoId={vista.pedidoId} alVolver={inicio} alVencer={alVencer} />;
+  }
 }
 
 const TEXTO_ESTADO: Record<SeguimientoInicial['estado'], string> = {
@@ -212,35 +212,3 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
   );
 }
 
-function Boton({ texto, alTocar, deshabilitado, secundario }: { texto: string; alTocar: () => void; deshabilitado?: boolean; secundario?: boolean }) {
-  return (
-    <Pressable
-      onPress={alTocar}
-      disabled={deshabilitado}
-      accessibilityRole="button"
-      style={[estilos.boton, secundario && estilos.botonSecundario, deshabilitado && { opacity: 0.5 }]}
-    >
-      <Text style={estilos.botonTexto}>{texto}</Text>
-    </Pressable>
-  );
-}
-
-const estilos = StyleSheet.create({
-  fondo: { flex: 1, backgroundColor: '#0f172a' },
-  centrado: { flex: 1, justifyContent: 'center', padding: 24, gap: 8, maxWidth: 420, width: '100%', alignSelf: 'center' },
-  titulo: { color: 'white', fontSize: 28, fontWeight: '700', marginBottom: 16 },
-  etiqueta: { color: '#cbd5e1', fontSize: 14 },
-  campo: { backgroundColor: 'white', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-  error: { color: '#fecaca', backgroundColor: '#7f1d1d', padding: 10, borderRadius: 8, marginTop: 8 },
-  seguimiento: { flex: 1, padding: 16, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  nombre: { color: 'white', fontSize: 22, fontWeight: '700' },
-  tarjeta: { backgroundColor: '#1e293b', borderRadius: 14, padding: 16, gap: 6 },
-  subtitulo: { color: 'white', fontSize: 18, fontWeight: '600' },
-  texto: { color: '#e2e8f0', fontSize: 15 },
-  detalle: { color: '#94a3b8', fontSize: 13 },
-  mapa: { flex: 1, minHeight: 320, borderRadius: 14, overflow: 'hidden', backgroundColor: '#1e293b' },
-  boton: { backgroundColor: '#ea580c', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', marginTop: 8 },
-  botonSecundario: { backgroundColor: '#334155', marginTop: 0, paddingVertical: 8 },
-  botonTexto: { color: 'white', fontWeight: '700', fontSize: 15 },
-});

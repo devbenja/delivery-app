@@ -4,16 +4,16 @@ Microservicio NestJS con dos entradas: **escucha eventos** de RabbitMQ y genera 
 
 - Contrato de eventos: [`contracts/events/notificaciones.asyncapi.yaml`](../../contracts/events/notificaciones.asyncapi.yaml)
 - Contrato de la API: [`contracts/api/notificaciones.openapi.yaml`](../../contracts/api/notificaciones.openapi.yaml) (desde las apps se usa por el gateway: `/api/notificaciones`)
-- Evento que consume: `pedido.creado.v1` ([`contracts/events/pedidos.asyncapi.yaml`](../../contracts/events/pedidos.asyncapi.yaml))
+- Evento que consume: `pedido.confirmado.v1`: el pedido ya está pagado, así que la cocina nunca prepara algo que no se cobró (saga, [`docs/adr/004-saga-del-pedido.md`](../../docs/adr/004-saga-del-pedido.md)) ([`contracts/events/pedidos.asyncapi.yaml`](../../contracts/events/pedidos.asyncapi.yaml))
 
 ## Cómo funciona
 
 ```text
-pedidos ──publica──► delivery.events ──pedido.creado.v1──► notificaciones.pedido-creado ──► consumidor
-                                                              │  ▲                          │
-                                              nack (sin requeue) │  │ vence la espera (5 s)    │ falla transitoria
-                                                              ▼  │                          ▼
-                                     notificaciones.pedido-creado.dlq        notificaciones.pedido-creado.reintento
+pedidos ──publica──► delivery.events ──pedido.confirmado.v1──► notificaciones.pedido-confirmado ──► consumidor
+                                                                  │  ▲                              │
+                                                  nack (sin requeue) │  │ vence la espera (5 s)        │ falla transitoria
+                                                                  ▼  │                              ▼
+                                         notificaciones.pedido-confirmado.dlq            notificaciones.pedido-confirmado.reintento
 ```
 
 Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"Recibimos tu pedido"** al cliente y **"Tienes un pedido nuevo"** al comercio. En esta fase el envío es simulado: se escribe en el log (`📨 [simulado] ...`).
@@ -27,7 +27,7 @@ Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"R
 | RabbitMQ caído o conexión cortada | reintenta conectarse cada 2 s, solo |
 
 - **Si el servicio está apagado** los eventos esperan en la cola durable y se procesan al volver. Pero la cola la crea este servicio: tiene que haber arrancado **al menos una vez**; antes de eso, RabbitMQ descarta lo que pedidos publica.
-- **La DLQ no se vacía sola:** revísala en el panel de RabbitMQ (`http://localhost:15672`, usuario `guest`) → *Queues* → `notificaciones.pedido-creado.dlq` → *Get messages*, con *Ack mode* = "Nack message requeue true" para solo mirarlos (los otros modos los **borran**). Para reprocesar uno ya corregido, vuelve a publicarlo en la cola principal; el botón *Move messages* existe solo si se activa el plugin `rabbitmq_shovel_management`, que no viene activado.
+- **La DLQ no se vacía sola:** revísala en el panel de RabbitMQ (`http://localhost:15672`, usuario `guest`) → *Queues* → `notificaciones.pedido-confirmado.dlq` → *Get messages*, con *Ack mode* = "Nack message requeue true" para solo mirarlos (los otros modos los **borran**). Para reprocesar uno ya corregido, vuelve a publicarlo en la cola principal; el botón *Move messages* existe solo si se activa el plugin `rabbitmq_shovel_management`, que no viene activado.
 - `REINTENTO_MS` es un argumento de la cola `.reintento`: si lo cambias, borra esa cola en el panel para que se cree de nuevo (RabbitMQ no deja redeclarar una cola con otros argumentos).
 
 ## API de lectura

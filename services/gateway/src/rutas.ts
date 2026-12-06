@@ -42,6 +42,16 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/pedidos/${m[1]}`,
     acceso: ['CLIENTE', 'ADMIN'],
   },
+  // Saga del pedido: el cliente puede cancelar su pedido antes de pagarlo (si es suyo lo decide pedidos).
+  {
+    metodo: 'POST',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/cancelar$/,
+    servicio: 'pedidos',
+    destino: (m) => `/pedidos/${m[1]}/cancelar`,
+    acceso: ['CLIENTE'],
+  },
+  // Directorio público de comercios (usuarios): dónde se puede pedir.
+  { metodo: 'GET', patron: /^\/api\/comercios$/, servicio: 'usuarios', destino: () => '/comercios', acceso: 'publica' },
   // Catálogo: el menú es público (con caché en el servicio); administrar productos es solo de COMERCIO,
   // y de quién es cada producto lo decide el servicio de catálogo (uno ajeno → 404).
   {

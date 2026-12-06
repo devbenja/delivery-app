@@ -1,20 +1,26 @@
-// Levanta un Postgres desechable (Testcontainers) para toda la suite y aplica las migraciones.
+// Levanta un Postgres y un RabbitMQ desechables (Testcontainers) para toda la suite y aplica las migraciones.
 // Así los tests nunca tocan la base de desarrollo de infra/docker-compose.yml.
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { RabbitMQContainer, StartedRabbitMQContainer } from '@testcontainers/rabbitmq';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
+    rabbitmqUrl: string;
   }
 }
 
 let postgres: StartedPostgreSqlContainer | undefined;
+let rabbit: StartedRabbitMQContainer | undefined;
 
 export async function setup(project: TestProject) {
-  postgres = await new PostgreSqlContainer('postgres:16-alpine').start();
+  [postgres, rabbit] = await Promise.all([
+    new PostgreSqlContainer('postgres:16-alpine').start(),
+    new RabbitMQContainer('rabbitmq:3.13-management-alpine').start(),
+  ]);
 
   const databaseUrl = `${postgres.getConnectionUri()}?schema=pagos`;
   execSync('pnpm exec prisma migrate deploy', {
@@ -24,8 +30,9 @@ export async function setup(project: TestProject) {
   });
 
   project.provide('databaseUrl', databaseUrl);
+  project.provide('rabbitmqUrl', rabbit.getAmqpUrl());
 }
 
 export async function teardown() {
-  await postgres?.stop();
+  await Promise.all([postgres?.stop(), rabbit?.stop()]);
 }

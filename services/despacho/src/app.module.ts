@@ -3,7 +3,7 @@ import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared'
 import { APP_CONFIG, AppConfig } from './config';
 import { DespachoController } from './despacho/despacho.controller';
 import { DespachoService } from './despacho/despacho.service';
-import { ConsumidorPedidoCreado } from './despacho/pedido-creado.consumer';
+import { ConsumidorPedidoConfirmado } from './despacho/pedido-confirmado.consumer';
 import { RuteoService } from './despacho/ruteo.service';
 import { RedisService } from './redis/redis.service';
 
@@ -18,7 +18,7 @@ export class AppModule {
         RedisService,
         RuteoService,
         DespachoService,
-        ConsumidorPedidoCreado,
+        ConsumidorPedidoConfirmado,
         JwtAuthGuard,
         // Solo la clave pública: despacho puede verificar pulseras, nunca fabricarlas.
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },

@@ -34,8 +34,14 @@ export type PedidoDto = {
   moneda: string;
   direccion_entrega: DireccionDto;
   notas: string | null;
+  motivo_cancelacion: MotivoCancelacion | null;
+  vence_pago_en: string;
   creado_en: string;
   actualizado_en: string;
 };
 
+export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO';
+
 export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';
+export const PEDIDO_CONFIRMADO_V1 = 'pedido.confirmado.v1';
+export const PEDIDO_CANCELADO_V1 = 'pedido.cancelado.v1';

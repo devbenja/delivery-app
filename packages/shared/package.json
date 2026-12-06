@@ -2,7 +2,7 @@
   "name": "@delivery/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Piezas comunes de los microservicios: validación contra /contracts, errores Problem Details y verificación de JWT",
+  "description": "Piezas comunes de los microservicios: validación contra /contracts, errores Problem Details, verificación de JWT, consumidor de eventos y outbox",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
@@ -16,7 +16,8 @@
     "ajv": "^8.17.0",
     "ajv-formats": "^3.0.0",
     "jose": "^6.0.0",
-    "yaml": "^2.6.0"
+    "yaml": "^2.6.0",
+    "amqplib": "^0.10.4"
   },
   "peerDependencies": {
     "@nestjs/common": "^11.0.0"
@@ -27,6 +28,7 @@
     "@types/node": "^22.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "@types/amqplib": "^0.10.5"
   }
 }

@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Servicio de Usuarios
-  version: 0.1.1
+  version: 0.2.0
   description: |
     API REST del microservicio `usuarios` (Fase 2): registro, login y consulta del usuario autenticado.
+    Desde v0.2.0 también publica el directorio de comercios (`GET /comercios`), que usa la app del cliente.
 
     Convenciones:
     - Las fechas van en ISO 8601 UTC.
@@ -23,6 +24,7 @@ servers:
 tags:
   - name: auth
   - name: usuarios
+  - name: comercios
 
 paths:
   /auth/registro:
@@ -97,6 +99,23 @@ paths:
                 $ref: '#/components/schemas/Usuario'
         '401':
           $ref: '#/components/responses/NoAutenticado'
+
+  /comercios:
+    get:
+      operationId: listarComercios
+      summary: Directorio público de comercios
+      description: |
+        Ruta **pública** (sin token): la app del cliente muestra dónde se puede pedir.
+        Devuelve solo `id` y `nombre` de cada usuario con rol `COMERCIO`, ordenados por nombre;
+        nunca el email ni otros datos de la cuenta.
+      tags: [comercios]
+      responses:
+        '200':
+          description: Comercios
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaComercios'
 
 components:
   securitySchemes:
@@ -189,6 +208,28 @@ components:
         creado_en:
           type: string
           format: date-time
+
+    ListaComercios:
+      type: object
+      required: [comercios]
+      properties:
+        comercios:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComercioPublico'
+
+    ComercioPublico:
+      type: object
+      additionalProperties: false
+      required: [id, nombre]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Es el `comercio_id` del catálogo y de los pedidos.
+        nombre:
+          type: string
+          example: Fritanga Doña Tere
 
     ClaimsJWT:
       type: object

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PedidoCreadoEvento } from './eventos';
+import { PedidoConfirmadoEvento } from './eventos';
 
 function formatearMonto(centavos: number, moneda: string): string {
   try {
@@ -25,7 +25,7 @@ export class NotificacionesService {
    * o se guardan los dos o ninguno. Si el evento ya se procesó (mismo event_id), no hace nada.
    * Devuelve cuántos avisos nuevos guardó (0 = evento repetido).
    */
-  async avisarPedidoCreado(evento: PedidoCreadoEvento): Promise<number> {
+  async avisarPedidoConfirmado(evento: PedidoConfirmadoEvento): Promise<number> {
     const { payload: p } = evento;
     const resumen = `${productos(p.items.reduce((suma, i) => suma + i.cantidad, 0))} por ${formatearMonto(p.total_centavos, p.moneda)}`;
 

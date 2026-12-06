@@ -84,7 +84,10 @@ async function esperarPuerto(puerto, nombre, segundos) {
 
 function arrancar(nombre, comando, cwd) {
   const log = createWriteStream(path.join(LOGS, `${nombre}.log`));
-  const hijo = spawn(comando, { cwd, shell: true, env: { ...process.env, FORCE_COLOR: '0', CI: '1' } });
+  // CI=1 evita preguntas interactivas, pero en Expo además apaga la recarga al guardar: ahí no se pone.
+  // (Expo corre sin terminal, así que igual no pregunta nada.)
+  const ci = comando.includes('expo') ? {} : { CI: '1' };
+  const hijo = spawn(comando, { cwd, shell: true, env: { ...process.env, FORCE_COLOR: '0', ...ci } });
   const p = { nombre, hijo, terminado: false };
   hijo.stdout.pipe(log);
   hijo.stderr.pipe(log);
@@ -174,7 +177,7 @@ ${verde('Todo listo.')} Abre en el navegador:
   ${'Tablero del equipo'.padEnd(20)} pnpm dashboard (en otra terminal)
 
 ¿Primera vez? En otra terminal:  pnpm demo:preparar   (cuentas y menú de prueba en Managua)
-Para cada pedido nuevo:          pnpm demo:pedido     (y pnpm demo:pagar para cobrarlo)
+Para pedir: desde la app del cliente, o  pnpm demo:pedido  y después  pnpm demo:pagar
 
 Registros de cada proceso en .logs/. Ctrl+C apaga todo.`);
 

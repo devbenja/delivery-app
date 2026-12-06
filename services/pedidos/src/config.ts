@@ -11,6 +11,10 @@ export interface AppConfig {
   outboxPollMs: number;
   /** Permite apagar el worker (por ejemplo, en tests que solo prueban la API). */
   outboxWorkerEnabled: boolean;
+  /** Cuánto tiempo tiene el cliente para pagar desde que crea el pedido (después se cancela: PAGO_VENCIDO). */
+  plazoPagoMs: number;
+  /** Cada cuántos ms se buscan pedidos con el plazo de pago vencido. */
+  barridoMs: number;
   /** Clave pública RS256 (PEM) del servicio de usuarios: pedidos verifica los tokens por su cuenta. */
   jwtPublicKeyPem: string;
 }
@@ -35,6 +39,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     host: env.HOST ?? '127.0.0.1',
     outboxPollMs: Number(env.OUTBOX_POLL_MS ?? 1000),
     outboxWorkerEnabled: env.OUTBOX_WORKER_ENABLED !== 'false',
+    plazoPagoMs: Number(env.PLAZO_PAGO_MS ?? 15 * 60 * 1000),
+    barridoMs: Number(env.BARRIDO_MS ?? 30_000),
     jwtPublicKeyPem,
   };
 }

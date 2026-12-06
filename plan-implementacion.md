@@ -207,9 +207,9 @@
 
 **Objetivo:** Juntar todas las piezas en la app del comensal.
 
-- [ ] Concepto explicado: *¿Qué es el patrón Saga? (Si no hay saldo en la tarjeta, avisarle a la cocina que no prepare la pizza y reponer el stock).*
-- [ ] `/apps/cliente-mobile`: App en React Native (Expo) donde el usuario elige productos, paga y ve en un mapa el tracking en vivo.
-- [ ] Flujo completo de la orden coordinado de punta a punta.
+- [x] Concepto explicado: *¿Qué es el patrón Saga? (Si no hay saldo en la tarjeta, avisarle a la cocina que no prepare la pizza y reponer el stock).*
+- [x] `/apps/cliente-mobile`: App en React Native (Expo) donde el usuario elige productos, paga y ve en un mapa el tracking en vivo.
+- [x] Flujo completo de la orden coordinado de punta a punta (`docs/adr/004-saga-del-pedido.md`).
 
 > **¿Qué aprenderás en esta fase?**
 > Cómo orquestar un flujo completo de negocio entre múltiples servicios móviles y backend.

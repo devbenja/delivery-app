@@ -38,3 +38,68 @@ describe('api del cliente', () => {
     expect(urlSeguimiento('https://api.ejemplo.com/api')).toBe('wss://api.ejemplo.com/api/seguimiento');
   });
 });
+
+describe('api del cliente: hacer un pedido (saga)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function capturar(status: number, body?: unknown) {
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => respuesta(status, body));
+    vi.stubGlobal('fetch', f);
+    return f;
+  }
+
+  it('comercios y menú son GET públicos', async () => {
+    let f = capturar(200, { comercios: [{ id: 'c', nombre: 'Fritanga' }] });
+    expect(await crearApi('t', BASE).comercios()).toEqual([{ id: 'c', nombre: 'Fritanga' }]);
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/comercios`);
+
+    f = capturar(200, { comercio_id: 'c', productos: [] });
+    expect(await crearApi('t', BASE).menu('c')).toEqual([]);
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/comercios/c/productos`);
+  });
+
+  it('crearPedido hace POST con el cuerpo del contrato y el token', async () => {
+    const f = capturar(201, { id: 'p', estado: 'CREADO' });
+    const cuerpo = {
+      cliente_id: 'u',
+      comercio_id: 'c',
+      moneda: 'NIO',
+      items: [{ producto_id: 'x', nombre: 'Quesillo', cantidad: 1, precio_unitario_centavos: 6050 }],
+      direccion_entrega: { calle: 'Altamira, Managua', lat: 12.1205, lng: -86.256 },
+    };
+
+    expect(await crearApi('t', BASE).crearPedido(cuerpo)).toEqual({ id: 'p', estado: 'CREADO' });
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe(`${BASE}/pedidos`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual(cuerpo);
+    expect(init?.headers).toEqual(expect.objectContaining({ authorization: 'Bearer t' }));
+  });
+
+  it('pagar manda la Idempotency-Key del intento y el token de la tarjeta', async () => {
+    const f = capturar(201, { id: 'pg', estado: 'APROBADO' });
+
+    await crearApi('t', BASE).pagar('p', 'tok_visa_aprobada', 'clave-1');
+
+    const [url, init] = f.mock.calls[0];
+    expect(url).toBe(`${BASE}/pagos`);
+    expect(init?.headers).toEqual(expect.objectContaining({ 'idempotency-key': 'clave-1' }));
+    expect(JSON.parse(String(init?.body))).toEqual({ pedido_id: 'p', token_tarjeta: 'tok_visa_aprobada' });
+  });
+
+  it('cancelar hace POST /pedidos/{id}/cancelar; un 409 llega como ErrorApi', async () => {
+    let f = capturar(200, { id: 'p', estado: 'CANCELADO' });
+    expect(await crearApi('t', BASE).cancelar('p')).toEqual({ id: 'p', estado: 'CANCELADO' });
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/pedidos/p/cancelar`);
+
+    f = capturar(409, { title: 'Ya no se puede cancelar', status: 409 });
+    await expect(crearApi('t', BASE).cancelar('p')).rejects.toEqual(expect.objectContaining({ status: 409 }));
+  });
+
+  it('pedido hace GET /pedidos/{id}; 401 → SesionVencida', async () => {
+    capturar(200, { id: 'p', estado: 'PENDIENTE_PAGO' });
+    expect(await crearApi('t', BASE).pedido('p')).toEqual({ id: 'p', estado: 'PENDIENTE_PAGO' });
+    capturar(401);
+    await expect(crearApi('t', BASE).pedido('p')).rejects.toBeInstanceOf(SesionVencida);
+  });
+});

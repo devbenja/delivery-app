@@ -12,14 +12,15 @@ import {
   cortarConexionDelServicio,
   dormir,
   esperarHasta,
-  eventoPedidoCreado,
+  EXCHANGE,
+  eventoPedidoConfirmado,
   publicar,
   REINTENTO_MS_TEST,
   startApp,
   testDb,
 } from './support/helpers';
 
-describe('Notificaciones: consumidor de pedido.creado.v1', () => {
+describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
   let app: INestApplication | undefined;
   let db: PrismaClient;
   let conexion: ChannelModel;
@@ -73,7 +74,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
 
   describe('camino feliz', () => {
     it('avisa al cliente y al comercio con los datos del pedido', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
 
       await publicar(canal, evento, evento.event_id);
       const [cliente, comercio] = await esperarAvisos(evento.payload.pedido_id, 2);
@@ -97,8 +98,18 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
       expect(comercio.mensaje).toContain('Av. Siempre Viva 742');
     });
 
+    it('un pedido sin pagar (pedido.creado.v1) no le avisa a nadie: la cocina solo se entera de pedidos pagados', async () => {
+      const evento = { ...eventoPedidoConfirmado(), event_type: 'pedido.creado.v1' };
+
+      canal.publish(EXCHANGE, 'pedido.creado.v1', Buffer.from(JSON.stringify(evento)), { persistent: true, messageId: evento.event_id });
+      await canal.waitForConfirms();
+      await dormir(800);
+
+      expect(await db.notificacion.count({ where: { eventId: evento.event_id } })).toBe(0);
+    });
+
     it('un evento repetido (mismo event_id) no avisa dos veces', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
 
       await publicar(canal, evento, evento.event_id);
       await publicar(canal, evento, evento.event_id);
@@ -122,7 +133,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
     });
 
     it('un evento que no cumple el contrato va a la DLQ y no genera avisos', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
       const { comercio_id: _omitido, ...sinComercio } = evento.payload;
 
       await publicar(canal, { ...evento, payload: sinComercio }, evento.event_id);
@@ -135,7 +146,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
 
   describe('fallas transitorias → reintento con espera', () => {
     it('si la base falla, el mensaje espera en la cola de reintento y, cuando se recupera, avisa', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
 
       await conTablaCaida(async () => {
         await publicar(canal, evento, evento.event_id);
@@ -148,7 +159,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
     });
 
     it('si falla los 3 intentos, va a la DLQ con el mensaje intacto y x-intentos = 2', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
       const inicio = Date.now();
 
       const enDlq = await conTablaCaida(async () => {
@@ -170,7 +181,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
     it('si se corta la conexión, el consumidor se reconecta solo y sigue procesando', async () => {
       // La API de administración tarda unos segundos en listar conexiones nuevas.
       await esperarHasta(async () => ((await cortarConexionDelServicio()) > 0 ? true : undefined), 15_000);
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
 
       await publicar(canal, evento, evento.event_id);
 
@@ -182,7 +193,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
     it('los eventos publicados mientras está apagado esperan en la cola y se procesan al volver', async () => {
       await app!.close();
       app = undefined;
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
 
       await publicar(canal, evento, evento.event_id);
       expect((await canal.checkQueue(COLA)).messageCount).toBe(1); // la carta espera en el buzón
@@ -192,7 +203,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
     });
 
     it('confirma (ack) cada mensaje procesado: al apagarse no queda nada pendiente en la cola', async () => {
-      const evento = eventoPedidoCreado();
+      const evento = eventoPedidoConfirmado();
       await publicar(canal, evento, evento.event_id);
       await esperarAvisos(evento.payload.pedido_id, 2);
 
