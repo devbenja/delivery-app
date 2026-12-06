@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -20,15 +20,26 @@ info:
     | `stock.rechazado.v1` (catálogo) | `CREADO` → `CANCELADO` (motivo de catálogo) | `pedido.cancelado.v1` |
     | `pago.aprobado.v1` (pagos) | `PENDIENTE_PAGO` → `CONFIRMADO` | `pedido.confirmado.v1` |
     | `pago.aprobado.v1` con el pedido ya `CANCELADO` | sigue `CANCELADO` | — (pagos reembolsa al ver `pedido.cancelado.v1`) |
+    | `pedido.retirado.v1` (despacho, v0.4.0) | `LISTO_PARA_RETIRO` → `EN_CAMINO` | — |
+    | `pedido.entregado.v1` (despacho, v0.4.0) | `EN_CAMINO` → `ENTREGADO` | — |
+    | `pedido.entregado.v1` con el pedido todavía `LISTO_PARA_RETIRO` | sin cambios: **falla transitoria** | — (llegó antes que `pedido.retirado.v1`: vuelve por la sala de espera y se reintenta) |
     | Cualquier evento que no corresponde al estado actual (repetido o atrasado) | sin cambios | — |
 
     Además, sin evento de por medio:
     - `POST /pedidos/{id}/cancelar` (el cliente) y el vencimiento del plazo de pago (`vence_pago_en`)
       pasan `CREADO`/`PENDIENTE_PAGO` → `CANCELADO` y publican `pedido.cancelado.v1`.
+    - Desde v0.4.0, las acciones del comercio (contracts/api/pedidos.openapi.yaml):
+      - `POST /pedidos/{id}/aceptar`: `CONFIRMADO` → `EN_PREPARACION` (no publica nada);
+      - `POST /pedidos/{id}/rechazar`: `CONFIRMADO` → `CANCELADO` (`RECHAZADO_POR_COMERCIO`) y publica `pedido.cancelado.v1`;
+      - `POST /pedidos/{id}/listo`: `EN_PREPARACION` → `LISTO_PARA_RETIRO` y publica `pedido.listo.v1`.
+
+    Toda transición, venga de un evento o de HTTP, pasa por la misma tabla de transiciones permitidas
+    (la máquina de estados de contracts/api/pedidos.openapi.yaml v0.4.0).
 
     ## Cola que consume pedidos
 
-    Una sola cola, `pedidos.saga`, enlazada a `stock.reservado.v1`, `stock.rechazado.v1` y `pago.aprobado.v1`,
+    Una sola cola, `pedidos.saga`, enlazada a `stock.reservado.v1`, `stock.rechazado.v1`, `pago.aprobado.v1` y,
+    desde v0.4.0, `pedido.retirado.v1` y `pedido.entregado.v1` (los publica despacho),
     con la topología de siempre: `pedidos.saga.reintento` (TTL 5 s) y `pedidos.saga.dlq`.
     Un mensaje roto o fuera de contrato va a la DLQ; una falla transitoria se reintenta hasta 3 veces.
 
@@ -81,8 +92,9 @@ channels:
   pedidoCancelado:
     address: pedido.cancelado.v1
     description: |
-      El pedido se canceló antes de confirmarse. Dispara las compensaciones: catálogo devuelve el stock
-      y pagos reembolsa si llegó a cobrar.
+      El pedido se canceló: antes de pagarse o, desde v0.4.0, porque el comercio lo rechazó ya pagado.
+      Dispara las compensaciones: catálogo devuelve el stock, pagos reembolsa si llegó a cobrar y
+      despacho libera al repartidor si ya tenía uno asignado.
     messages:
       pedidoCancelado:
         $ref: '#/components/messages/PedidoCancelado'
@@ -97,9 +109,28 @@ channels:
           vhost: /
         bindingVersion: 0.3.0
 
+  pedidoListo:
+    address: pedido.listo.v1
+    description: |
+      (v0.4.0) El comercio terminó de preparar el pedido: ya se puede retirar. Lo escucha despacho, que
+      recién entonces deja que el repartidor marque el retiro.
+    messages:
+      pedidoListo:
+        $ref: '#/components/messages/PedidoListo'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
   saga:
     address: pedidos.saga
-    description: Cola propia de pedidos, enlazada a `stock.reservado.v1`, `stock.rechazado.v1` y `pago.aprobado.v1`.
+    description: Cola propia de pedidos, enlazada a `stock.reservado.v1`, `stock.rechazado.v1`, `pago.aprobado.v1`, `pedido.retirado.v1` y `pedido.entregado.v1`.
     messages:
       stockReservado:
         $ref: './catalogo.asyncapi.yaml#/components/messages/StockReservado'
@@ -107,6 +138,10 @@ channels:
         $ref: './catalogo.asyncapi.yaml#/components/messages/StockRechazado'
       pagoAprobado:
         $ref: './pagos.asyncapi.yaml#/components/messages/PagoAprobado'
+      pedidoRetirado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoRetirado'
+      pedidoEntregado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoEntregado'
     bindings:
       amqp:
         is: queue
@@ -148,11 +183,19 @@ operations:
     messages:
       - $ref: '#/channels/pedidoCancelado/messages/pedidoCancelado'
 
+  publicarPedidoListo:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoListo'
+    summary: Se registra en la outbox en la misma transacción que pasa el pedido a LISTO_PARA_RETIRO.
+    messages:
+      - $ref: '#/channels/pedidoListo/messages/pedidoListo'
+
   recibirSaga:
     action: receive
     channel:
       $ref: '#/channels/saga'
-    summary: Avanza (o cancela) el pedido según lo que respondieron catálogo y pagos.
+    summary: Avanza (o cancela) el pedido según lo que respondieron catálogo, pagos y despacho.
 
 components:
   messages:
@@ -205,6 +248,15 @@ components:
         $ref: '#/components/schemas/CabecerasAmqp'
       payload:
         $ref: '#/components/schemas/PedidoCanceladoEvento'
+
+    PedidoListo:
+      name: pedido.listo.v1
+      title: Pedido listo para retirar
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CabecerasAmqp'
+      payload:
+        $ref: '#/components/schemas/PedidoListoEvento'
 
   schemas:
     CabecerasAmqp:
@@ -302,13 +354,45 @@ components:
               type: string
               format: date-time
 
+    PedidoListoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/EventId'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.listo.v1
+        payload:
+          type: object
+          required: [pedido_id, cliente_id, comercio_id, listo_en]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            cliente_id:
+              type: string
+              format: uuid
+            comercio_id:
+              type: string
+              format: uuid
+            listo_en:
+              type: string
+              format: date-time
+
     MotivoCancelacion:
       type: string
       description: |
         - `SIN_STOCK`, `PRODUCTO_NO_ENCONTRADO`, `PRECIO_DISTINTO`: catálogo no pudo reservar.
         - `CANCELADO_POR_CLIENTE`: el cliente lo canceló antes de pagar.
         - `PAGO_VENCIDO`: pasó el plazo de pago sin un pago aprobado.
-      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO]
+        - `RECHAZADO_POR_COMERCIO` (v0.4.0): el comercio no aceptó el pedido ya pagado; pagos lo reembolsa.
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
 
     EventId:
       type: string

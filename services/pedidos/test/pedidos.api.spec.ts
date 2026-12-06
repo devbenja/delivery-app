@@ -199,12 +199,23 @@ describe('API de pedidos', () => {
       expect(JSON.stringify(res.body)).not.toContain(creado.body.cliente_id);
     });
 
-    it.each(['COMERCIO', 'REPARTIDOR'] as const)('el rol %s todavía no puede consultar pedidos: 403', async (rol) => {
+    it('el rol REPARTIDOR no consulta pedidos aquí (lo suyo lo ve en despacho): 403', async () => {
       const creado = await crear();
 
-      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID(), rol));
+      const res = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID(), 'REPARTIDOR'));
 
       expect(res.status).toBe(403);
+    });
+
+    it('v0.4.0: el comercio ve los pedidos de su negocio; el de otro comercio responde 404', async () => {
+      const creado = await crear();
+
+      const propio = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(creado.body.comercio_id, 'COMERCIO'));
+      const ajeno = await http().get(`/pedidos/${creado.body.id}`).set('Authorization', bearer(randomUUID(), 'COMERCIO'));
+
+      expect(propio.status).toBe(200);
+      expect(propio.body.id).toBe(creado.body.id);
+      expect(ajeno.status).toBe(404);
     });
 
     it('sin token responde 401', async () => {

@@ -62,10 +62,15 @@ Se puede correr las veces que quieras: reutiliza lo que ya existe.
    2. **Pedir**: verás "Reservando tus productos…" mientras el catálogo aparta el stock (es el primer paso de la saga).
    3. **Paga** con una tarjeta de prueba. Si eliges una sin fondos, el pedido **no** se cancela: los productos siguen reservados y puedes probar otra tarjeta o tocar **Cancelar pedido** (el stock vuelve al menú).
    4. Con el pago aprobado, el pedido pasa a **CONFIRMADO**: recién ahí suena el panel del comercio y despacho busca repartidor. La app pasa sola al mapa de Managua con la moto en vivo.
+   5. **Ciclo de vida (Fase 11).** En el panel, el pedido aparece en la columna **Nuevos** de "Pedidos en curso":
+      - **Aceptar** lo pasa a **En preparación** (el cliente ve "Preparando tu pedido").
+      - **Listo para retirar** lo pasa a **Listos**. Recién ahí la app de Mateo habilita **Marcar retirado**; antes muestra "Esperando que el comercio lo termine".
+      - Mateo toca **Marcar retirado** (el pedido pasa a **En camino** en el panel y en la app del cliente) y después **Marcar entregado**.
+      - Si en vez de aceptar tocas **✕ Rechazar**, el panel pide confirmación: el pedido se cancela (`RECHAZADO_POR_COMERCIO`), al cliente se le devuelve el dinero, el stock vuelve al menú y Mateo queda libre.
 
    > Hay **15 minutos para pagar**. Si no, el pedido se cancela solo (`PAGO_VENCIDO`) y el stock vuelve al menú.
 
-   > **Un repartidor lleva un pedido a la vez.** Si Mateo todavía lleva un pedido anterior, el nuevo espera en la fila y el cliente ve "Buscando repartidor". Cuando Mateo toca **Entregado** en su app, o corres `pnpm demo:entregar`, despacho le asigna el siguiente, del más viejo al más nuevo. Ojo: apenas tocas Entregado, la tarjeta de Mateo cambia al siguiente pedido, así que no la toques dos veces seguidas.
+   > **Un repartidor lleva un pedido a la vez.** Si Mateo todavía lleva un pedido anterior, el nuevo espera en la fila y el cliente ve "Buscando repartidor". Cuando Mateo toca **Marcar entregado** en su app, o corres `pnpm demo:entregar` (que hace todos los pasos que falten: aceptar, listo, retirado y entregado), despacho le asigna el siguiente, del más viejo al más nuevo.
 
 4. Lo mismo desde la terminal:
 

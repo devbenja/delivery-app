@@ -461,7 +461,7 @@ export function PedidoEnCurso({
       )}
 
       {pantalla === 'seguimiento' && (
-        <Estado icono="👨‍🍳" titulo="¡Pedido confirmado!" texto="La cocina ya lo tiene. Estamos buscando quién te lo lleve…" tono={color.exito50} />
+        <Estado icono="👨‍🍳" titulo="¡Pedido confirmado!" texto="Pago aprobado. Le avisamos al comercio para que lo acepte…" tono={color.exito50} />
       )}
 
       {pantalla === 'cancelado' && pedido && (

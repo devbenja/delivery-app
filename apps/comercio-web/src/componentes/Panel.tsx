@@ -1,8 +1,9 @@
-import { useMemo, useState, type ComponentType } from 'react';
-import { crearApi, type Producto } from '../api';
+import { useCallback, useMemo, useState, type ComponentType } from 'react';
+import { crearApi, type PedidoEnCurso, type Producto } from '../api';
 import type { Sesion } from '../sesion';
 import { iniciales, resumenMenu, tonoDe } from '../visual';
 import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoResumen, IconoSalir, Logo } from './Iconos';
+import { PedidosEnCurso } from './PedidosEnCurso';
 import { PedidosNuevos } from './PedidosNuevos';
 import { Productos } from './Productos';
 
@@ -23,8 +24,10 @@ const fecha = () => new Date().toLocaleDateString('es-NI', { weekday: 'long', da
 
 export function Panel({ sesion, alSalir, alVencer }: Props) {
   const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
-  // Las dos secciones le cuentan al panel lo que saben, para los indicadores de arriba.
+  // Las secciones le cuentan al panel lo que saben, para los indicadores de arriba.
+  // "Por atender" = pedidos pagados (CONFIRMADO) que el comercio todavía no aceptó ni rechazó.
   const [porAtender, setPorAtender] = useState<number | null>(null);
+  const contarPorAtender = useCallback((pedidos: PedidoEnCurso[]) => setPorAtender(pedidos.filter((p) => p.estado === 'CONFIRMADO').length), []);
   const [productos, setProductos] = useState<Producto[] | null>(null);
   const resumen = productos ? resumenMenu(productos) : null;
   const nombre = sesion.usuario.nombre;
@@ -94,7 +97,7 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
             <Indicador
               titulo="Por atender"
               valor={porAtender}
-              detalle={porAtender ? 'Pedidos pagados esperando tu OK' : 'Todo al día'}
+              detalle={porAtender ? 'Pagados, esperando que los aceptes' : 'Todo al día'}
               icono={IconoCampana}
               tono={porAtender ? 'marca' : 'neutro'}
             />
@@ -116,12 +119,16 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
           </div>
         </section>
 
+        <div id="pedidos" className="mt-8 scroll-mt-24">
+          <PedidosEnCurso api={api} alVencer={alVencer} alCambiar={contarPorAtender} />
+        </div>
+
         <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div id="menu" className="order-2 scroll-mt-24 xl:order-1">
             <Productos api={api} comercioId={sesion.usuario.id} alVencer={alVencer} alCambiar={setProductos} />
           </div>
-          <div id="pedidos" className="order-1 scroll-mt-24 xl:sticky xl:top-24 xl:order-2">
-            <PedidosNuevos api={api} alVencer={alVencer} alCambiar={setPorAtender} />
+          <div id="avisos" className="order-1 scroll-mt-24 xl:sticky xl:top-24 xl:order-2">
+            <PedidosNuevos api={api} alVencer={alVencer} />
           </div>
         </div>
       </main>

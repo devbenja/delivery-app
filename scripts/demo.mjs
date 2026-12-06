@@ -7,7 +7,8 @@
 //   pnpm demo:pagar      La clienta paga su último pedido con una tarjeta de prueba (con Idempotency-Key);
 //                        si se aprueba, el pedido se confirma y recién ahí avisa a la cocina y busca moto.
 //   pnpm demo:cancelar   La clienta cancela su último pedido sin pagar: el stock vuelve al menú (compensación).
-//   pnpm demo:entregar   El repartidor marca entregado el pedido que lleva (como el botón de su app).
+//   pnpm demo:entregar   Termina el pedido que lleva el repartidor, paso a paso por la máquina de estados:
+//                        la fritanga lo acepta y lo marca listo, el repartidor lo retira y lo entrega.
 //
 // Todo esto también se puede hacer desde la app del cliente (comercios → menú → pagar).
 //
@@ -243,14 +244,38 @@ async function pedidoQueLleva(estado) {
   return esperado(await llamar('GET', '/repartidores/me/asignacion', { token: repartidor.token }), 200, 'Asignación del repartidor').pedido;
 }
 
-/** El repartidor entrega el pedido que lleva: es lo mismo que el botón "Entregado" de su app. */
+/**
+ * Termina el pedido que lleva el repartidor, sin saltarse ningún paso de la máquina de estados (Fase 11):
+ * es lo mismo que tocar "Aceptar" y "Listo para retirar" en el panel, y "Marcar retirado" y "Marcar entregado" en la app.
+ * Los pasos que ya se hicieron (desde el panel, por ejemplo) se saltean: el servidor responde 409 y se sigue.
+ */
 async function entregar() {
   const estado = estadoOFallar();
   const nombre = estado.cuentas.repartidor.nombre;
-  const lleva = await pedidoQueLleva(estado);
+  let lleva = await pedidoQueLleva(estado);
   if (!lleva) salir(`${nombre} no lleva ningún pedido ahora.`);
+  const id = lleva.pedido_id;
   const repartidor = await cuenta(estado.cuentas.repartidor, estado);
-  esperado(await llamar('PUT', `/pedidos/${lleva.pedido_id}/entregado`, { token: repartidor.token }), 204, 'Marcar entregado');
+
+  if (lleva.estado === 'ASIGNADO') {
+    if (!lleva.listo_para_retirar) {
+      const { comercio } = await sesiones(estado);
+      for (const [accion, hecho] of [['aceptar', 'aceptó'], ['listo', 'marcó listo']]) {
+        const r = await llamar('POST', `/pedidos/${id}/${accion}`, { token: comercio.token });
+        if (r.status === 200) console.log(`✓ La fritanga ${hecho} el pedido → ${r.body.estado}`);
+        else if (r.status !== 409) salir(`"${accion}" respondió ${r.status}: ${r.body?.detail ?? r.body?.title ?? ''}`);
+      }
+      // Despacho se entera de "listo" por un evento (pedido.listo.v1): se espera un momento.
+      for (let i = 0; i < 20 && !lleva?.listo_para_retirar; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        lleva = await pedidoQueLleva(estado);
+      }
+      if (!lleva?.listo_para_retirar) salir('Despacho no se enteró de que el pedido está listo. ¿Está corriendo RabbitMQ?');
+    }
+    esperado(await llamar('PUT', `/pedidos/${id}/retirado`, { token: repartidor.token }), 204, 'Marcar retirado');
+    console.log(`✓ ${nombre} retiró el pedido en la fritanga → EN_CAMINO`);
+  }
+  esperado(await llamar('PUT', `/pedidos/${id}/entregado`, { token: repartidor.token }), 204, 'Marcar entregado');
   console.log(`✓ ${nombre} entregó el pedido ${lleva.pedido_id} (${lleva.entrega.calle}).`);
   const siguiente = await pedidoQueLleva(estado);
   console.log(

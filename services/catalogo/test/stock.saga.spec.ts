@@ -234,6 +234,19 @@ describe('Saga del pedido: reservar y devolver stock', () => {
     expect((await db.reserva.findUniqueOrThrow({ where: { pedidoId: pedido.pedido_id } })).estado).toBe('LIBERADA');
   });
 
+  it('Fase 11: si el comercio rechaza el pedido ya pagado (RECHAZADO_POR_COMERCIO), el stock vuelve al menú', async () => {
+    const { comercioId, vigoron, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 3 }]);
+    await bus.publicar('pedido.creado.v1', pedido);
+    await respuestaDe(pedido.pedido_id);
+    expect(await stockDe(vigoron.id)).toBe(2);
+
+    await bus.publicar('pedido.cancelado.v1', cancelado(pedido, 'RECHAZADO_POR_COMERCIO'));
+
+    await esperarQue(async () => (await stockDe(vigoron.id)) === 5, 5_000, 'la devolución del stock');
+    expect(await stockDe(tiste.id)).toBe(3);
+  });
+
   it('cancelar un pedido cuya reserva fue rechazada no suma stock de más', async () => {
     const { comercioId, tiste } = await comercioConMenu();
     const pedido = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 9 }]);

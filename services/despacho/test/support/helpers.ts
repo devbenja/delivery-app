@@ -5,15 +5,14 @@ import { INestApplication } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel, GetMessage } from 'amqplib';
 import Redis from 'ioredis';
 import { inject } from 'vitest';
-import { contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
+import { ConsumidorEventos, contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
-import { ConsumidorPedidoConfirmado } from '../../src/despacho/pedido-confirmado.consumer';
 
-// Nombres tomados del contrato (contracts/events/despacho.asyncapi.yaml), no del código.
+// Nombres tomados del contrato (contracts/events/despacho.asyncapi.yaml v0.3.0), no del código.
 export const EXCHANGE = 'delivery.events';
 export const ROUTING_KEY = 'pedido.confirmado.v1';
-export const COLA_DLQ = 'despacho.pedido-confirmado.dlq';
+export const COLA_DLQ = 'despacho.pedidos.dlq';
 export const canalSeguimiento = (pedidoId: string) => `despacho:seguimiento:${pedidoId}`;
 
 // Puntos reales de Buenos Aires: el Obelisco y otros a distancia conocida (1° de latitud ≈ 111 km).
@@ -45,6 +44,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     reintentoMs: 400,
     maxIntentos: 3,
     reconexionMs: 200,
+    outboxPollMs: 100,
+    outboxHabilitada: true,
     ...overrides,
   };
 }
@@ -53,7 +54,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
   await app.init();
-  await app.get(ConsumidorPedidoConfirmado).listo();
+  await app.get(ConsumidorEventos).listo();
   return app;
 }
 
@@ -94,6 +95,36 @@ export function eventoPedidoConfirmado(entrega = OBELISCO, { comercioId = random
   return evento;
 }
 
+/** Un `pedido.listo.v1` del mismo pedido (el comercio terminó de prepararlo). */
+export function eventoPedidoListo(confirmado: ReturnType<typeof eventoPedidoConfirmado>) {
+  const p = confirmado.payload;
+  return validado('PedidoListoEvento', {
+    event_id: randomUUID(),
+    trace_id: randomBytes(16).toString('hex'),
+    timestamp: new Date().toISOString(),
+    event_type: 'pedido.listo.v1',
+    payload: { pedido_id: p.pedido_id, cliente_id: p.cliente_id, comercio_id: p.comercio_id, listo_en: new Date().toISOString() },
+  });
+}
+
+/** Un `pedido.cancelado.v1` del mismo pedido (por defecto, el comercio lo rechazó ya pagado). */
+export function eventoPedidoCancelado(confirmado: ReturnType<typeof eventoPedidoConfirmado>, motivo = 'RECHAZADO_POR_COMERCIO') {
+  const p = confirmado.payload;
+  return validado('PedidoCanceladoEvento', {
+    event_id: randomUUID(),
+    trace_id: randomBytes(16).toString('hex'),
+    timestamp: new Date().toISOString(),
+    event_type: 'pedido.cancelado.v1',
+    payload: { pedido_id: p.pedido_id, cliente_id: p.cliente_id, comercio_id: p.comercio_id, motivo, cancelado_en: new Date().toISOString() },
+  });
+}
+
+function validado<T extends object>(esquema: string, evento: T): T {
+  const validacion = contratoPedidos.validar(esquema, evento);
+  if (!validacion.ok) throw new Error(`El evento de prueba no cumple el contrato: ${JSON.stringify(validacion.errores)}`);
+  return evento;
+}
+
 /** Conexión de prueba a RabbitMQ que actúa "como el servicio de pedidos". */
 export async function conectarRabbit(): Promise<{ conexion: ChannelModel; canal: ConfirmChannel }> {
   const conexion = await amqp.connect(inject('rabbitmqUrl'));
@@ -102,9 +133,11 @@ export async function conectarRabbit(): Promise<{ conexion: ChannelModel; canal:
   return { conexion, canal };
 }
 
+/** Publica con la routing key = `event_type` del evento (o `pedido.confirmado.v1` si no la tiene). */
 export async function publicar(canal: ConfirmChannel, contenido: object | Buffer, messageId: string = randomUUID(), headers: Record<string, string> = {}) {
   const cuerpo = Buffer.isBuffer(contenido) ? contenido : Buffer.from(JSON.stringify(contenido));
-  canal.publish(EXCHANGE, ROUTING_KEY, cuerpo, { persistent: true, contentType: 'application/json', messageId, type: ROUTING_KEY, headers });
+  const tipo = !Buffer.isBuffer(contenido) && 'event_type' in contenido ? String(contenido.event_type) : ROUTING_KEY;
+  canal.publish(EXCHANGE, tipo, cuerpo, { persistent: true, contentType: 'application/json', messageId, type: tipo, headers });
   await canal.waitForConfirms();
   return messageId;
 }

@@ -8,6 +8,10 @@ export interface Punto {
 
 export interface Asignacion {
   pedido_id: string;
+  /** `ASIGNADO` = todavía tiene que retirarlo; `EN_CAMINO` = ya lo lleva (despacho.openapi v0.2.0). */
+  estado: 'ASIGNADO' | 'EN_CAMINO';
+  /** `true` cuando el comercio lo marcó listo: recién ahí se puede retirar. */
+  listo_para_retirar: boolean;
   retiro: Punto | null;
   entrega: Punto & { calle: string };
 }
@@ -61,6 +65,7 @@ export function crearApi(token: string, base = API_URL) {
   return {
     informarUbicacion: (punto: Punto) => pedir<void>('PUT', '/repartidores/me/ubicacion', { lat: punto.lat, lng: punto.lng }),
     miAsignacion: () => pedir<{ pedido: Asignacion | null }>('GET', '/repartidores/me/asignacion').then((r) => r.pedido),
+    marcarRetirado: (pedidoId: string) => pedir<void>('PUT', `/pedidos/${encodeURIComponent(pedidoId)}/retirado`),
     marcarEntregado: (pedidoId: string) => pedir<void>('PUT', `/pedidos/${encodeURIComponent(pedidoId)}/entregado`),
   };
 }

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Seguimiento en vivo por WebSocket (API Gateway)
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Canal WebSocket del API Gateway para ver moverse al repartidor de un pedido en tiempo real.
 
@@ -151,7 +151,8 @@ components:
               format: uuid
             estado:
               type: string
-              enum: [BUSCANDO_REPARTIDOR, ASIGNADO, ENTREGADO]
+              enum: [BUSCANDO_REPARTIDOR, ASIGNADO, EN_CAMINO, ENTREGADO, CANCELADO]
+              description: '`EN_CAMINO` (el repartidor ya retiró) y `CANCELADO` desde v0.2.0, igual que despacho.openapi v0.2.0.'
 
     Posicion:
       type: object

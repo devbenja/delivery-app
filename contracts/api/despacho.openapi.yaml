@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Despacho
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido
     y cuánto falta para que llegue.
@@ -11,7 +11,7 @@ info:
     - Cada repartidor manda su ubicación cada pocos segundos (`PUT /repartidores/me/ubicacion`). Se guarda en
       **Redis Geo** (`GEOADD`). Si deja de mandarla por más de **60 s**, se lo considera desconectado y no
       recibe pedidos nuevos.
-    - Cuando llega un pedido (evento `pedido.creado.v1`, ver `contracts/events/despacho.asyncapi.yaml`) se busca
+    - Cuando llega un pedido pagado (evento `pedido.confirmado.v1`, ver `contracts/events/despacho.asyncapi.yaml`) se busca
       al repartidor **libre y conectado más cercano** al punto de retiro (`GEOSEARCH`, radio de 5 km). El punto de
       retiro es la ubicación del comercio si la cargó (`PUT /comercios/me/ubicacion`); si no, la dirección de entrega.
     - Si no hay nadie cerca, el pedido queda `BUSCANDO_REPARTIDOR` y se reintenta cada vez que un repartidor
@@ -21,11 +21,23 @@ info:
     - La ETA se calcula con **OSRM** (ruteo sobre OpenStreetMap). Si OSRM no responde, se estima por distancia en
       línea recta (`fuente: ESTIMADA`) y no se lo vuelve a consultar por 30 s.
 
+    ## Retiro y entrega (v0.2.0)
+
+    El repartidor asignado hace dos pasos, en orden:
+
+    1. `PUT /pedidos/{id}/retirado`: solo cuando el comercio ya lo marcó listo (llegó `pedido.listo.v1`);
+       antes → 409. El pedido pasa a `EN_CAMINO` y se publica `pedido.retirado.v1`.
+    2. `PUT /pedidos/{id}/entregado`: solo después de retirarlo; antes → 409. El pedido pasa a `ENTREGADO`,
+       el repartidor queda libre y se publica `pedido.entregado.v1`.
+
+    Los dos son idempotentes: repetirlos responde 204 sin publicar de nuevo. Si el comercio rechaza el
+    pedido (`pedido.cancelado.v1`), despacho lo pasa a `CANCELADO` y libera al repartidor.
+
     ## Quién puede qué
 
     | Operación | Quién |
     |---|---|
-    | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
+    | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `PUT /pedidos/{id}/retirado`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
     | `PUT /comercios/me/ubicacion` | `COMERCIO` |
     | `GET /repartidores/cercanos` | `ADMIN` |
     | `GET /pedidos/{id}/seguimiento` | el `CLIENTE` dueño, el `REPARTIDOR` asignado o `ADMIN`; cualquier otro → 404 |
@@ -172,11 +184,37 @@ paths:
         '404':
           $ref: '#/components/responses/NoEncontrado'
 
+  /pedidos/{pedidoId}/retirado:
+    put:
+      operationId: marcarRetirado
+      summary: El repartidor asignado retiró el pedido del comercio (v0.2.0)
+      description: |
+        `ASIGNADO → EN_CAMINO` y publica `pedido.retirado.v1`. Exige que el comercio lo haya marcado listo.
+        Idempotente. Un pedido que no es suyo responde 404.
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '204':
+          description: Pedido retirado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/PasoInvalido'
+
   /pedidos/{pedidoId}/entregado:
     put:
       operationId: marcarEntregado
       summary: El repartidor asignado marca el pedido como entregado y queda libre
-      description: Idempotente. Un pedido que no es suyo responde 404.
+      description: |
+        `EN_CAMINO → ENTREGADO` y publica `pedido.entregado.v1`. Desde v0.2.0 exige haberlo retirado
+        antes (si no → 409). Idempotente. Un pedido que no es suyo responde 404.
       tags: [pedidos]
       parameters:
         - $ref: '#/components/parameters/PedidoId'
@@ -191,6 +229,8 @@ paths:
           $ref: '#/components/responses/Prohibido'
         '404':
           $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/PasoInvalido'
 
 components:
   securitySchemes:
@@ -285,11 +325,18 @@ components:
           oneOf:
             - type: 'null'
             - type: object
-              required: [pedido_id, retiro, entrega]
+              required: [pedido_id, estado, listo_para_retirar, retiro, entrega]
               properties:
                 pedido_id:
                   type: string
                   format: uuid
+                estado:
+                  type: string
+                  enum: [ASIGNADO, EN_CAMINO]
+                  description: (v0.2.0) `ASIGNADO` = todavía tiene que retirarlo; `EN_CAMINO` = ya lo lleva.
+                listo_para_retirar:
+                  type: boolean
+                  description: (v0.2.0) `true` cuando el comercio lo marcó listo (llegó `pedido.listo.v1`).
                 retiro:
                   description: Dónde retirar el pedido. `null` si el comercio no cargó su ubicación.
                   oneOf:
@@ -322,7 +369,8 @@ components:
           format: uuid
         estado:
           type: string
-          enum: [BUSCANDO_REPARTIDOR, ASIGNADO, ENTREGADO]
+          enum: [BUSCANDO_REPARTIDOR, ASIGNADO, EN_CAMINO, ENTREGADO, CANCELADO]
+          description: '`EN_CAMINO` y `CANCELADO` desde v0.2.0.'
         repartidor:
           description: '`null` mientras no hay repartidor asignado.'
           oneOf:
@@ -331,7 +379,7 @@ components:
         entrega:
           $ref: '#/components/schemas/Destino'
         eta:
-          description: Desde la posición del repartidor hasta la entrega. `null` si no está `ASIGNADO`.
+          description: Desde la posición del repartidor hasta la entrega. `null` si no está `ASIGNADO` ni `EN_CAMINO`.
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/Eta'
@@ -379,6 +427,12 @@ components:
             $ref: '#/components/schemas/Problema'
     Prohibido:
       description: El rol del token no puede usar esta operación
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    PasoInvalido:
+      description: El pedido no está en el paso que corresponde (sin marcar listo, sin retirar, o cancelado)
       content:
         application/problem+json:
           schema:

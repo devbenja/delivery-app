@@ -5,22 +5,46 @@ import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { aPedidoDto, datosDelPedido, sobrePedidoCreado } from './pedidos.mapper';
+import { anterioresA, origenesDe, puedePasar } from './maquina-estados';
 import {
   CrearPedidoDto,
   MotivoCancelacion,
   PEDIDO_CANCELADO_V1,
   PEDIDO_CONFIRMADO_V1,
   PEDIDO_CREADO_V1,
+  PEDIDO_LISTO_V1,
   PedidoDto,
 } from './pedidos.types';
 
 const MAX_INT_POSTGRES = 2_147_483_647;
-/** Se puede cancelar mientras todavía no hay un pago aprobado. */
+/** El cliente puede cancelar mientras todavía no hay un pago aprobado. */
 const CANCELABLE: EstadoPedido[] = ['CREADO', 'PENDIENTE_PAGO'];
+/** Pagados y todavía sin entregar: los que el comercio tiene "en la cocina" (GET /pedidos/activos). */
+const ACTIVOS: EstadoPedido[] = ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'];
+const MAX_ACTIVOS = 100;
+
+/**
+ * Lo que puede hacer el comercio con un pedido de su negocio. Es más estricto que la tabla de la máquina
+ * de estados: la tabla permite CREADO → CANCELADO, pero eso lo decide el cliente o la saga, no el comercio.
+ */
+const ACCIONES_COMERCIO = {
+  aceptar: { desde: ['CONFIRMADO'], a: 'EN_PREPARACION' },
+  rechazar: { desde: ['CONFIRMADO'], a: 'CANCELADO', motivo: 'RECHAZADO_POR_COMERCIO' },
+  listo: { desde: ['EN_PREPARACION'], a: 'LISTO_PARA_RETIRO' },
+} as const satisfies Record<string, { desde: EstadoPedido[]; a: EstadoPedido; motivo?: MotivoCancelacion }>;
+
+export type AccionComercio = keyof typeof ACCIONES_COMERCIO;
 
 type Tx = Prisma.TransactionClient;
 
 export type ResultadoCancelar = { tipo: 'cancelado'; pedido: PedidoDto } | { tipo: 'no-existe' } | { tipo: 'no-cancelable'; estado: string };
+export type ResultadoAccion = { tipo: 'ok'; pedido: PedidoDto } | { tipo: 'no-existe' } | { tipo: 'invalido'; estado: string };
+
+/**
+ * Un evento que llegó antes de tiempo (p. ej. la entrega antes que el retiro, porque el retiro quedó en la
+ * sala de espera). No es un error del evento: se reintenta, y para entonces el paso anterior ya se aplicó.
+ */
+export class EventoAdelantado extends Error {}
 
 /** Lo que llega de catálogo y de pagos (contracts/events/catalogo.asyncapi.yaml y pagos.asyncapi.yaml). */
 export interface StockReservado {
@@ -117,15 +141,52 @@ export class PedidosService {
     return pedido ? aPedidoDto(pedido) : null;
   }
 
+  /** Los pedidos pagados y sin entregar del comercio, del más viejo al más nuevo. */
+  async activosDelComercio(comercioId: string): Promise<PedidoDto[]> {
+    const pedidos = await this.prisma.pedido.findMany({
+      where: { comercioId, estado: { in: ACTIVOS } },
+      orderBy: [{ creadoEn: 'asc' }, { id: 'asc' }],
+      take: MAX_ACTIVOS,
+      include: { items: true },
+    });
+    return pedidos.map(aPedidoDto);
+  }
+
+  // ───────────────────────── Lo que hace el comercio ─────────────────────────
+
+  /**
+   * Aceptar, rechazar o marcar listo un pedido del comercio. Repetir la misma acción devuelve el pedido
+   * tal como quedó (idempotente); cualquier otro estado → 'invalido' (409).
+   */
+  async accionDelComercio(comercioId: string, pedidoId: string, accion: AccionComercio, traceId: string): Promise<ResultadoAccion> {
+    const regla: { desde: readonly EstadoPedido[]; a: EstadoPedido; motivo?: MotivoCancelacion } = ACCIONES_COMERCIO[accion];
+    return this.prisma.$transaction(async (tx) => {
+      const actual = await tx.pedido.findUnique({ where: { id: pedidoId } });
+      // Un pedido de otro comercio responde igual que uno inexistente.
+      if (!actual || actual.comercioId !== comercioId) return { tipo: 'no-existe' as const };
+
+      let cambio: boolean;
+      if (regla.a === 'CANCELADO') {
+        cambio = await this.cancelar(tx, pedidoId, [...regla.desde], regla.motivo!, traceId);
+      } else {
+        cambio = await this.pasar(tx, pedidoId, regla.desde, regla.a);
+        if (cambio && regla.a === 'LISTO_PARA_RETIRO') await this.publicarListo(tx, pedidoId, traceId);
+      }
+
+      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: { items: true } }));
+      const yaEstaba = pedido.estado === regla.a && (regla.motivo === undefined || pedido.motivo_cancelacion === regla.motivo);
+      if (cambio) this.logger.log(`Pedido ${pedidoId}: el comercio lo marcó ${regla.a}`);
+      if (cambio || yaEstaba) return { tipo: 'ok' as const, pedido };
+      return { tipo: 'invalido' as const, estado: pedido.estado };
+    });
+  }
+
   // ───────────────────────── La saga ─────────────────────────
 
   /** Catálogo reservó el stock: CREADO → PENDIENTE_PAGO (ya se puede pagar). */
   async stockReservado(evento: Sobre<StockReservado>): Promise<void> {
-    const { count } = await this.prisma.pedido.updateMany({
-      where: { id: evento.payload.pedido_id, estado: 'CREADO' },
-      data: { estado: 'PENDIENTE_PAGO' },
-    });
-    this.registrar(count, evento.payload.pedido_id, 'stock reservado → PENDIENTE_PAGO');
+    const cambio = await this.pasar(this.prisma, evento.payload.pedido_id, ['CREADO'], 'PENDIENTE_PAGO');
+    this.registrar(cambio ? 1 : 0, evento.payload.pedido_id, 'stock reservado → PENDIENTE_PAGO');
   }
 
   /** Catálogo no pudo reservar: CREADO → CANCELADO con su motivo (no hay nada que compensar). */
@@ -143,8 +204,7 @@ export class PedidosService {
   async pagoAprobado(evento: Sobre<PagoAprobado>): Promise<void> {
     const pedidoId = evento.payload.pedido_id;
     const confirmado = await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.pedido.updateMany({ where: { id: pedidoId, estado: 'PENDIENTE_PAGO' }, data: { estado: 'CONFIRMADO' } });
-      if (count === 0) return false;
+      if (!(await this.pasar(tx, pedidoId, ['PENDIENTE_PAGO'], 'CONFIRMADO'))) return false;
       const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: { items: true } }));
       await tx.outboxEvent.create({
         data: filaOutbox({
@@ -158,6 +218,16 @@ export class PedidosService {
       return true;
     });
     this.registrar(confirmado ? 1 : 0, pedidoId, `pago ${evento.payload.pago_id} aprobado → CONFIRMADO`);
+  }
+
+  /** Despacho avisa que el repartidor retiró el pedido: LISTO_PARA_RETIRO → EN_CAMINO. */
+  async pedidoRetirado(evento: Sobre<{ pedido_id: string; repartidor_id: string }>): Promise<void> {
+    await this.avanzarPorEvento(evento.payload.pedido_id, 'EN_CAMINO', `retirado por ${evento.payload.repartidor_id}`);
+  }
+
+  /** Despacho avisa que el repartidor lo entregó: EN_CAMINO → ENTREGADO. */
+  async pedidoEntregado(evento: Sobre<{ pedido_id: string; repartidor_id: string }>): Promise<void> {
+    await this.avanzarPorEvento(evento.payload.pedido_id, 'ENTREGADO', `entregado por ${evento.payload.repartidor_id}`);
   }
 
   /** El cliente cancela su pedido antes de pagarlo. Repetirlo devuelve el mismo pedido cancelado. */
@@ -189,13 +259,65 @@ export class PedidosService {
     return cancelados;
   }
 
+  // ───────────────────────── La máquina de estados ─────────────────────────
+
+  /**
+   * El único lugar que cambia el estado: "pásalo a `a` solo si sigue en uno de `desde`" (un UPDATE condicional,
+   * así dos cambios a la vez no pueden ganar los dos). Antes verifica contra la tabla de la máquina de estados:
+   * pedir un salto que la tabla no permite es un error de programación, no del usuario.
+   */
+  private async pasar(
+    db: Tx | PrismaService,
+    pedidoId: string,
+    desde: readonly EstadoPedido[],
+    a: EstadoPedido,
+    extra: { motivoCancelacion?: MotivoCancelacion } = {},
+  ): Promise<boolean> {
+    const prohibido = desde.find((d) => !puedePasar(d, a));
+    if (prohibido) throw new Error(`La máquina de estados no permite ${prohibido} → ${a}`);
+    const { count } = await db.pedido.updateMany({ where: { id: pedidoId, estado: { in: [...desde] } }, data: { estado: a, ...extra } });
+    return count === 1;
+  }
+
+  /**
+   * Para los eventos de despacho: si el pedido no estaba en el estado de origen, o ya pasó (evento repetido →
+   * se ignora), o todavía no llegó (evento adelantado → se reintenta desde la sala de espera).
+   */
+  private async avanzarPorEvento(pedidoId: string, a: EstadoPedido, que: string): Promise<void> {
+    const desde = origenesDe(a);
+    if (await this.pasar(this.prisma, pedidoId, desde, a)) return this.registrar(1, pedidoId, `${que} → ${a}`);
+
+    const actual = await this.prisma.pedido.findUnique({ where: { id: pedidoId }, select: { estado: true } });
+    const antes = new Set(desde.flatMap(anterioresA));
+    if (actual && antes.has(actual.estado)) {
+      throw new EventoAdelantado(`Pedido ${pedidoId}: ${que} llegó con el pedido todavía ${actual.estado}; se reintenta`);
+    }
+    this.registrar(0, pedidoId, `${que} → ${a}`);
+  }
+
+  /** Guarda `pedido.listo.v1` en la outbox (misma transacción que el cambio a LISTO_PARA_RETIRO). */
+  private async publicarListo(tx: Tx, pedidoId: string, traceId: string) {
+    const pedido = await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId } });
+    await tx.outboxEvent.create({
+      data: filaOutbox({
+        eventType: PEDIDO_LISTO_V1,
+        aggregateType: 'pedido',
+        aggregateId: pedidoId,
+        traceId,
+        ocurrioEn: pedido.actualizadoEn,
+        payload: {
+          pedido_id: pedidoId,
+          cliente_id: pedido.clienteId,
+          comercio_id: pedido.comercioId,
+          listo_en: pedido.actualizadoEn.toISOString(),
+        },
+      }),
+    });
+  }
+
   /** Pasa a CANCELADO si el pedido sigue en uno de `desde`, y guarda `pedido.cancelado.v1` en la outbox. */
   private async cancelar(tx: Tx, pedidoId: string, desde: EstadoPedido[], motivo: MotivoCancelacion, traceId?: string): Promise<boolean> {
-    const { count } = await tx.pedido.updateMany({
-      where: { id: pedidoId, estado: { in: desde } },
-      data: { estado: 'CANCELADO', motivoCancelacion: motivo },
-    });
-    if (count === 0) return false;
+    if (!(await this.pasar(tx, pedidoId, desde, 'CANCELADO', { motivoCancelacion: motivo }))) return false;
     const pedido = await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId } });
     await tx.outboxEvent.create({
       data: filaOutbox({

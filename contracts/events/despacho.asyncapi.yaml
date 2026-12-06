@@ -1,36 +1,61 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Despacho
-  version: 0.2.0
+  version: 0.3.0
   description: |
     El microservicio `despacho`:
-    1. **Consume** `pedido.confirmado.v1` (RabbitMQ) para asignarle un repartidor al pedido. Desde v0.2.0 es
-       el pedido **pagado**, no el recién creado (docs/adr/004-saga-del-pedido.md): no sale una moto por un
-       pedido que quizá nunca se pague. Al arrancar borra la cola vieja `despacho.pedido-creado` (y su
-       `.reintento` y `.dlq`).
-    2. **Publica** la posición del repartidor de cada pedido en un canal de **Redis Pub/Sub**, que el
+    1. **Consume** de RabbitMQ, en su cola `despacho.pedidos`:
+       - `pedido.confirmado.v1`: el pedido está **pagado**; se le busca repartidor (docs/adr/004-saga-del-pedido.md).
+       - `pedido.listo.v1` (v0.3.0): el comercio terminó de prepararlo; recién ahora el repartidor puede retirarlo.
+       - `pedido.cancelado.v1` (v0.3.0): el comercio rechazó un pedido pagado; se libera al repartidor asignado.
+    2. **Publica** en RabbitMQ (v0.3.0), con una outbox en Redis:
+       - `pedido.retirado.v1`: el repartidor retiró el pedido del comercio;
+       - `pedido.entregado.v1`: el repartidor lo entregó.
+       Pedidos los consume para pasar el pedido a `EN_CAMINO` y `ENTREGADO`.
+    3. **Publica** la posición del repartidor de cada pedido en un canal de **Redis Pub/Sub**, que el
        API Gateway reenvía por WebSocket a quien sigue el pedido (`contracts/events/seguimiento.asyncapi.yaml`).
 
     ## 1. Topología en RabbitMQ (la declara este servicio al arrancar)
 
-    Igual que la de notificaciones, con cola propia: cada servicio que escucha un evento tiene **su** cola,
-    así un pedido nuevo le llega a los dos sin que se lo "roben".
+    Cada servicio que escucha un evento tiene **su** cola, así un mismo evento le llega a todos sin que
+    se lo "roben". Desde v0.3.0 la cola se llama `despacho.pedidos` porque recibe tres eventos; al arrancar
+    se borran las colas viejas `despacho.pedido-confirmado` y `despacho.pedido-creado` (con su `.reintento`
+    y `.dlq`).
 
     | Cola | Durable | Argumentos |
     | :--- | :--- | :--- |
-    | `despacho.pedido-confirmado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedido-confirmado.dlq` |
-    | `despacho.pedido-confirmado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedido-confirmado` |
-    | `despacho.pedido-confirmado.dlq` | sí | — |
+    | `despacho.pedidos` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedidos.dlq` |
+    | `despacho.pedidos.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedidos` |
+    | `despacho.pedidos.dlq` | sí | — |
 
     | Situación | Acción |
     | :--- | :--- |
-    | Pedido registrado (con o sin repartidor disponible) | `ack` |
-    | Evento repetido (mismo `pedido_id`) | `ack` sin volver a asignar |
-    | JSON roto o no cumple `PedidoConfirmadoEvento` | `nack` sin requeue → DLQ |
+    | Evento procesado | `ack` |
+    | Evento repetido (mismo `pedido_id` y mismo paso) | `ack` sin cambiar nada |
+    | `pedido.cancelado.v1` de un pedido que despacho todavía no conoce | deja una **lápida** (24 h): si después llega su `pedido.confirmado.v1`, se ignora |
+    | JSON roto o fuera de contrato | `nack` sin requeue → DLQ |
     | Falla transitoria (p. ej. Redis caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` |
     | Falla transitoria en el 3.er intento | `nack` sin requeue → DLQ |
 
-    ## 2. Posiciones en vivo (Redis Pub/Sub)
+    ## 2. El estado del pedido dentro de despacho
+
+    ```text
+    BUSCANDO_REPARTIDOR ─asignado─► ASIGNADO ─retirado (exige pedido.listo.v1)─► EN_CAMINO ─entregado─► ENTREGADO
+            │                          │
+            └──── pedido.cancelado.v1 ─┴──► CANCELADO (el repartidor queda libre)
+    ```
+
+    ## 3. La outbox en Redis (v0.3.0)
+
+    Despacho guarda todo en Redis, no en Postgres. Para no caer en la doble escritura (cambiar el estado y
+    publicar en dos pasos), el cambio de estado y el evento se escriben en **un solo script Lua**: Redis lo
+    ejecuta entero, sin que otro comando se meta en el medio (igual que una transacción). El script revisa el
+    paso, cambia el estado en el hash del pedido y deja el sobre del evento al final de la lista
+    `despacho:outbox`. Un trabajador publica la lista en orden, con *publisher confirms*, y recién después
+    saca cada evento. Garantía: **al menos una vez** (si se cae entre publicar y sacar, se republica). Con
+    varias instancias, un candado con vencimiento (`despacho:outbox:candado`) hace que publique una sola a la vez.
+
+    ## 4. Posiciones en vivo (Redis Pub/Sub)
 
     Cada vez que el repartidor asignado a un pedido manda su ubicación, `despacho` publica un
     `PosicionEnVivo` en el canal `despacho:seguimiento:{pedidoId}`.
@@ -51,59 +76,63 @@ servers:
     description: Redis de desarrollo (infra/docker-compose.yml)
 
 channels:
-  pedidoConfirmado:
-    address: despacho.pedido-confirmado
+  pedidos:
+    address: despacho.pedidos
     servers:
       - $ref: '#/servers/rabbitmq'
-    description: Cola propia, enlazada a `delivery.events` con la routing key `pedido.confirmado.v1`.
+    description: Cola propia, enlazada a `delivery.events` con `pedido.confirmado.v1`, `pedido.listo.v1` y `pedido.cancelado.v1`.
     messages:
       pedidoConfirmado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
+      pedidoListo:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoListo'
+      pedidoCancelado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
     bindings:
       amqp:
         is: queue
         queue:
-          name: despacho.pedido-confirmado
+          name: despacho.pedidos
           durable: true
           exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoConfirmadoReintento:
-    address: despacho.pedido-confirmado.reintento
+  pedidoRetirado:
+    address: pedido.retirado.v1
     servers:
       - $ref: '#/servers/rabbitmq'
-    description: Sala de espera de 5 s. Sin consumidores; al vencer el TTL el mensaje vuelve a la cola principal.
+    description: Routing key `pedido.retirado.v1` en `delivery.events`. Lo escucha pedidos (→ `EN_CAMINO`).
     messages:
-      pedidoConfirmado:
-        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
+      pedidoRetirado:
+        $ref: '#/components/messages/PedidoRetirado'
     bindings:
       amqp:
-        is: queue
-        queue:
-          name: despacho.pedido-confirmado.reintento
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
           durable: true
-          exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoConfirmadoDlq:
-    address: despacho.pedido-confirmado.dlq
+  pedidoEntregado:
+    address: pedido.entregado.v1
     servers:
       - $ref: '#/servers/rabbitmq'
-    description: Dead Letter Queue. Se revisa a mano en el panel de RabbitMQ.
+    description: Routing key `pedido.entregado.v1` en `delivery.events`. Lo escucha pedidos (→ `ENTREGADO`).
     messages:
-      pedidoConfirmado:
-        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
+      pedidoEntregado:
+        $ref: '#/components/messages/PedidoEntregado'
     bindings:
       amqp:
-        is: queue
-        queue:
-          name: despacho.pedido-confirmado.dlq
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
           durable: true
-          exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
@@ -121,13 +150,27 @@ channels:
         $ref: '#/components/messages/PosicionEnVivo'
 
 operations:
-  recibirPedidoConfirmado:
+  recibirPedidos:
     action: receive
     channel:
-      $ref: '#/channels/pedidoConfirmado'
-    summary: Registra el pedido y le asigna el repartidor libre más cercano (si hay).
+      $ref: '#/channels/pedidos'
+    summary: Registra y asigna los pedidos pagados, habilita el retiro de los listos y libera al repartidor de los rechazados.
+
+  publicarPedidoRetirado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoRetirado'
+    summary: Sale de la outbox de Redis después de `PUT /pedidos/{id}/retirado`.
     messages:
-      - $ref: '#/channels/pedidoConfirmado/messages/pedidoConfirmado'
+      - $ref: '#/channels/pedidoRetirado/messages/pedidoRetirado'
+
+  publicarPedidoEntregado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoEntregado'
+    summary: Sale de la outbox de Redis después de `PUT /pedidos/{id}/entregado`.
+    messages:
+      - $ref: '#/channels/pedidoEntregado/messages/pedidoEntregado'
 
   publicarPosicion:
     action: send
@@ -139,6 +182,20 @@ operations:
 
 components:
   messages:
+    PedidoRetirado:
+      name: pedido.retirado.v1
+      title: El repartidor retiró el pedido del comercio
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoRetiradoEvento'
+
+    PedidoEntregado:
+      name: pedido.entregado.v1
+      title: El repartidor entregó el pedido
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoEntregadoEvento'
+
     PosicionEnVivo:
       name: despacho.posicion
       title: Posición del repartidor de un pedido
@@ -147,6 +204,70 @@ components:
         $ref: '#/components/schemas/PosicionEnVivo'
 
   schemas:
+    PedidoRetiradoEvento:
+      type: object
+      description: Sobre estándar de eventos (contracts/events/README.md).
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.retirado.v1
+        payload:
+          type: object
+          additionalProperties: false
+          required: [pedido_id, repartidor_id, retirado_en]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            repartidor_id:
+              type: string
+              format: uuid
+            retirado_en:
+              type: string
+              format: date-time
+
+    PedidoEntregadoEvento:
+      type: object
+      description: Sobre estándar de eventos (contracts/events/README.md).
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.entregado.v1
+        payload:
+          type: object
+          additionalProperties: false
+          required: [pedido_id, repartidor_id, entregado_en]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            repartidor_id:
+              type: string
+              format: uuid
+            entregado_en:
+              type: string
+              format: date-time
+
     PosicionEnVivo:
       type: object
       additionalProperties: false
@@ -172,6 +293,6 @@ components:
       examples:
         - pedido_id: 3f2b8c1e-7a4d-4e5f-9b6a-1c2d3e4f5a6b
           repartidor_id: 5b1e2f3a-4c5d-4e6f-8a7b-9c0d1e2f3a4b
-          lat: -34.6037
-          lng: -58.3816
+          lat: 12.1364
+          lng: -86.2514
           actualizado_en: '2026-12-06T15:30:05.000Z'

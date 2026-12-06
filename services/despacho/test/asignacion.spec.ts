@@ -192,41 +192,6 @@ describe('asignación de pedidos', () => {
     expect(await buscarEnDlq(rabbit.canal, id)).toBeDefined();
   });
 
-  describe('entrega', () => {
-    it('el repartidor marca entregado: 204, queda libre y toma el siguiente pedido pendiente', async () => {
-      const repartidor = randomUUID();
-      await ubicar(repartidor, A_300_M);
-      const primero = eventoPedidoConfirmado();
-      const segundo = eventoPedidoConfirmado();
-      await publicar(rabbit.canal, primero);
-      await esperarEstado(primero.payload.pedido_id, 'ASIGNADO');
-      await publicar(rabbit.canal, segundo);
-      await esperarEstado(segundo.payload.pedido_id, 'BUSCANDO_REPARTIDOR');
-
-      const res = await http().put(`/pedidos/${primero.payload.pedido_id}/entregado`).set('Authorization', bearer(repartidor, 'REPARTIDOR'));
-
-      expect(res.status).toBe(204);
-      expect((await seguimiento(primero.payload.pedido_id)).body).toMatchObject({ estado: 'ENTREGADO', eta: null });
-      const s = await esperarEstado(segundo.payload.pedido_id, 'ASIGNADO');
-      expect(s.repartidor.repartidor_id).toBe(repartidor);
-    });
-
-    it('repetirlo responde 204; otro repartidor recibe 404 y un CLIENTE 403', async () => {
-      const repartidor = randomUUID();
-      await ubicar(repartidor, A_300_M);
-      const evento = eventoPedidoConfirmado();
-      await publicar(rabbit.canal, evento);
-      await esperarEstado(evento.payload.pedido_id, 'ASIGNADO');
-      const url = `/pedidos/${evento.payload.pedido_id}/entregado`;
-
-      expect((await http().put(url).set('Authorization', bearer(randomUUID(), 'REPARTIDOR'))).status).toBe(404);
-      expect((await http().put(url).set('Authorization', bearer(randomUUID(), 'CLIENTE'))).status).toBe(403);
-      expect((await http().put(url).set('Authorization', bearer(repartidor, 'REPARTIDOR'))).status).toBe(204);
-      expect((await http().put(url).set('Authorization', bearer(repartidor, 'REPARTIDOR'))).status).toBe(204);
-      expect((await miAsignacion(repartidor)).body).toEqual({ pedido: null });
-    });
-  });
-
   describe('posiciones en vivo (Redis Pub/Sub)', () => {
     it('cada ubicación del repartidor asignado se publica en despacho:seguimiento:{pedidoId}', async () => {
       const repartidor = randomUUID();

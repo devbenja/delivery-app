@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type 
 import { crearApi, ErrorApi, login, SesionVencida, type Asignacion, type Punto, type Usuario } from './src/api';
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
+import { destinoDe, etapaDe } from './src/etapa';
 import { avanzar } from './src/simulador';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 
@@ -109,12 +110,11 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
   const [ultima, setUltima] = useState<{ punto: Punto; hora: Date } | null>(null);
   const [asignacion, setAsignacion] = useState<Asignacion | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [retirado, setRetirado] = useState(false);
+  const [enviando, setEnviando] = useState(false);
 
   // Refs: el emisor corre fuera de React y necesita leer siempre el valor más nuevo.
   const asignacionRef = useRef<Asignacion | null>(null);
   const posicionSimulada = useRef<Punto>(INICIO_SIMULADO);
-  const llegoAlRetiro = useRef(false);
   const alVencerRef = useRef(alVencer);
   alVencerRef.current = alVencer;
 
@@ -131,10 +131,6 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
       try {
         const pedido = await api.miAsignacion();
         if (!activo) return;
-        if (pedido?.pedido_id !== asignacionRef.current?.pedido_id) {
-          llegoAlRetiro.current = false;
-          setRetirado(false);
-        }
         asignacionRef.current = pedido;
         setAsignacion(pedido);
       } catch (err) {
@@ -159,7 +155,6 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
       intervaloMs: INTERVALO_UBICACION_MS,
       alEnviar: (punto) => {
         setUltima({ punto, hora: new Date() });
-        setRetirado(llegoAlRetiro.current);
         setError(null);
       },
       alError: (err) => setError(err.message),
@@ -169,15 +164,10 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
     return () => emisor.detener();
   }, [conectado, simulado, api]);
 
-  /** La moto simulada va primero al retiro (si el comercio lo cargó) y después a la entrega. */
+  /** La moto simulada va al comercio hasta retirarlo y después a la entrega (lo dice despacho, ver destinoDe). */
   function moverSimulado(): Punto {
-    const pedido = asignacionRef.current;
-    if (pedido) {
-      const destino = pedido.retiro && !llegoAlRetiro.current ? pedido.retiro : pedido.entrega;
-      posicionSimulada.current = avanzar(posicionSimulada.current, destino, PASO_SIMULADO_M);
-      const p = posicionSimulada.current;
-      if (pedido.retiro && p.lat === pedido.retiro.lat && p.lng === pedido.retiro.lng) llegoAlRetiro.current = true;
-    }
+    const destino = asignacionRef.current ? destinoDe(asignacionRef.current) : null;
+    if (destino) posicionSimulada.current = avanzar(posicionSimulada.current, destino, PASO_SIMULADO_M);
     return posicionSimulada.current;
   }
 
@@ -193,19 +183,28 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
     setConectado(valor);
   }
 
-  async function entregado() {
-    if (!asignacion) return;
+  /** Retirado o entregado: despacho valida el paso (409 si no corresponde) y después se vuelve a preguntar. */
+  async function avanzarPaso(tipo: 'retirado' | 'entregado') {
+    if (!asignacion || enviando) return;
+    setEnviando(true);
     try {
-      await api.marcarEntregado(asignacion.pedido_id);
-      asignacionRef.current = null;
-      setAsignacion(null);
+      await (tipo === 'retirado' ? api.marcarRetirado : api.marcarEntregado)(asignacion.pedido_id);
+      setError(null);
     } catch (err) {
       manejarError(err);
     }
+    try {
+      const pedido = await api.miAsignacion();
+      asignacionRef.current = pedido;
+      setAsignacion(pedido);
+    } catch (err) {
+      manejarError(err);
+    }
+    setEnviando(false);
   }
 
-  // Sin ubicación del comercio, la moto va directo a la entrega (ver moverSimulado).
-  const haciaEntrega = retirado || (asignacion !== null && !asignacion.retiro);
+  const etapa = asignacion ? etapaDe(asignacion) : null;
+  const haciaEntrega = etapa?.clave === 'entregar';
   const nombre = sesion.usuario.nombre;
   const iniciales = nombre
     .trim()
@@ -268,7 +267,7 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
           <View style={s.entre}>
             <Text style={[texto.tituloMd, { fontFamily: 'monospace' }]}>📦 #{asignacion.pedido_id.slice(0, 8)}</Text>
             <View style={[s.insignia, { backgroundColor: haciaEntrega ? color.info50 : color.marca50 }]}>
-              <Text style={{ color: haciaEntrega ? color.info500 : color.marca700, fontWeight: '700', fontSize: 12 }}>{haciaEntrega ? 'Rumbo a la entrega' : 'Rumbo al comercio'}</Text>
+              <Text style={{ color: haciaEntrega ? color.info500 : color.marca700, fontWeight: '700', fontSize: 12 }}>{etapa?.insignia}</Text>
             </View>
           </View>
 
@@ -282,7 +281,20 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
           <View style={s.conector} />
           <Parada numero={2} titulo="Entregar al cliente" detalle={asignacion.entrega.calle} activa={haciaEntrega} />
 
-          <Boton texto="✓  Marcar entregado" alTocar={entregado} variante="exito" estilo={{ marginTop: espacio.sm }} />
+          {etapa?.aviso && (
+            <Text style={[s.mensaje, { backgroundColor: color.aviso50, color: color.tinta700, marginTop: espacio.sm }]} accessibilityRole="text">
+              {'👨‍🍳  ' + etapa.aviso}
+            </Text>
+          )}
+          {etapa?.accion && (
+            <Boton
+              texto={enviando ? 'Enviando…' : etapa.accion.tipo === 'retirado' ? `🛍️  ${etapa.accion.texto}` : `✓  ${etapa.accion.texto}`}
+              alTocar={() => void avanzarPaso(etapa.accion!.tipo)}
+              deshabilitado={enviando}
+              variante={etapa.accion.tipo === 'entregado' ? 'exito' : undefined}
+              estilo={{ marginTop: espacio.sm }}
+            />
+          )}
         </Tarjeta>
       ) : (
         <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conPosicion } from '../src/seguimiento-estado';
+import { conPosicion, momentoDelPedido } from '../src/seguimiento-estado';
 import type { PosicionEnVivo, SeguimientoInicial } from '../src/seguimiento-socket';
 
 const PEDIDO = '1e339b9c-105e-406d-a03c-a1403bb0dcbe';
@@ -37,5 +37,53 @@ describe('conPosicion: aplicar una posición en vivo a la foto del pedido', () =
 
   it('ENTREGADO no vuelve atrás por una posición atrasada', () => {
     expect(conPosicion(foto('ENTREGADO'), posicion)?.estado).toBe('ENTREGADO');
+  });
+});
+
+describe('conPosicion con los estados de la Fase 11', () => {
+  it('EN_CAMINO sigue EN_CAMINO y mueve la moto', () => {
+    expect(conPosicion(foto('EN_CAMINO'), posicion)).toMatchObject({ estado: 'EN_CAMINO', repartidor: { lat: 12.1281 } });
+  });
+
+  it('CANCELADO no revive por una posición atrasada', () => {
+    expect(conPosicion(foto('CANCELADO'), posicion)?.estado).toBe('CANCELADO');
+  });
+});
+
+describe('momentoDelPedido: qué le contamos al cliente, juntando el estado del pedido y el de despacho', () => {
+  it('mientras el comercio no lo acepta, está "esperando al comercio"', () => {
+    expect(momentoDelPedido('BUSCANDO_REPARTIDOR', 'CONFIRMADO').clave).toBe('esperando_comercio');
+  });
+
+  it('en cocina y listo, con o sin repartidor', () => {
+    const cocina = momentoDelPedido('BUSCANDO_REPARTIDOR', 'EN_PREPARACION');
+    expect(cocina.clave).toBe('cocinando');
+    expect(cocina.detalle).toMatch(/buscando/i);
+    expect(momentoDelPedido('ASIGNADO', 'EN_PREPARACION').detalle).toMatch(/repartidor/i);
+    expect(momentoDelPedido('ASIGNADO', 'LISTO_PARA_RETIRO').clave).toBe('listo');
+  });
+
+  it('en camino y entregado, aunque uno de los dos servicios se entere un poco después', () => {
+    expect(momentoDelPedido('EN_CAMINO', 'LISTO_PARA_RETIRO').clave).toBe('en_camino');
+    expect(momentoDelPedido('ASIGNADO', 'EN_CAMINO').clave).toBe('en_camino');
+    expect(momentoDelPedido('ENTREGADO', 'EN_CAMINO').clave).toBe('entregado');
+    expect(momentoDelPedido('EN_CAMINO', 'ENTREGADO').clave).toBe('entregado');
+  });
+
+  it('cancelado gana siempre', () => {
+    expect(momentoDelPedido('ASIGNADO', 'CANCELADO').clave).toBe('cancelado');
+    expect(momentoDelPedido('CANCELADO', 'CONFIRMADO').clave).toBe('cancelado');
+  });
+
+  it('sin el estado del pedido todavía, se arregla con lo de despacho', () => {
+    expect(momentoDelPedido('BUSCANDO_REPARTIDOR', null).clave).toBe('esperando_comercio');
+    expect(momentoDelPedido('ASIGNADO', null).clave).toBe('cocinando');
+  });
+
+  it('la ETA solo tiene sentido con la moto andando hacia el cliente o hacia el comercio', () => {
+    expect(momentoDelPedido('EN_CAMINO', 'EN_CAMINO').conEta).toBe(true);
+    expect(momentoDelPedido('ASIGNADO', 'LISTO_PARA_RETIRO').conEta).toBe(true);
+    expect(momentoDelPedido('BUSCANDO_REPARTIDOR', 'EN_PREPARACION').conEta).toBe(false);
+    expect(momentoDelPedido('ENTREGADO', 'ENTREGADO').conEta).toBe(false);
   });
 });

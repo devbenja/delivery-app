@@ -15,14 +15,14 @@ import {
 import type { Response } from 'express';
 import { contratoApi, JwtAuthGuard, RequestAutenticado, ValidacionFallida } from '@delivery/shared';
 import { traceIdActual } from '../common/trace';
-import { PedidosService } from './pedidos.service';
+import { AccionComercio, PedidosService } from './pedidos.service';
 import { CrearPedidoDto, PedidoDto } from './pedidos.types';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
 
 /**
  * Todas las rutas exigen token (JwtAuthGuard → 401). Las reglas de "quién puede qué"
- * están en contracts/api/pedidos.openapi.yaml (v0.3.0).
+ * están en contracts/api/pedidos.openapi.yaml (v0.4.0).
  */
 @Controller('pedidos')
 @UseGuards(JwtAuthGuard)
@@ -52,20 +52,26 @@ export class PedidosController {
     return pedido;
   }
 
+  // Va antes de ':pedidoId': si no, Nest tomaría "activos" como un id.
+  @Get('activos')
+  async activos(@Req() req: RequestAutenticado): Promise<{ pedidos: PedidoDto[] }> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'COMERCIO') throw new ForbiddenException('Solo un comercio ve sus pedidos en curso');
+    return { pedidos: await this.pedidos.activosDelComercio(sub) };
+  }
+
   @Get(':pedidoId')
   async obtener(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<PedidoDto> {
     const { sub, rol } = req.usuario;
-    // Comercio y repartidor todavía no tienen relación con los pedidos: cuando exista, verán los suyos.
-    if (rol !== 'CLIENTE' && rol !== 'ADMIN') throw new ForbiddenException(`El rol ${rol} todavía no puede consultar pedidos`);
+    // El repartidor ve lo suyo en despacho (seguimiento y asignación), no aquí.
+    if (rol === 'REPARTIDOR') throw new ForbiddenException('El rol REPARTIDOR no consulta pedidos en este servicio');
 
-    const validacion = this.contrato.validarValor(UUID, pedidoId, 'pedidoId');
-    if (!validacion.ok) throw new ValidacionFallida(validacion.errores);
+    this.validarId(pedidoId);
 
     const pedido = await this.pedidos.obtener(pedidoId);
     // Un pedido ajeno responde igual que uno inexistente: así no se revela qué ids existen.
-    if (!pedido || (rol === 'CLIENTE' && pedido.cliente_id !== sub)) {
-      throw new NotFoundException(`No existe el pedido ${pedidoId}`);
-    }
+    const ajeno = (rol === 'CLIENTE' && pedido?.cliente_id !== sub) || (rol === 'COMERCIO' && pedido?.comercio_id !== sub);
+    if (!pedido || ajeno) throw new NotFoundException(`No existe el pedido ${pedidoId}`);
     return pedido;
   }
 
@@ -79,8 +85,7 @@ export class PedidosController {
     const { sub, rol } = req.usuario;
     if (rol !== 'CLIENTE') throw new ForbiddenException('Solo el cliente puede cancelar su pedido');
 
-    const validacion = this.contrato.validarValor(UUID, pedidoId, 'pedidoId');
-    if (!validacion.ok) throw new ValidacionFallida(validacion.errores);
+    this.validarId(pedidoId);
 
     const resultado = await this.pedidos.cancelarPorCliente(sub, pedidoId, traceIdActual());
     if (resultado.tipo === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
@@ -88,5 +93,43 @@ export class PedidosController {
       throw new ConflictException(`El pedido ${pedidoId} no se puede cancelar: está ${resultado.estado}`);
     }
     return resultado.pedido;
+  }
+
+  // ───── Lo que hace el comercio (v0.4.0): cada acción es un paso de la máquina de estados ─────
+
+  @Post(':pedidoId/aceptar')
+  @HttpCode(200)
+  aceptar(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<PedidoDto> {
+    return this.accionDelComercio(req, pedidoId, 'aceptar');
+  }
+
+  @Post(':pedidoId/rechazar')
+  @HttpCode(200)
+  rechazar(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<PedidoDto> {
+    return this.accionDelComercio(req, pedidoId, 'rechazar');
+  }
+
+  @Post(':pedidoId/listo')
+  @HttpCode(200)
+  listo(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<PedidoDto> {
+    return this.accionDelComercio(req, pedidoId, 'listo');
+  }
+
+  private async accionDelComercio(req: RequestAutenticado, pedidoId: string, accion: AccionComercio): Promise<PedidoDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'COMERCIO') throw new ForbiddenException(`Solo el comercio del pedido puede ${accion}lo`);
+    this.validarId(pedidoId);
+
+    const resultado = await this.pedidos.accionDelComercio(sub, pedidoId, accion, traceIdActual());
+    if (resultado.tipo === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
+    if (resultado.tipo === 'invalido') {
+      throw new ConflictException(`No se puede ${accion} el pedido ${pedidoId}: está ${resultado.estado}`);
+    }
+    return resultado.pedido;
+  }
+
+  private validarId(pedidoId: string) {
+    const validacion = this.contrato.validarValor(UUID, pedidoId, 'pedidoId');
+    if (!validacion.ok) throw new ValidacionFallida(validacion.errores);
   }
 }

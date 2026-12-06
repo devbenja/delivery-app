@@ -1,9 +1,10 @@
 import { DynamicModule, Module } from '@nestjs/common';
-import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
+import { ConsumidorEventos, JwtAuthGuard, PublicadorEventos, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
+import { consumidorPedidos } from './despacho/consumidor';
 import { DespachoController } from './despacho/despacho.controller';
 import { DespachoService } from './despacho/despacho.service';
-import { ConsumidorPedidoConfirmado } from './despacho/pedido-confirmado.consumer';
+import { OutboxRedis } from './despacho/outbox-redis';
 import { RuteoService } from './despacho/ruteo.service';
 import { RedisService } from './redis/redis.service';
 
@@ -18,7 +19,9 @@ export class AppModule {
         RedisService,
         RuteoService,
         DespachoService,
-        ConsumidorPedidoConfirmado,
+        consumidorPedidos,
+        { provide: PublicadorEventos, useFactory: () => new PublicadorEventos(config.rabbitmqUrl, 'despacho') },
+        OutboxRedis,
         JwtAuthGuard,
         // Solo la clave pública: despacho puede verificar pulseras, nunca fabricarlas.
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },

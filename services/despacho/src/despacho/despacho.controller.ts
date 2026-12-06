@@ -1,6 +1,6 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { contratoApi, ErrorDeCampo, JwtAuthGuard, RequestAutenticado, ValidacionFallida, type Rol } from '@delivery/shared';
-import { DespachoService } from './despacho.service';
+import { DespachoService, ResultadoPaso } from './despacho.service';
 import type { Punto } from './ruteo.service';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
@@ -68,12 +68,27 @@ export class DespachoController {
     return s;
   }
 
+  @Put('pedidos/:pedidoId/retirado')
+  @HttpCode(204)
+  async retirado(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<void> {
+    this.exigirRol(req, 'REPARTIDOR');
+    this.validarValores([[UUID, pedidoId, 'pedidoId']]);
+    this.responder(pedidoId, await this.despacho.marcarRetirado(req.usuario.sub, pedidoId));
+  }
+
   @Put('pedidos/:pedidoId/entregado')
   @HttpCode(204)
   async entregado(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<void> {
     this.exigirRol(req, 'REPARTIDOR');
     this.validarValores([[UUID, pedidoId, 'pedidoId']]);
-    if (!(await this.despacho.marcarEntregado(req.usuario.sub, pedidoId))) throw new NotFoundException(`No existe el pedido ${pedidoId}`);
+    this.responder(pedidoId, await this.despacho.marcarEntregado(req.usuario.sub, pedidoId));
+  }
+
+  /** 'ok' y 'repetido' → 204 (idempotente); el pedido de otro → 404; un paso fuera de orden → 409. */
+  private responder(pedidoId: string, resultado: ResultadoPaso) {
+    if (resultado === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
+    if (resultado === 'sin-listo') throw new ConflictException(`El comercio todavía no marcó listo el pedido ${pedidoId}`);
+    if (resultado === 'invalido') throw new ConflictException(`El pedido ${pedidoId} no está en el paso que corresponde`);
   }
 
   // El gateway ya filtra por rol; el servicio lo vuelve a mirar porque es la última barrera.

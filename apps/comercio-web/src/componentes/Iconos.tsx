@@ -115,6 +115,36 @@ export const IconoUbicacion = (p: Props) => (
   </Icono>
 );
 
+export const IconoOlla = (p: Props) => (
+  <Icono {...p}>
+    <path d="M4 11h16v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" />
+    <path d="M2 11h20" />
+    <path d="M9 7c0-1.5 1-1.5 1-3M14 7c0-1.5 1-1.5 1-3" />
+  </Icono>
+);
+
+export const IconoBolsa = (p: Props) => (
+  <Icono {...p}>
+    <path d="M5 8h14l-1 12H6z" />
+    <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+  </Icono>
+);
+
+export const IconoMoto = (p: Props) => (
+  <Icono {...p}>
+    <circle cx="5.5" cy="17" r="2.5" />
+    <circle cx="18.5" cy="17" r="2.5" />
+    <path d="M8 17h7l3-6h-4l-2 3H9" />
+    <path d="M15 7h2l1.5 4" />
+  </Icono>
+);
+
+export const IconoCerrar = (p: Props) => (
+  <Icono {...p}>
+    <path d="M18 6 6 18M6 6l12 12" />
+  </Icono>
+);
+
 /** El logo: una bolsa de delivery con la "a" de Antojo. */
 export function Logo({ claro = false }: { claro?: boolean }) {
   return (

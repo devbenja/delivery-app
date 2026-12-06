@@ -159,6 +159,43 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas[0]).toMatchObject({ method: 'POST', url: `/pedidos/${id}/cancelar` });
     });
 
+    it('GET /api/pedidos/activos → pedidos GET /pedidos/activos como COMERCIO (no se confunde con un id)', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      pedidos.responder({ status: 200, body: { pedidos: [] } });
+
+      const res = await http().get('/api/pedidos/activos').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: '/pedidos/activos' });
+    });
+
+    it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('GET /api/pedidos/activos con rol %s → 403, sin llegar a pedidos', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().get('/api/pedidos/activos').set('Authorization', `Bearer ${token}`), 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it.each(['aceptar', 'rechazar', 'listo'])('POST /api/pedidos/{id}/%s → pedidos como COMERCIO (y devuelve su 409 tal cual)', async (accion) => {
+      const { token } = await tokenDe('COMERCIO');
+      const id = randomUUID();
+      pedidos.responder({ status: 409, headers: { 'content-type': 'application/problem+json' }, body: { type: 'about:blank', title: 'Conflicto', status: 409 } });
+
+      const res = await http().post(`/api/pedidos/${id}/${accion}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(409);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'POST', url: `/pedidos/${id}/${accion}` });
+    });
+
+    it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('aceptar, rechazar o marcar listo con rol %s → 403, sin llegar a pedidos', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      for (const accion of ['aceptar', 'rechazar', 'listo']) {
+        esperarProblema(await http().post(`/api/pedidos/${randomUUID()}/${accion}`).set('Authorization', `Bearer ${token}`), 403);
+      }
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
     it('cancelar un pedido con otro rol → 403, sin llegar a pedidos', async () => {
       const { token } = await tokenDe('COMERCIO');
 
@@ -331,15 +368,16 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas).toHaveLength(0);
     });
 
-    it('PUT /api/pedidos/{id}/entregado → despacho como REPARTIDOR', async () => {
+    it.each(['retirado', 'entregado'])('PUT /api/pedidos/{id}/%s → despacho como REPARTIDOR', async (paso) => {
       const { token } = await tokenDe('REPARTIDOR');
       const id = randomUUID();
       despacho.responder({ status: 204 });
 
-      const res = await http().put(`/api/pedidos/${id}/entregado`).set('Authorization', `Bearer ${token}`);
+      const res = await http().put(`/api/pedidos/${id}/${paso}`).set('Authorization', `Bearer ${token}`);
 
       expect(res.status).toBe(204);
-      expect(despacho.recibidas[0]).toMatchObject({ method: 'PUT', url: `/pedidos/${id}/entregado` });
+      expect(despacho.recibidas[0]).toMatchObject({ method: 'PUT', url: `/pedidos/${id}/${paso}` });
+      expect(pedidos.recibidas).toHaveLength(0);
     });
 
     it.each([
@@ -348,6 +386,7 @@ describe('API Gateway', () => {
       ['PUT', '/api/comercios/me/ubicacion', 'REPARTIDOR'],
       ['GET', `/api/pedidos/${randomUUID()}/seguimiento`, 'COMERCIO'],
       ['PUT', `/api/pedidos/${randomUUID()}/entregado`, 'CLIENTE'],
+      ['PUT', `/api/pedidos/${randomUUID()}/retirado`, 'COMERCIO'],
     ])('%s %s con rol %s → 403, sin llegar a despacho', async (metodo, ruta, rol) => {
       const { token } = await tokenDe(rol);
 
@@ -551,7 +590,17 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas).toHaveLength(1);
     });
 
-    it.each(['COMERCIO', 'REPARTIDOR'])('rol %s todavía no puede consultar pedidos → 403', async (rol) => {
+    it('un COMERCIO puede consultar un pedido (pedidos decide si es de su negocio)', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      pedidos.responder({ status: 200, body: { id: 'p-1' } });
+
+      const res = await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas).toHaveLength(1);
+    });
+
+    it.each(['REPARTIDOR'])('rol %s no consulta pedidos en pedidos (lo suyo lo ve en despacho) → 403', async (rol) => {
       const { token } = await tokenDe(rol);
 
       esperarProblema(await http().get(`/api/pedidos/${randomUUID()}`).set('Authorization', `Bearer ${token}`), 403);

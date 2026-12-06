@@ -1,7 +1,7 @@
 // Textos y reglas del flujo de compra (saga del pedido, docs/adr/004-saga-del-pedido.md).
 
 export type EstadoPedido = 'CREADO' | 'PENDIENTE_PAGO' | 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO_PARA_RETIRO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
-export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO';
+export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
 export type MotivoRechazo = 'FONDOS_INSUFICIENTES' | 'TARJETA_VENCIDA' | 'TARJETA_RECHAZADA';
 export type Pantalla = 'reservando' | 'pagar' | 'seguimiento' | 'cancelado';
 
@@ -41,6 +41,7 @@ const MOTIVOS: Record<MotivoCancelacion, string> = {
   PRECIO_DISTINTO: 'Cambió el precio de un producto. Revisa el menú y vuelve a pedir.',
   CANCELADO_POR_CLIENTE: 'Cancelaste el pedido. No se te cobró nada.',
   PAGO_VENCIDO: 'Pasó el tiempo para pagar y los productos volvieron al menú.',
+  RECHAZADO_POR_COMERCIO: 'El comercio no pudo tomar tu pedido. Te devolvimos el dinero a la tarjeta.',
 };
 
 export const textoMotivo = (m: MotivoCancelacion | null): string => (m ? MOTIVOS[m] : 'El pedido fue cancelado.');

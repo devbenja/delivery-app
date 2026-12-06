@@ -33,14 +33,25 @@ export const RUTAS: Ruta[] = [
     acceso: ['CLIENTE'],
     exigirClientePropio: true,
   },
+  // Los pedidos en curso del comercio. Va ANTES que /api/pedidos/{id}: si no, "activos" se tomaría por un id.
+  { metodo: 'GET', patron: /^\/api\/pedidos\/activos$/, servicio: 'pedidos', destino: () => '/pedidos/activos', acceso: ['COMERCIO'] },
   // El id solo admite letras, números y guiones: evita que "/api/pedidos/.." salga de /pedidos en el servicio.
-  // De quién es cada pedido lo decide el servicio de pedidos (un pedido ajeno → 404).
+  // De quién es cada pedido lo decide el servicio de pedidos (uno ajeno → 404): el cliente ve los suyos y el
+  // comercio los de su negocio. El repartidor ve lo suyo en despacho.
   {
     metodo: 'GET',
     patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)$/,
     servicio: 'pedidos',
     destino: (m) => `/pedidos/${m[1]}`,
-    acceso: ['CLIENTE', 'ADMIN'],
+    acceso: ['CLIENTE', 'COMERCIO', 'ADMIN'],
+  },
+  // Ciclo de vida (Fase 11): el comercio acepta, rechaza o marca listo un pedido de su negocio.
+  {
+    metodo: 'POST',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/(aceptar|rechazar|listo)$/,
+    servicio: 'pedidos',
+    destino: (m) => `/pedidos/${m[1]}/${m[2]}`,
+    acceso: ['COMERCIO'],
   },
   // Saga del pedido: el cliente puede cancelar su pedido antes de pagarlo (si es suyo lo decide pedidos).
   {
@@ -98,11 +109,12 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/pedidos/${m[1]}/seguimiento`,
     acceso: ['CLIENTE', 'REPARTIDOR', 'ADMIN'],
   },
+  // El repartidor asignado retira (solo si el comercio lo marcó listo) y después entrega: lo decide despacho.
   {
     metodo: 'PUT',
-    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/entregado$/,
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/(retirado|entregado)$/,
     servicio: 'despacho',
-    destino: (m) => `/pedidos/${m[1]}/entregado`,
+    destino: (m) => `/pedidos/${m[1]}/${m[2]}`,
     acceso: ['REPARTIDOR'],
   },
   // Pagos: solo el cliente paga (con Idempotency-Key, que el proxy reenvía). De quién es cada pago lo decide pagos.

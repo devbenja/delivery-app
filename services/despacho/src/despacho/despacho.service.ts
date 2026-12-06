@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Rol } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 import { RedisService } from '../redis/redis.service';
+import { CLAVE_OUTBOX, eventoParaOutbox, OutboxRedis } from './outbox-redis';
 import { Eta, Punto, RuteoService } from './ruteo.service';
 
 /** Lo que despacho necesita de un `pedido.confirmado.v1` (contracts/events/pedidos.asyncapi.yaml). */
@@ -13,7 +14,14 @@ export interface PedidoNuevo {
   creado_en: string;
 }
 
-type Estado = 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'ENTREGADO';
+/** El estado del pedido dentro de despacho (contracts/events/despacho.asyncapi.yaml v0.3.0, sección 2). */
+type Estado = 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
+
+/** Resultado de un paso del repartidor: 'ok' y 'repetido' → 204; 'no-existe' → 404; el resto → 409. */
+export type ResultadoPaso = 'ok' | 'repetido' | 'no-existe' | 'sin-listo' | 'invalido';
+
+/** Cuánto vive la lápida de un pedido cancelado antes de que despacho lo conociera. */
+const VIDA_LAPIDA_MS = 24 * 60 * 60 * 1000;
 
 export interface Posicion {
   repartidor_id: string;
@@ -56,6 +64,66 @@ return 1`;
 const LUA_LIBERAR = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0`;
+// Último paso de la asignación: solo si el pedido sigue buscando repartidor (pudo cancelarse en el medio).
+// Si no, suelta al repartidor que se había reservado.
+const LUA_ASIGNAR = `
+local estado = redis.call('HGET', KEYS[1], 'estado')
+if estado ~= 'BUSCANDO_REPARTIDOR' then
+  if redis.call('GET', KEYS[3]) == ARGV[1] then redis.call('DEL', KEYS[3]) end
+  if estado == 'CANCELADO' and redis.call('HGET', KEYS[1], 'repartidor_id') == ARGV[3] then redis.call('HDEL', KEYS[1], 'repartidor_id') end
+  return 0
+end
+redis.call('HSET', KEYS[1], 'estado', 'ASIGNADO', 'asignado_en', ARGV[2])
+redis.call('ZREM', KEYS[2], ARGV[1])
+return 1`;
+// pedido.listo.v1: -1 si despacho todavía no conoce el pedido (llegó antes que pedido.confirmado.v1).
+const LUA_LISTO = `
+local estado = redis.call('HGET', KEYS[1], 'estado')
+if not estado then return -1 end
+if estado == 'BUSCANDO_REPARTIDOR' or estado == 'ASIGNADO' then
+  redis.call('HSET', KEYS[1], 'listo', '1')
+  return 1
+end
+return 0`;
+// Retiro: cambia el estado y deja el evento en la outbox en el mismo paso atómico.
+const LUA_RETIRAR = `
+local p = redis.call('HMGET', KEYS[1], 'repartidor_id', 'estado', 'listo')
+if p[1] ~= ARGV[1] then return 'no-existe' end
+if p[2] == 'EN_CAMINO' or p[2] == 'ENTREGADO' then return 'repetido' end
+if p[2] ~= 'ASIGNADO' then return 'invalido' end
+if p[3] ~= '1' then return 'sin-listo' end
+redis.call('HSET', KEYS[1], 'estado', 'EN_CAMINO', 'retirado_en', ARGV[2])
+redis.call('RPUSH', KEYS[2], ARGV[3])
+return 'ok'`;
+// Entrega: cambia el estado, libera al repartidor y deja el evento en la outbox, todo junto.
+const LUA_ENTREGAR = `
+local p = redis.call('HMGET', KEYS[1], 'repartidor_id', 'estado')
+if p[1] ~= ARGV[1] then return 'no-existe' end
+if p[2] == 'ENTREGADO' then return 'repetido' end
+if p[2] ~= 'EN_CAMINO' then return 'invalido' end
+redis.call('HSET', KEYS[1], 'estado', 'ENTREGADO', 'entregado_en', ARGV[2])
+if redis.call('GET', KEYS[3]) == ARGV[4] then redis.call('DEL', KEYS[3]) end
+redis.call('RPUSH', KEYS[2], ARGV[3])
+return 'ok'`;
+// pedido.cancelado.v1: si despacho no conoce el pedido deja una lápida (con vencimiento); si todavía no salió,
+// lo cancela y libera al repartidor; si ya va en camino o terminó, no hace nada.
+const LUA_CANCELAR = `
+local estado = redis.call('HGET', KEYS[1], 'estado')
+if not estado then
+  redis.call('HSET', KEYS[1], 'pedido_id', ARGV[1], 'estado', 'CANCELADO', 'cancelado_en', ARGV[2])
+  redis.call('PEXPIRE', KEYS[1], ARGV[3])
+  return 'lapida'
+end
+if estado ~= 'BUSCANDO_REPARTIDOR' and estado ~= 'ASIGNADO' then return 'nada' end
+redis.call('HSET', KEYS[1], 'estado', 'CANCELADO', 'cancelado_en', ARGV[2])
+redis.call('ZREM', KEYS[2], ARGV[1])
+local rid = redis.call('HGET', KEYS[1], 'repartidor_id')
+if not rid then return 'cancelado' end
+redis.call('HDEL', KEYS[1], 'repartidor_id')
+redis.call('HSET', KEYS[1], 'repartidor_anterior', rid)
+local ocupado = 'despacho:repartidor:' .. rid .. ':pedido'
+if redis.call('GET', ocupado) == ARGV[1] then redis.call('DEL', ocupado) end
+return 'liberado'`;
 
 /**
  * El "jefe de despacho": sabe dónde está cada moto y a quién le toca cada pedido.
@@ -72,6 +140,7 @@ export class DespachoService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly redis: RedisService,
     private readonly ruteo: RuteoService,
+    private readonly outbox: OutboxRedis,
   ) {}
 
   private get r() {
@@ -128,7 +197,7 @@ export class DespachoService {
     if (retiro.lat) campos.push('retiro_lat', retiro.lat, 'retiro_lng', retiro.lng);
 
     const nuevo = await this.r.eval(LUA_REGISTRAR, 2, clavePedido(p.pedido_id), PENDIENTES, Date.parse(p.creado_en), ...campos);
-    if (nuevo === 0) this.logger.log(`Pedido ${p.pedido_id} ya registrado (evento repetido)`);
+    if (nuevo === 0) this.logger.log(`Pedido ${p.pedido_id} ya registrado (evento repetido, o cancelado antes de llegar)`);
     await this.asignar(p.pedido_id);
   }
 
@@ -155,11 +224,14 @@ export class DespachoService {
         await this.r.eval(LUA_LIBERAR, 1, claveOcupado(candidato.id), pedidoId);
         return true;
       }
-      await this.r
-        .multi()
-        .hset(clavePedido(pedidoId), { estado: 'ASIGNADO', asignado_en: new Date().toISOString() })
-        .zrem(PENDIENTES, pedidoId)
-        .exec();
+      const asignado = await this.r.eval(
+        LUA_ASIGNAR, 3, clavePedido(pedidoId), PENDIENTES, claveOcupado(candidato.id),
+        pedidoId, new Date().toISOString(), candidato.id,
+      );
+      if (asignado === 0) {
+        this.logger.log(`Pedido ${pedidoId} se canceló mientras se asignaba: ${candidato.id} queda libre`);
+        return true;
+      }
       this.logger.log(`Pedido ${pedidoId} asignado a ${candidato.id} (a ${Math.round(candidato.distancia)} m)`);
       const posicion = await this.posicion(candidato.id);
       if (posicion) await this.publicarPosicion(pedidoId, posicion);
@@ -175,26 +247,64 @@ export class DespachoService {
     }
   }
 
-  /** Devuelve false si el pedido no es de este repartidor. Repetirlo no cambia nada. */
-  async marcarEntregado(repartidorId: string, pedidoId: string): Promise<boolean> {
-    const pedido = await this.r.hgetall(clavePedido(pedidoId));
-    if (pedido.repartidor_id !== repartidorId) return false;
-    if (pedido.estado !== 'ENTREGADO') {
-      await this.r.hset(clavePedido(pedidoId), { estado: 'ENTREGADO', entregado_en: new Date().toISOString() });
-      await this.r.eval(LUA_LIBERAR, 1, claveOcupado(repartidorId), pedidoId);
+  // ───────────────────────── El viaje del pedido (v0.3.0) ─────────────────────────
+
+  /** El comercio lo marcó listo: desde ahora el repartidor puede retirarlo. */
+  async marcarListo(pedidoId: string): Promise<void> {
+    const r = await this.r.eval(LUA_LISTO, 1, clavePedido(pedidoId));
+    // Llegó antes que pedido.confirmado.v1 (p. ej. ese quedó en la sala de espera): que se reintente.
+    if (r === -1) throw new Error(`pedido.listo.v1 de ${pedidoId} llegó antes que su pedido.confirmado.v1; se reintenta`);
+    if (r === 1) this.logger.log(`Pedido ${pedidoId} listo para retirar`);
+  }
+
+  /** El repartidor retiró el pedido del comercio: ASIGNADO → EN_CAMINO y `pedido.retirado.v1`. */
+  async marcarRetirado(repartidorId: string, pedidoId: string): Promise<ResultadoPaso> {
+    const ahora = new Date().toISOString();
+    const evento = eventoParaOutbox('pedido.retirado.v1', pedidoId, { pedido_id: pedidoId, repartidor_id: repartidorId, retirado_en: ahora });
+    const resultado = (await this.r.eval(LUA_RETIRAR, 2, clavePedido(pedidoId), CLAVE_OUTBOX, repartidorId, ahora, evento)) as ResultadoPaso;
+    if (resultado === 'ok') {
+      this.logger.log(`Pedido ${pedidoId} retirado por ${repartidorId}: en camino`);
+      this.outbox.avisar();
+    }
+    return resultado;
+  }
+
+  /** El repartidor lo entregó: EN_CAMINO → ENTREGADO, queda libre y `pedido.entregado.v1`. */
+  async marcarEntregado(repartidorId: string, pedidoId: string): Promise<ResultadoPaso> {
+    const ahora = new Date().toISOString();
+    const evento = eventoParaOutbox('pedido.entregado.v1', pedidoId, { pedido_id: pedidoId, repartidor_id: repartidorId, entregado_en: ahora });
+    const resultado = (await this.r.eval(
+      LUA_ENTREGAR, 3, clavePedido(pedidoId), CLAVE_OUTBOX, claveOcupado(repartidorId),
+      repartidorId, ahora, evento, pedidoId,
+    )) as ResultadoPaso;
+    if (resultado === 'ok') {
       this.logger.log(`Pedido ${pedidoId} entregado por ${repartidorId}`);
+      this.outbox.avisar();
       await this.asignarPendientes();
     }
-    return true;
+    return resultado;
+  }
+
+  /** El pedido se canceló (el comercio lo rechazó ya pagado): se libera al repartidor, si tenía. */
+  async cancelarPedido(pedidoId: string): Promise<void> {
+    const resultado = await this.r.eval(LUA_CANCELAR, 2, clavePedido(pedidoId), PENDIENTES, pedidoId, new Date().toISOString(), VIDA_LAPIDA_MS);
+    if (resultado === 'lapida') this.logger.log(`Pedido ${pedidoId} cancelado antes de llegar a despacho: queda una lápida`);
+    else if (resultado === 'nada') this.logger.log(`Pedido ${pedidoId}: cancelación ignorada (ya en camino, entregado o cancelado)`);
+    else {
+      this.logger.log(`Pedido ${pedidoId} cancelado${resultado === 'liberado' ? ': su repartidor queda libre' : ''}`);
+      if (resultado === 'liberado') await this.asignarPendientes();
+    }
   }
 
   async asignacionDe(repartidorId: string) {
     const pedidoId = await this.r.get(claveOcupado(repartidorId));
     const pedido = pedidoId ? await this.r.hgetall(clavePedido(pedidoId)) : {};
-    if (!pedido.pedido_id) return { pedido: null };
+    if (!pedido.pedido_id || (pedido.estado !== 'ASIGNADO' && pedido.estado !== 'EN_CAMINO')) return { pedido: null };
     return {
       pedido: {
         pedido_id: pedido.pedido_id,
+        estado: pedido.estado,
+        listo_para_retirar: pedido.listo === '1',
         retiro: pedido.retiro_lat ? { lat: Number(pedido.retiro_lat), lng: Number(pedido.retiro_lng) } : null,
         entrega: { calle: pedido.calle, lat: Number(pedido.entrega_lat), lng: Number(pedido.entrega_lng) },
       },
@@ -212,9 +322,11 @@ export class DespachoService {
     if (!puedeVer) return undefined;
 
     const estado = pedido.estado as Estado;
-    const entrega = { calle: pedido.calle, lat: Number(pedido.entrega_lat), lng: Number(pedido.entrega_lng) };
+    // Una lápida (cancelado antes de llegar) no tiene dirección: solo la ve un ADMIN, y sin datos de entrega.
+    const entrega = { calle: pedido.calle ?? '', lat: Number(pedido.entrega_lat ?? 0), lng: Number(pedido.entrega_lng ?? 0) };
     const repartidor = pedido.repartidor_id ? await this.posicion(pedido.repartidor_id) : null;
-    const eta = estado === 'ASIGNADO' && repartidor ? await this.ruteo.eta(repartidor, entrega) : null;
+    const enViaje = estado === 'ASIGNADO' || estado === 'EN_CAMINO';
+    const eta = enViaje && repartidor ? await this.ruteo.eta(repartidor, entrega) : null;
     return { pedido_id: pedidoId, estado, repartidor, entrega, eta };
   }
 

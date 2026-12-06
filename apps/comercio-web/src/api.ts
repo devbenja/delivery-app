@@ -20,6 +20,21 @@ export interface Aviso {
   creado_en: string;
 }
 
+/** Un pedido en curso del comercio (esquema Pedido de contracts/api/pedidos.openapi.yaml v0.4.0). */
+export interface PedidoEnCurso {
+  id: string;
+  estado: 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO_PARA_RETIRO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
+  items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
+  total_centavos: number;
+  moneda: string;
+  direccion_entrega: { calle: string; referencia?: string };
+  notas: string | null;
+  creado_en: string;
+}
+
+/** Lo que el comercio puede hacer con un pedido: cada una es un paso de la máquina de estados. */
+export type AccionPedido = 'aceptar' | 'rechazar' | 'listo';
+
 export interface LoginRespuesta {
   access_token: string;
   usuario: Usuario;
@@ -76,6 +91,8 @@ export function crearApi(token: string) {
     eliminarProducto: (id: string) => pedir<void>('DELETE', `/api/productos/${encodeURIComponent(id)}`),
     avisosNoLeidos: () => pedir<{ notificaciones: Aviso[]; no_leidas: number }>('GET', '/api/notificaciones?estado=no_leidas'),
     marcarLeido: (id: string) => pedir<void>('PUT', `/api/notificaciones/${encodeURIComponent(id)}/leida`),
+    pedidosActivos: () => pedir<{ pedidos: PedidoEnCurso[] }>('GET', '/api/pedidos/activos').then((r) => r.pedidos),
+    accionPedido: (id: string, accion: AccionPedido) => pedir<PedidoEnCurso>('POST', `/api/pedidos/${encodeURIComponent(id)}/${accion}`),
   };
 }
 

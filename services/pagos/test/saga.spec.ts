@@ -30,12 +30,12 @@ describe('Saga del pedido: cobrar y reembolsar', () => {
     await db.$disconnect();
   });
 
-  const cancelado = (p: { id: string; cliente_id: string; comercio_id: string }) =>
+  const cancelado = (p: { id: string; cliente_id: string; comercio_id: string }, motivo = 'CANCELADO_POR_CLIENTE') =>
     bus.publicar('pedido.cancelado.v1', {
       pedido_id: p.id,
       cliente_id: p.cliente_id,
       comercio_id: p.comercio_id,
-      motivo: 'CANCELADO_POR_CLIENTE',
+      motivo,
       cancelado_en: new Date().toISOString(),
     });
 
@@ -106,6 +106,18 @@ describe('Saga del pedido: cobrar y reembolsar', () => {
       const visto = await request(app.getHttpServer()).get(`/pagos/${pago.id}`).set('Authorization', bearer(cliente)).expect(200);
       expect(visto.body.estado).toBe('REEMBOLSADO');
       expect(api.validar('Pago', visto.body)).toEqual({ ok: true });
+    });
+
+    it('Fase 11: el comercio rechaza un pedido ya pagado (RECHAZADO_POR_COMERCIO) → el cliente recibe su dinero', async () => {
+      const cliente = nuevoCliente();
+      const pedido = pedidos.nuevo(cliente);
+      const { body: pago } = await pagar(app, cliente, nuevaClave(), { pedido_id: pedido.id, token_tarjeta: 'tok_visa_aprobada' }).expect(201);
+      expect(pago.estado).toBe('APROBADO');
+
+      await cancelado(pedido, 'RECHAZADO_POR_COMERCIO');
+
+      await esperarQue(async () => (await estadoDelPago(pago.id)) === 'REEMBOLSADO', 5_000, 'el reembolso');
+      expect(pasarela.reembolsos.filter((r) => r === pago.id)).toHaveLength(1);
     });
 
     it('después de la cancelación, pagar ese pedido → 409 aunque pedidos todavía no lo muestre cancelado', async () => {

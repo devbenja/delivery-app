@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 11,
   "phase_title": "Fase 11 — Ciclo de vida completo del pedido (Máquina de estados)",
-  "last_updated": "2026-12-06T15:21:28Z",
+  "last_updated": "2026-12-06T16:01:31Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,19 +10,19 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar el plan de las Fases 11 a 23",
-      "status_label": "Planificando",
-      "dialog_bubble": "Un pedido tiene que poder terminar."
+      "current_task": "Revisar la Fase 11 y decidir si pasar a la Fase 12",
+      "status_label": "Revisando",
+      "dialog_bubble": "¡Un pedido ya llega a la puerta!"
     },
     "agente_1": {
       "id": "agente_1",
       "name": "Agente 1 (Arquitecto & QA)",
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
-      "status": "active",
-      "current_task": "Plan de las Fases 11 a 23 listo; sigue la máquina de estados",
-      "status_label": "Plan listo",
-      "dialog_bubble": "Como un semáforo: nunca se salta un color."
+      "status": "idle",
+      "current_task": "ADR-006 escrito; prueba de punta a punta en verde",
+      "status_label": "Listo",
+      "dialog_bubble": "Semáforo: verde, amarillo, rojo. Nunca violeta."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Esperando los contratos de la Fase 11",
-      "status_label": "En espera",
-      "dialog_bubble": "Listo para cuando estén los contratos."
+      "current_task": "Tablero del comercio y apps con el estado real",
+      "status_label": "Listo",
+      "dialog_bubble": "Retirado → En camino → Entregado."
     }
   },
   "tasks": [
@@ -629,35 +629,35 @@
       "title": "Explicar la máquina de estados y diseñar los contratos del ciclo de vida",
       "phase": 11,
       "assignee": "agente_1",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-086",
       "title": "Tests en rojo de las transiciones y de los nuevos eventos",
       "phase": 11,
       "assignee": "agente_1",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-087",
       "title": "Implementar estados en pedidos, acciones del comercio y eventos de despacho",
       "phase": 11,
       "assignee": "agente_2",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-088",
       "title": "Mostrar el estado real en el panel y en las apps",
       "phase": 11,
       "assignee": "agente_2",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "t-089",
-      "title": "Checkpoint: aprobar los contratos de la Fase 11",
+      "title": "Checkpoint: explicación de la Fase 11 y decidir si pasar a la Fase 12",
       "phase": 11,
       "assignee": "humano",
-      "status": "todo"
+      "status": "in_progress"
     }
   ],
   "checkpoint": {

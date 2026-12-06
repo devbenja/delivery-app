@@ -40,8 +40,9 @@ export type PedidoDto = {
   actualizado_en: string;
 };
 
-export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO';
+export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
 
 export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';
 export const PEDIDO_CONFIRMADO_V1 = 'pedido.confirmado.v1';
 export const PEDIDO_CANCELADO_V1 = 'pedido.cancelado.v1';
+export const PEDIDO_LISTO_V1 = 'pedido.listo.v1';

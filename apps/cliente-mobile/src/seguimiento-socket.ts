@@ -15,7 +15,8 @@ export interface PosicionRepartidor extends Punto {
 
 export interface SeguimientoInicial {
   pedido_id: string;
-  estado: 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'ENTREGADO';
+  /** contracts/events/seguimiento.asyncapi.yaml v0.2.0: EN_CAMINO (ya lo retiró) y CANCELADO se suman en la Fase 11. */
+  estado: 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
   repartidor: PosicionRepartidor | null;
   entrega: Punto & { calle: string };
   eta: { distancia_m: number; duracion_s: number; fuente: 'OSRM' | 'ESTIMADA' } | null;

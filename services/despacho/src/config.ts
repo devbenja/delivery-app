@@ -23,6 +23,10 @@ export interface AppConfig {
   reintentoMs: number;
   maxIntentos: number;
   reconexionMs: number;
+  /** Cada cuánto el trabajador de la outbox de Redis publica los eventos pendientes. */
+  outboxPollMs: number;
+  /** Apagarlo sirve para los tests (simula un servicio que se cae antes de publicar). */
+  outboxHabilitada: boolean;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -50,5 +54,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     reintentoMs: Number(env.REINTENTO_MS ?? 5_000),
     maxIntentos: Number(env.MAX_INTENTOS ?? 3),
     reconexionMs: Number(env.RECONEXION_MS ?? 2_000),
+    outboxPollMs: Number(env.OUTBOX_POLL_MS ?? 1_000),
+    outboxHabilitada: env.OUTBOX_HABILITADA !== "false",
   };
 }

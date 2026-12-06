@@ -44,6 +44,23 @@ describe('api del repartidor', () => {
     expect(await crearApi('t', BASE).miAsignacion()).toBeNull();
   });
 
+  it('marcarRetirado y marcarEntregado usan PUT /pedidos/{id}/retirado|entregado', async () => {
+    const fetchFalso = vi.fn(async () => respuesta(204));
+    vi.stubGlobal('fetch', fetchFalso);
+    const api = crearApi('t', BASE);
+
+    await api.marcarRetirado('p-1');
+    await api.marcarEntregado('p-1');
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(1, `${BASE}/pedidos/p-1/retirado`, expect.objectContaining({ method: 'PUT' }));
+    expect(fetchFalso).toHaveBeenNthCalledWith(2, `${BASE}/pedidos/p-1/entregado`, expect.objectContaining({ method: 'PUT' }));
+  });
+
+  it('retirar antes de que el comercio lo marque listo → ErrorApi 409', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => respuesta(409, { title: 'Paso inválido', status: 409, detail: 'El comercio todavía no lo marcó listo' })));
+    await expect(crearApi('t', BASE).marcarRetirado('p')).rejects.toEqual(expect.objectContaining({ status: 409 }));
+  });
+
   it('401 → SesionVencida; otros errores → ErrorApi con el detalle del Problem Details', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respuesta(401)));
     await expect(crearApi('t', BASE).marcarEntregado('p')).rejects.toBeInstanceOf(SesionVencida);

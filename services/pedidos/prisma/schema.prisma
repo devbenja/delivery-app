@@ -48,6 +48,8 @@ model Pedido {
   @@index([clienteId])
   // El barrido de vencimientos busca por estado y plazo.
   @@index([estado, vencePagoEn])
+  // Los pedidos en curso de un comercio (GET /pedidos/activos), del más viejo al más nuevo.
+  @@index([comercioId, estado, creadoEn])
   @@map("pedidos")
 }
 

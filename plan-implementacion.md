@@ -247,12 +247,12 @@
 
 **Objetivo:** Que cada pedido recorra todos sus estados de verdad, desde que se paga hasta que llega a la puerta, y que cada servicio sepa en qué etapa está.
 
-- [ ] Concepto explicado: *¿Qué es una máquina de estados y por qué es como un semáforo que nunca puede saltarse un color?*
-- [ ] Tabla de transiciones permitidas en `pedidos` (`CONFIRMADO → EN_PREPARACION → LISTO_PARA_RETIRO → EN_CAMINO → ENTREGADO`) con rechazo de cualquier salto inválido.
-- [ ] El comercio acepta o rechaza el pedido, lo marca "en preparación" y "listo para retirar" desde su panel (contratos OpenAPI primero).
-- [ ] El rechazo del comercio dispara la compensación de la saga: reembolso en `pagos` y devolución del stock en `catalogo`.
-- [ ] `despacho` publica `pedido.retirado.v1` y `pedido.entregado.v1` con Outbox; `pedidos` los consume y actualiza el estado.
-- [ ] Las apps del cliente y del repartidor muestran el estado real del pedido en lugar de deducirlo.
+- [x] Concepto explicado: *¿Qué es una máquina de estados y por qué es como un semáforo que nunca puede saltarse un color?* (ver `docs/adr/006-ciclo-de-vida-del-pedido.md`)
+- [x] Tabla de transiciones permitidas en `pedidos` (`CONFIRMADO → EN_PREPARACION → LISTO_PARA_RETIRO → EN_CAMINO → ENTREGADO`) con rechazo de cualquier salto inválido.
+- [x] El comercio acepta o rechaza el pedido, lo marca "en preparación" y "listo para retirar" desde su panel (contratos OpenAPI primero), en el tablero "Pedidos en curso" (`GET /pedidos/activos`).
+- [x] El rechazo del comercio dispara la compensación de la saga: reembolso en `pagos` y devolución del stock en `catalogo`.
+- [x] `despacho` publica `pedido.retirado.v1` y `pedido.entregado.v1` con Outbox (en Redis, con un script Lua atómico); `pedidos` los consume y actualiza el estado.
+- [x] Las apps del cliente y del repartidor muestran el estado real del pedido en lugar de deducirlo.
 
 > **¿Qué aprenderás en esta fase?**
 > Modelar reglas de negocio como estados y transiciones explícitas, y mantener varios servicios de acuerdo sobre la misma entidad.
@@ -281,7 +281,7 @@
 - [ ] Concepto explicado: *¿Qué es la paginación por cursor y por qué es como un marcapáginas en lugar de contar páginas desde el inicio?*
 - [ ] Endpoints de lista en `pedidos` filtrados por rol (cliente: los suyos; comercio: los de su negocio), con filtros por estado y fecha.
 - [ ] Pantalla "Mis pedidos" en la app del cliente, con el detalle y la opción de volver a pedir.
-- [ ] Sección "Pedidos" del panel del comercio: activos por etapa y resumen del día (cantidad y total vendido).
+- [ ] Panel del comercio: historial de pedidos (entregados y cancelados) y resumen del día (cantidad y total vendido). Los activos por etapa ya están desde la Fase 11.
 
 > **¿Qué aprenderás en esta fase?**
 > Consultar grandes volúmenes de datos de forma eficiente y estable, con índices pensados para cada consulta.

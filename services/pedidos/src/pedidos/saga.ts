@@ -6,8 +6,9 @@ import { PedidosService } from './pedidos.service';
 
 const catalogo = contratoEventos('catalogo.asyncapi.yaml');
 const pagos = contratoEventos('pagos.asyncapi.yaml');
+const despacho = contratoEventos('despacho.asyncapi.yaml');
 
-/** Cola `pedidos.saga` (contracts/events/pedidos.asyncapi.yaml): lo que responden catálogo y pagos. */
+/** Cola `pedidos.saga` (contracts/events/pedidos.asyncapi.yaml): lo que responden catálogo, pagos y despacho. */
 export const consumidorSaga: Provider = {
   provide: ConsumidorEventos,
   inject: [APP_CONFIG, PedidosService],
@@ -20,6 +21,9 @@ export const consumidorSaga: Provider = {
         'stock.reservado.v1': { validar: (e) => catalogo.validar('StockReservadoEvento', e), manejar: (e) => pedidos.stockReservado(e) },
         'stock.rechazado.v1': { validar: (e) => catalogo.validar('StockRechazadoEvento', e), manejar: (e) => pedidos.stockRechazado(e) },
         'pago.aprobado.v1': { validar: (e) => pagos.validar('PagoAprobadoEvento', e), manejar: (e) => pedidos.pagoAprobado(e) },
+        // v0.4.0: el resto del viaje lo cuenta despacho.
+        'pedido.retirado.v1': { validar: (e) => despacho.validar('PedidoRetiradoEvento', e), manejar: (e) => pedidos.pedidoRetirado(e) },
+        'pedido.entregado.v1': { validar: (e) => despacho.validar('PedidoEntregadoEvento', e), manejar: (e) => pedidos.pedidoEntregado(e) },
       },
     }),
 };

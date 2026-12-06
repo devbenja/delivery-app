@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -11,13 +11,36 @@ info:
 
     Quién puede qué:
 
-    | Operación | CLIENTE | ADMIN | COMERCIO / REPARTIDOR |
-    |---|---|---|---|
-    | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 |
-    | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | todos | 403 (hasta que existan sus relaciones con el pedido) |
-    | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 |
+    | Operación | CLIENTE | COMERCIO | ADMIN | REPARTIDOR |
+    |---|---|---|---|---|
+    | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 | 403 |
+    | `GET /pedidos/activos` (v0.4.0) | 403 | los de su negocio | 403 | 403 |
+    | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | solo los de su negocio (v0.4.0); ajenos → 404 | todos | 403 |
+    | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
+    | `POST /pedidos/{pedidoId}/aceptar`, `/rechazar`, `/listo` (v0.4.0) | 403 | solo los de su negocio; ajenos → 404 | 403 | 403 |
 
     Un pedido ajeno responde **404 y no 403**: así no se revela que ese id existe.
+
+    El ciclo de vida completo (v0.4.0) es una **máquina de estados**: cada estado solo puede pasar a los
+    que indica la tabla, y cualquier otro salto se rechaza con 409.
+
+    ```text
+    CREADO ─► PENDIENTE_PAGO ─► CONFIRMADO ─aceptar─► EN_PREPARACION ─listo─► LISTO_PARA_RETIRO
+      │             │               │                                              │
+      └─────────────┴──► CANCELADO ◄┘ rechazar (RECHAZADO_POR_COMERCIO)            │ el repartidor lo retira
+                                                                                   ▼ (pedido.retirado.v1)
+                                                        ENTREGADO ◄─pedido.entregado.v1── EN_CAMINO
+    ```
+
+    | Desde | Puede pasar a |
+    |---|---|
+    | `CREADO` | `PENDIENTE_PAGO`, `CANCELADO` |
+    | `PENDIENTE_PAGO` | `CONFIRMADO`, `CANCELADO` |
+    | `CONFIRMADO` | `EN_PREPARACION`, `CANCELADO` |
+    | `EN_PREPARACION` | `LISTO_PARA_RETIRO` |
+    | `LISTO_PARA_RETIRO` | `EN_CAMINO` |
+    | `EN_CAMINO` | `ENTREGADO` |
+    | `ENTREGADO`, `CANCELADO` | (ninguno: son finales) |
 
     Convenciones:
     - Los montos son **enteros en centavos** (`1250` = 12,50) para evitar errores de redondeo de los decimales.
@@ -152,7 +175,122 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problema'
 
+  /pedidos/activos:
+    get:
+      operationId: listarPedidosActivos
+      summary: Los pedidos en curso del comercio (v0.4.0)
+      description: |
+        Solo el rol `COMERCIO`: devuelve los pedidos de su negocio que ya se pagaron y todavía no se
+        entregaron (`CONFIRMADO`, `EN_PREPARACION`, `LISTO_PARA_RETIRO`, `EN_CAMINO`), del más viejo al
+        más nuevo, hasta 100. El historial completo, con paginación, no es parte de esta versión.
+      tags: [pedidos]
+      responses:
+        '200':
+          description: Pedidos en curso
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [pedidos]
+                properties:
+                  pedidos:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Pedido'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /pedidos/{pedidoId}/aceptar:
+    post:
+      operationId: aceptarPedido
+      summary: El comercio acepta el pedido y empieza a prepararlo (v0.4.0)
+      description: |
+        `CONFIRMADO → EN_PREPARACION`. Solo el comercio del pedido. Repetirlo sobre un pedido que ya está
+        `EN_PREPARACION` devuelve 200 con el mismo pedido (idempotente); desde cualquier otro estado → 409.
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '200':
+          $ref: '#/components/responses/PedidoActualizado'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/TransicionInvalida'
+
+  /pedidos/{pedidoId}/rechazar:
+    post:
+      operationId: rechazarPedido
+      summary: El comercio rechaza un pedido pagado (v0.4.0)
+      description: |
+        `CONFIRMADO → CANCELADO` con motivo `RECHAZADO_POR_COMERCIO`. Solo el comercio del pedido y solo
+        antes de aceptarlo. Publica `pedido.cancelado.v1` (outbox) y la saga compensa: pagos reembolsa el
+        cobro, catálogo devuelve el stock y despacho libera al repartidor.
+
+        Repetirlo sobre un pedido ya rechazado devuelve 200 con el mismo pedido; desde otro estado → 409.
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '200':
+          $ref: '#/components/responses/PedidoActualizado'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/TransicionInvalida'
+
+  /pedidos/{pedidoId}/listo:
+    post:
+      operationId: marcarPedidoListo
+      summary: El comercio terminó de prepararlo y se puede retirar (v0.4.0)
+      description: |
+        `EN_PREPARACION → LISTO_PARA_RETIRO`. Solo el comercio del pedido. Publica `pedido.listo.v1`
+        (outbox): recién entonces despacho deja que el repartidor lo retire.
+
+        Repetirlo sobre un pedido que ya está `LISTO_PARA_RETIRO` devuelve 200; desde otro estado → 409.
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '200':
+          $ref: '#/components/responses/PedidoActualizado'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/TransicionInvalida'
+
 components:
+  parameters:
+    PedidoId:
+      name: pedidoId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -290,14 +428,15 @@ components:
     EstadoPedido:
       type: string
       description: |
-        Ciclo de vida del pedido. Con la saga (v0.3.0) se alcanzan `CREADO`, `PENDIENTE_PAGO`, `CONFIRMADO`
-        y `CANCELADO`; la entrega la sigue despacho (`GET /api/pedidos/{id}/seguimiento`).
+        Ciclo de vida del pedido. Desde v0.4.0 se alcanzan todos: las transiciones permitidas están en la
+        tabla de la descripción general. La posición del repartidor la sigue despacho
+        (`GET /api/pedidos/{id}/seguimiento`).
       enum: [CREADO, PENDIENTE_PAGO, CONFIRMADO, EN_PREPARACION, LISTO_PARA_RETIRO, EN_CAMINO, ENTREGADO, CANCELADO]
 
     MotivoCancelacion:
       type: string
-      description: Igual que en contracts/events/pedidos.asyncapi.yaml.
-      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO]
+      description: Igual que en contracts/events/pedidos.asyncapi.yaml. `RECHAZADO_POR_COMERCIO` desde v0.4.0.
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
 
     Problema:
       type: object
@@ -354,8 +493,20 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problema'
+    PedidoActualizado:
+      description: El pedido con su nuevo estado (o el mismo, si la operación se repitió)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Pedido'
+    TransicionInvalida:
+      description: La máquina de estados no permite ese paso desde el estado actual del pedido
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
     NoEncontrado:
-      description: No existe un pedido con ese id, o no es del cliente que pregunta
+      description: No existe un pedido con ese id, o no es del cliente (o del comercio) que pregunta
       content:
         application/problem+json:
           schema:

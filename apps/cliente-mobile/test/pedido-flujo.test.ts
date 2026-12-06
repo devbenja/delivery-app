@@ -17,6 +17,8 @@ describe('flujo del pedido', () => {
     }
     expect(textoMotivo('SIN_STOCK')).toMatch(/agot/i);
     expect(textoMotivo(null)).toMatch(/cancel/i);
+    // Fase 11: si el comercio lo rechaza ya está pagado, así que hay que decir que se devuelve el dinero.
+    expect(textoMotivo('RECHAZADO_POR_COMERCIO')).toMatch(/devol/i);
   });
 
   it('explica los rechazos de tarjeta', () => {

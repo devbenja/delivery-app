@@ -1,11 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Usuario } from './src/api';
+import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Pedido, type Usuario } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
-import { conPosicion } from './src/seguimiento-estado';
+import { textoMotivo } from './src/pedido-flujo';
+import { conPosicion, momentoDelPedido, type ClaveMomento } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
@@ -126,10 +127,16 @@ function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vi
   }
 }
 
-const ESTADO: Record<SeguimientoInicial['estado'], { icono: string; titulo: string; detalle: string; fondo: string }> = {
-  BUSCANDO_REPARTIDOR: { icono: '🔎', titulo: 'Buscando repartidor', detalle: 'La cocina ya está preparando tu pedido.', fondo: color.aviso50 },
-  ASIGNADO: { icono: '🛵', titulo: 'Tu pedido está en camino', detalle: 'Síguelo en el mapa en tiempo real.', fondo: color.marca50 },
-  ENTREGADO: { icono: '✅', titulo: '¡Entregado!', detalle: 'Buen provecho. Gracias por pedir con Antojo.', fondo: color.exito50 },
+/** Cada cuánto se mira el estado del pedido (la cocina) en el mapa: lo cambia el comercio a mano, no hace falta más seguido. */
+const INTERVALO_PEDIDO_MS = 5_000;
+
+const ASPECTO: Record<ClaveMomento, { icono: string; fondo: string }> = {
+  esperando_comercio: { icono: '🧾', fondo: color.aviso50 },
+  cocinando: { icono: '👨‍🍳', fondo: color.aviso50 },
+  listo: { icono: '🛍️', fondo: color.exito50 },
+  en_camino: { icono: '🛵', fondo: color.marca50 },
+  entregado: { icono: '✅', fondo: color.exito50 },
+  cancelado: { icono: '✕', fondo: color.peligro50 },
 };
 
 const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'aviso' | 'neutro' }> = {
@@ -142,6 +149,7 @@ const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'avis
 function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion; pedidoId: string; alVolver: () => void; alVencer: () => void }) {
   const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
   const [foto, setFoto] = useState<SeguimientoInicial | null>(null);
+  const [pedido, setPedido] = useState<Pedido | null>(null);
   const [conexion, setConexion] = useState<EstadoSeguimiento>('conectando');
   const [error, setError] = useState<string | null>(null);
 
@@ -165,6 +173,24 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
     return s.cerrar;
   }, [pedidoId, sesion.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // El estado del pedido (acepta, cocina, listo) lo cambia el comercio en pedidos, no en despacho: se pregunta aparte.
+  const terminado = pedido?.estado === 'ENTREGADO' || pedido?.estado === 'CANCELADO';
+  useEffect(() => {
+    if (terminado) return;
+    let activo = true;
+    const mirar = () =>
+      api
+        .pedido(pedidoId)
+        .then((p) => activo && setPedido(p))
+        .catch((err) => err instanceof SesionVencida && alVencer());
+    mirar();
+    const timer = setInterval(mirar, INTERVALO_PEDIDO_MS);
+    return () => {
+      activo = false;
+      clearInterval(timer);
+    };
+  }, [api, pedidoId, terminado]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Estado y ETA: se recalculan en el servidor, así que se piden cada 30 s (no hace falta más seguido).
   useEffect(() => {
     let activo = true;
@@ -182,8 +208,8 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
     };
   }, [api, pedidoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Apenas se asigna el repartidor, se pide la foto completa para mostrar la ETA sin esperar 30 s.
-  const asignadoSinEta = foto?.estado === 'ASIGNADO' && !foto.eta;
+  // Apenas se asigna el repartidor (o sale con el pedido), se pide la foto completa para mostrar la ETA sin esperar 30 s.
+  const asignadoSinEta = (foto?.estado === 'ASIGNADO' || foto?.estado === 'EN_CAMINO') && !foto.eta;
   useEffect(() => {
     if (!asignadoSinEta) return;
     let activo = true;
@@ -197,8 +223,10 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
   }, [asignadoSinEta, api, pedidoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const datosMapa = useMemo(() => (foto ? { repartidor: foto.repartidor, entrega: foto.entrega } : null), [foto]);
-  const estado = foto ? ESTADO[foto.estado] : null;
-  const minutos = foto?.eta && foto.estado === 'ASIGNADO' ? Math.max(1, Math.round(foto.eta.duracion_s / 60)) : null;
+  const momento = foto ? momentoDelPedido(foto.estado, pedido?.estado ?? null) : null;
+  const estado = momento ? { ...momento, ...ASPECTO[momento.clave] } : null;
+  if (estado && momento?.clave === 'cancelado' && pedido) estado.detalle = textoMotivo(pedido.motivo_cancelacion);
+  const minutos = foto?.eta && momento?.conEta ? Math.max(1, Math.round(foto.eta.duracion_s / 60)) : null;
 
   return (
     <View style={{ flex: 1 }}>
@@ -232,7 +260,7 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
                 </View>
               )}
             </View>
-            {foto.eta && foto.estado === 'ASIGNADO' && (
+            {foto.eta && momento?.conEta && (
               <Text style={[texto.pequeno, numeros]}>
                 A {(foto.eta.distancia_m / 1000).toFixed(1)} km{foto.eta.fuente === 'ESTIMADA' ? ' · tiempo estimado' : ' · según el tránsito de Managua'}
               </Text>

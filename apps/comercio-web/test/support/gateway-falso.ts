@@ -1,5 +1,5 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos
-// (usuarios, catalogo, notificaciones) y anota cada llamada para que el test la revise.
+// (usuarios, catalogo, notificaciones, pedidos v0.4.0) y anota cada llamada para que el test la revise.
 
 export interface Llamada {
   metodo: string;
@@ -29,6 +29,24 @@ export interface AvisoFalso {
   pedido_id: string;
   creado_en: string;
   leida_en: string | null;
+}
+
+export type EstadoPedido = 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO_PARA_RETIRO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
+
+export interface PedidoFalso {
+  id: string;
+  cliente_id: string;
+  comercio_id: string;
+  estado: EstadoPedido;
+  items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
+  total_centavos: number;
+  moneda: string;
+  direccion_entrega: { calle: string; referencia?: string; lat: number; lng: number };
+  notas: string | null;
+  motivo_cancelacion: string | null;
+  vence_pago_en: string;
+  creado_en: string;
+  actualizado_en: string;
 }
 
 export const COMERCIO = {
@@ -70,6 +88,33 @@ export function aviso(mensaje: string): AvisoFalso {
   };
 }
 
+/** Un pedido pagado (CONFIRMADO) del comercio, con ítems `[nombre, cantidad, precio]`. */
+export function pedido(items: [string, number, number][], { calle = 'Altamira, de la Vicky 2c al lago', notas = null as string | null, haceMin = 3 } = {}): PedidoFalso {
+  const creado = new Date(Date.now() - haceMin * 60_000).toISOString();
+  return {
+    id: nuevoId(),
+    cliente_id: nuevoId(),
+    comercio_id: COMERCIO.id,
+    estado: 'CONFIRMADO',
+    items: items.map(([nombre, cantidad, precio]) => ({ producto_id: nuevoId(), nombre, cantidad, precio_unitario_centavos: precio })),
+    total_centavos: items.reduce((s, [, c, p]) => s + c * p, 0),
+    moneda: 'NIO',
+    direccion_entrega: { calle, lat: 12.12, lng: -86.25 },
+    notas,
+    motivo_cancelacion: null,
+    vence_pago_en: creado,
+    creado_en: creado,
+    actualizado_en: creado,
+  };
+}
+
+/** La máquina de estados de contracts/api/pedidos.openapi.yaml v0.4.0, para las acciones del comercio. */
+const ACCIONES: Record<string, { desde: EstadoPedido; a: EstadoPedido; motivo?: string }> = {
+  aceptar: { desde: 'CONFIRMADO', a: 'EN_PREPARACION' },
+  rechazar: { desde: 'CONFIRMADO', a: 'CANCELADO', motivo: 'RECHAZADO_POR_COMERCIO' },
+  listo: { desde: 'EN_PREPARACION', a: 'LISTO_PARA_RETIRO' },
+};
+
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -82,6 +127,7 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
   const estado = {
     productos: [] as ProductoFalso[],
     avisos: [] as AvisoFalso[],
+    pedidos: [] as PedidoFalso[],
     llamadas: [] as Llamada[],
     /** Si es true, todo lo que pide token responde 401 (sesión vencida). */
     tokenVencido: false,
@@ -123,6 +169,20 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
         estado.productos = estado.productos.filter((x) => x !== p);
         return json(204);
       }
+    }
+    if (metodo === 'GET' && url === '/api/pedidos/activos') {
+      const activos = estado.pedidos.filter((p) => ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'].includes(p.estado));
+      return json(200, { pedidos: [...activos].sort((a, b) => a.creado_en.localeCompare(b.creado_en)) });
+    }
+    const accion = url.match(/^\/api\/pedidos\/([^/]+)\/(aceptar|rechazar|listo)$/);
+    if (metodo === 'POST' && accion) {
+      const p = estado.pedidos.find((x) => x.id === accion[1]);
+      if (!p) return problema(404, 'No encontrado');
+      const regla = ACCIONES[accion[2]];
+      const yaEstaba = p.estado === regla.a && (regla.motivo === undefined || p.motivo_cancelacion === regla.motivo);
+      if (!yaEstaba && p.estado !== regla.desde) return problema(409, `El pedido está ${p.estado}`);
+      Object.assign(p, { estado: regla.a, motivo_cancelacion: regla.motivo ?? p.motivo_cancelacion, actualizado_en: new Date().toISOString() });
+      return json(200, p);
     }
     if (metodo === 'GET' && url.startsWith('/api/notificaciones?')) {
       const noLeidas = estado.avisos.filter((a) => a.leida_en === null);
