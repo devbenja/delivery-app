@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 9,
-  "phase_title": "Fase 9 — Observabilidad (Rastrear un pedido con lupa)",
-  "last_updated": "2026-12-06T05:46:41Z",
+  "current_phase": 10,
+  "phase_title": "Fase 10 — Diseño profesional de las interfaces",
+  "last_updated": "2026-12-06T07:15:54Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Seguir un pedido con pnpm traza <número de pedido>",
-      "status_label": "Fase 9 lista",
-      "dialog_bubble": "Con el número de guía, nada se pierde."
+      "current_task": "Probar el nuevo diseño con pnpm dev",
+      "status_label": "Fase 10 lista",
+      "dialog_bubble": "Ahora sí parece un producto real."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 9 verificada: 13/13 mutaciones y prueba real con pnpm traza",
-      "status_label": "Fase 9 verificada",
-      "dialog_bubble": "Cada servicio escanea la etiqueta."
+      "current_task": "Fase 10 verificada: 92 tests de las apps y prueba visual de las tres interfaces",
+      "status_label": "Fase 10 verificada",
+      "dialog_bubble": "Un uniforme para toda la franquicia."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "OpenTelemetry, logs JSON y pnpm traza en todos los servicios",
-      "status_label": "Fase 9 lista",
-      "dialog_bubble": "Un log, una línea JSON."
+      "current_task": "Panel, app del cliente y app del repartidor rediseñados con los tokens",
+      "status_label": "Fase 10 lista",
+      "dialog_bubble": "Naranja solo para lo importante."
     }
   },
   "tasks": [
@@ -570,16 +570,58 @@
     },
     {
       "id": "t-077",
-      "title": "Checkpoint: explicar la Fase 9 y decidir si pasar a la Fase 10",
+      "title": "Checkpoint: explicar la Fase 9 y decidir el tema de la Fase 10",
       "phase": 9,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-078",
+      "title": "Sistema de diseño: tokens de color, tipografía, espacios y sombras (docs/diseno.md)",
+      "phase": 10,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-079",
+      "title": "Panel del comercio: barra lateral, indicadores, tabla del menú con búsqueda y filtros",
+      "phase": 10,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-080",
+      "title": "App del cliente: portada, menú con carrito, pago por pasos y seguimiento",
+      "phase": 10,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-081",
+      "title": "App del repartidor: estado de conexión y pedido por etapas",
+      "phase": 10,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-082",
+      "title": "Tests de la lógica nueva y prueba visual en el navegador",
+      "phase": 10,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-083",
+      "title": "Checkpoint: explicar la Fase 10 y decidir el siguiente paso",
+      "phase": 10,
       "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Todas las suites en verde; un pedido real se sigue de punta a punta con pnpm traza; X-Trace-Id en todas las respuestas.",
-    "condition_pedagogic": "Fase sin preguntas intermedias: la explicación va al final y solo se pregunta si pasar a la siguiente fase.",
+    "condition_technical": "Suites de las apps en verde, typecheck limpio y prueba visual de las tres interfaces.",
+    "condition_pedagogic": "Fase sin preguntas intermedias: la explicación va al final.",
     "passed": false,
-    "phase": 9
+    "phase": 10
   }
 }

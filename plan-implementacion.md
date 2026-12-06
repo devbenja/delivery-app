@@ -226,6 +226,19 @@
 > **¿Qué aprenderás en esta fase?**
 > Monitoreo y depuración profesional de sistemas distribuidos en producción.
 
+### Fase 10 — Diseño profesional de las interfaces
+
+**Objetivo:** Que el panel del comercio, la app del cliente y la del repartidor se vean y se usen como un producto real, con una identidad visual común.
+
+- [x] Concepto explicado: *¿Qué es un sistema de diseño (design tokens) y por qué es como el uniforme de una franquicia?*
+- [x] Sistema de diseño compartido: colores, tipografía, espacios, radios y sombras.
+- [x] Rediseño del panel del comercio: navegación lateral, indicadores, tabla del menú con búsqueda y filtros.
+- [x] Rediseño de la app del cliente: portada de comercios, menú con carrito, pago por pasos y seguimiento en el mapa.
+- [x] Rediseño de la app del repartidor: estado de conexión y pedido asignado por etapas.
+
+> **¿Qué aprenderás en esta fase?**
+> Diseño de interfaces consistente entre web y móvil, y cómo separar la identidad visual del código de cada pantalla.
+
 ---
 
 ## 5. Criterio de Avance

@@ -1,18 +1,36 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { SesionVencida, type Api, type Producto } from '../api';
 import { formatearPrecio, MONEDA, parsearPrecio, precioEditable } from '../dinero';
+import { iconoProducto, POCO_STOCK, tonoDe } from '../visual';
+import { IconoAlerta, IconoBasura, IconoBuscar, IconoMas, IconoMenos, IconoMenu } from './Iconos';
 
 interface Props {
   api: Api;
   comercioId: string;
   alVencer: () => void;
+  /** El menú cambió (cargó, se editó, se agregó o quitó algo): para el resumen del panel. */
+  alCambiar?: (productos: Producto[]) => void;
 }
+
+type Filtro = 'todos' | 'disponibles' | 'agotados';
 
 const porNombre = (a: Producto, b: Producto) => a.nombre.localeCompare(b.nombre);
 
-export function Productos({ api, comercioId, alVencer }: Props) {
+const normalizar = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+
+export function Productos({ api, comercioId, alVencer, alCambiar }: Props) {
   const [productos, setProductos] = useState<Producto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState<Filtro>('todos');
+
+  useEffect(() => {
+    if (productos) alCambiar?.(productos);
+  }, [productos, alCambiar]);
 
   /** Corre una llamada al gateway y traduce sus errores a un mensaje en pantalla. Devuelve si salió bien. */
   async function intentar(accion: () => Promise<void>): Promise<boolean> {
@@ -70,40 +88,114 @@ export function Productos({ api, comercioId, alVencer }: Props) {
       setProductos((lista) => [...(lista ?? []), creado].sort(porNombre));
     });
 
+  const texto = normalizar(busqueda.trim());
+  const visibles = (productos ?? []).filter(
+    (p) =>
+      (filtro === 'todos' || (filtro === 'disponibles' ? p.stock > 0 : p.stock === 0)) && (!texto || normalizar(p.nombre).includes(texto)),
+  );
+  const cuenta = (f: Filtro) => (productos ?? []).filter((p) => f === 'todos' || (f === 'disponibles' ? p.stock > 0 : p.stock === 0)).length;
+
   return (
-    <section aria-labelledby="productos-titulo" className="rounded-2xl bg-white p-5 shadow">
-      <h2 id="productos-titulo" className="mb-4 text-lg font-bold text-slate-800">
-        Mis productos
-      </h2>
+    <section aria-labelledby="productos-titulo" className="overflow-hidden rounded-lg border border-tinta-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-tinta-200 px-5 py-4">
+        <div>
+          <h2 id="productos-titulo" className="text-lg font-bold text-tinta-900">
+            Mis productos
+          </h2>
+          <p className="text-sm text-tinta-500">Precio y stock se ven al instante en la app del cliente.</p>
+        </div>
+        <label className="relative w-full sm:w-64">
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-tinta-500">
+            <IconoBuscar tamano={17} />
+          </span>
+          <input
+            type="search"
+            aria-label="Buscar producto"
+            placeholder="Buscar producto…"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full rounded-sm border border-tinta-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-marca-500 focus:outline-none focus:ring-4 focus:ring-marca-100"
+          />
+        </label>
+      </div>
+
+      <div role="group" aria-label="Filtrar productos" className="flex gap-1 overflow-x-auto border-b border-tinta-200 px-5 pt-3">
+        {(
+          [
+            ['todos', 'Todos'],
+            ['disponibles', 'Disponibles'],
+            ['agotados', 'Agotados'],
+          ] as const
+        ).map(([valor, nombre]) => (
+          <button
+            key={valor}
+            onClick={() => setFiltro(valor)}
+            aria-pressed={filtro === valor}
+            className={`-mb-px flex items-center gap-2 border-b-2 px-3 pb-3 text-sm font-semibold transition ${
+              filtro === valor ? 'border-marca-500 text-tinta-900' : 'border-transparent text-tinta-500 hover:text-tinta-900'
+            }`}
+          >
+            {nombre}
+            <span className={`rounded-full px-1.5 text-xs tabular-nums ${filtro === valor ? 'bg-marca-50 text-marca-700' : 'bg-tinta-100 text-tinta-500'}`}>
+              {cuenta(valor)}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {error && (
-        <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="mx-5 mt-4 flex items-start gap-2 rounded-sm bg-peligro-50 px-3 py-2.5 text-sm font-medium text-peligro-500">
+          <IconoAlerta tamano={17} className="mt-px shrink-0" />
           {error}
         </p>
       )}
-      {productos === null && !error && <p className="text-sm text-slate-500">Cargando…</p>}
-      {productos?.length === 0 && <p className="text-sm text-slate-500">Todavía no tienes productos.</p>}
+
+      {productos === null && !error && (
+        <div className="flex flex-col gap-3 p-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-14 animate-pulse rounded-md bg-tinta-100" />
+          ))}
+        </div>
+      )}
+
+      {productos?.length === 0 && (
+        <div className="flex flex-col items-center px-6 py-12 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-marca-50 text-marca-500">
+            <IconoMenu tamano={26} />
+          </span>
+          <p className="mt-4 font-bold text-tinta-900">Todavía no tienes productos.</p>
+          <p className="mt-1 text-sm text-tinta-500">Agrega el primero con el formulario de abajo.</p>
+        </div>
+      )}
+
       {productos && productos.length > 0 && (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs uppercase text-slate-500">
-              <th className="py-2">Producto</th>
-              <th>Precio</th>
-              <th>Stock</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {productos.map((p) => (
-              <FilaProducto
-                key={p.id}
-                producto={p}
-                alCambiarStock={(delta) => void cambiarStock(p, delta)}
-                alCambiarPrecio={(texto) => void cambiarPrecio(p, texto)}
-                alQuitar={() => void quitar(p)}
-              />
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="bg-fondo text-left text-[11px] font-bold uppercase tracking-wider text-tinta-500">
+                <th className="py-3 pl-5 pr-3">Producto</th>
+                <th className="px-3 py-3">Estado</th>
+                <th className="px-3 py-3">Precio</th>
+                <th className="px-3 py-3">Stock</th>
+                <th className="py-3 pl-3 pr-5">
+                  <span className="sr-only">Acciones</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-tinta-200">
+              {visibles.map((p) => (
+                <FilaProducto
+                  key={p.id}
+                  producto={p}
+                  alCambiarStock={(delta) => void cambiarStock(p, delta)}
+                  alCambiarPrecio={(texto) => void cambiarPrecio(p, texto)}
+                  alQuitar={() => void quitar(p)}
+                />
+              ))}
+            </tbody>
+          </table>
+          {visibles.length === 0 && <p className="px-5 py-10 text-center text-sm text-tinta-500">Ningún producto coincide con la búsqueda.</p>}
+        </div>
       )}
       <FormularioNuevo alAgregar={agregar} alError={setError} />
     </section>
@@ -121,49 +213,86 @@ function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar }
   const [precio, setPrecio] = useState(precioEditable(p.precio_centavos));
   // Si el precio cambia desde el servidor, el campo muestra el valor nuevo.
   useEffect(() => setPrecio(precioEditable(p.precio_centavos)), [p.precio_centavos]);
+  const cambiado = precio !== precioEditable(p.precio_centavos);
+  const poco = p.stock > 0 && p.stock <= POCO_STOCK;
 
-  const boton = 'h-7 w-7 rounded-full bg-slate-100 font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40';
+  const paso =
+    'grid h-8 w-8 place-items-center rounded-full text-tinta-700 transition hover:bg-white hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none';
   return (
-    <tr className="border-t border-slate-100">
-      <td className="py-2 font-medium text-slate-800">
-        {p.nombre}
-        {!p.disponible && <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">Sin stock</span>}
-      </td>
-      <td>
-        <div className="flex items-center gap-2">
-          <span className="w-20">{formatearPrecio(p.precio_centavos)}</span>
-          <input
-            aria-label={`Precio de ${p.nombre}`}
-            inputMode="decimal"
-            value={precio}
-            onChange={(e) => setPrecio(e.target.value)}
-            className="w-20 rounded border border-slate-300 px-2 py-1"
-          />
-          <button
-            aria-label={`Guardar precio de ${p.nombre}`}
-            onClick={() => alCambiarPrecio(precio)}
-            className="rounded bg-slate-100 px-2 py-1 text-xs hover:bg-slate-200"
-          >
-            Guardar
-          </button>
+    <tr className="transition hover:bg-fondo/70">
+      <td className="min-w-52 py-3 pl-5 pr-3">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-2xl" style={{ backgroundColor: tonoDe(p.nombre) }} aria-hidden="true">
+            {iconoProducto(p.nombre)}
+          </span>
+          <span className="font-semibold text-tinta-900">{p.nombre}</span>
         </div>
       </td>
-      <td>
-        <div className="flex items-center gap-2">
-          <button aria-label={`Restar uno a ${p.nombre}`} disabled={p.stock === 0} onClick={() => alCambiarStock(-1)} className={boton}>
-            −
+      <td className="px-3 py-3">
+        {p.disponible ? (
+          <span
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${
+              poco ? 'bg-aviso-50 text-aviso-500' : 'bg-exito-50 text-exito-500'
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${poco ? 'bg-aviso-500' : 'bg-exito-500'}`} />
+            {poco ? 'Poco stock' : 'Disponible'}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-tinta-100 px-2.5 py-1 text-xs font-bold text-tinta-500">
+            <span className="h-1.5 w-1.5 rounded-full bg-tinta-500" />
+            Sin stock
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-3">
+        <div className="flex flex-col gap-1.5">
+          <span className="font-bold tabular-nums text-tinta-900">{formatearPrecio(p.precio_centavos)}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="flex items-center rounded-sm border border-tinta-300 bg-white focus-within:border-marca-500 focus-within:ring-4 focus-within:ring-marca-100">
+              <span className="pl-2 text-xs font-semibold text-tinta-500">C$</span>
+              <input
+                aria-label={`Precio de ${p.nombre}`}
+                inputMode="decimal"
+                value={precio}
+                onChange={(e) => setPrecio(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && alCambiarPrecio(precio)}
+                className="w-20 bg-transparent px-1.5 py-1 text-sm tabular-nums focus:outline-none"
+              />
+            </span>
+            <button
+              aria-label={`Guardar precio de ${p.nombre}`}
+              onClick={() => alCambiarPrecio(precio)}
+              className={`rounded-sm px-2.5 py-1 text-xs font-bold transition ${
+                cambiado ? 'bg-marca-500 text-white hover:bg-marca-600' : 'bg-tinta-100 text-tinta-500 hover:bg-tinta-200'
+              }`}
+            >
+              Guardar
+            </button>
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-3">
+        <div className={`inline-flex items-center gap-1 rounded-full p-1 ${poco ? 'bg-aviso-50' : 'bg-tinta-100'}`}>
+          <button aria-label={`Restar uno a ${p.nombre}`} disabled={p.stock === 0} onClick={() => alCambiarStock(-1)} className={paso}>
+            <IconoMenos tamano={16} />
           </button>
-          <span aria-label={`Stock de ${p.nombre}`} className="w-8 text-center">
+          <span aria-label={`Stock de ${p.nombre}`} className={`w-8 text-center font-bold tabular-nums ${poco ? 'text-aviso-500' : 'text-tinta-900'}`}>
             {p.stock}
           </span>
-          <button aria-label={`Sumar uno a ${p.nombre}`} onClick={() => alCambiarStock(1)} className={boton}>
-            +
+          <button aria-label={`Sumar uno a ${p.nombre}`} onClick={() => alCambiarStock(1)} className={paso}>
+            <IconoMas tamano={16} />
           </button>
         </div>
       </td>
-      <td className="text-right">
-        <button aria-label={`Quitar ${p.nombre}`} onClick={alQuitar} className="text-xs text-red-600 hover:underline">
-          Quitar
+      <td className="py-3 pl-3 pr-5 text-right">
+        <button
+          aria-label={`Quitar ${p.nombre}`}
+          title="Quitar del menú"
+          onClick={alQuitar}
+          className="grid h-9 w-9 place-items-center rounded-md text-tinta-500 transition hover:bg-peligro-50 hover:text-peligro-500"
+        >
+          <IconoBasura tamano={18} />
         </button>
       </td>
     </tr>
@@ -192,25 +321,34 @@ function FormularioNuevo({ alAgregar, alError }: FormularioProps) {
     setStock('');
   }
 
-  const campo = 'flex flex-col gap-1 text-xs font-medium text-slate-600';
-  const entrada = 'rounded border border-slate-300 px-2 py-1 text-sm';
+  const campo = 'flex flex-col gap-1.5 text-xs font-bold uppercase tracking-wider text-tinta-500';
+  const entrada =
+    'rounded-sm border border-tinta-300 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-tinta-900 focus:border-marca-500 focus:outline-none focus:ring-4 focus:ring-marca-100';
   return (
-    <form onSubmit={enviar} className="mt-5 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-4">
-      <label className={campo}>
-        Nombre
-        <input required maxLength={120} value={nombre} onChange={(e) => setNombre(e.target.value)} className={entrada} />
-      </label>
-      <label className={campo}>
-        Precio
-        <input required inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} className={`${entrada} w-24`} />
-      </label>
-      <label className={campo}>
-        Stock inicial
-        <input required inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} className={`${entrada} w-20`} />
-      </label>
-      <button type="submit" className="rounded-lg bg-orange-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-orange-700">
-        Agregar
-      </button>
+    <form onSubmit={enviar} className="border-t border-tinta-200 bg-fondo px-5 py-5">
+      <p className="mb-3 flex items-center gap-2 text-sm font-bold text-tinta-900">
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-marca-500 text-white">
+          <IconoMas tamano={14} />
+        </span>
+        Nuevo producto
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className={`${campo} min-w-48 flex-1`}>
+          Nombre
+          <input required maxLength={120} placeholder="ej. Vigorón" value={nombre} onChange={(e) => setNombre(e.target.value)} className={entrada} />
+        </label>
+        <label className={campo}>
+          Precio
+          <input required inputMode="decimal" placeholder="0.00" value={precio} onChange={(e) => setPrecio(e.target.value)} className={`${entrada} w-28`} />
+        </label>
+        <label className={campo}>
+          Stock inicial
+          <input required inputMode="numeric" placeholder="0" value={stock} onChange={(e) => setStock(e.target.value)} className={`${entrada} w-24`} />
+        </label>
+        <button type="submit" className="rounded-md bg-marca-500 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-marca-600">
+          Agregar
+        </button>
+      </div>
     </form>
   );
 }

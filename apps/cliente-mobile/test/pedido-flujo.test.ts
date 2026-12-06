@@ -1,5 +1,5 @@
 // Qué pantalla mostrar según el estado del pedido (la saga) y los textos para el cliente.
-import { BARRIOS_MANAGUA, formatearPrecio, IntentoDePago, nuevaClave, pantallaDelPedido, textoMotivo, textoRechazo, TARJETAS_DE_PRUEBA } from '../src/pedido-flujo';
+import { BARRIOS_MANAGUA, formatearPrecio, IntentoDePago, nuevaClave, pantallaDelPedido, pasoDelPedido, PASOS_DEL_PEDIDO, textoMotivo, textoRechazo, TARJETAS_DE_PRUEBA } from '../src/pedido-flujo';
 
 describe('flujo del pedido', () => {
   it('cada estado de la saga lleva a su pantalla', () => {
@@ -65,5 +65,22 @@ describe('intento de pago (Idempotency-Key)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('pasoDelPedido', () => {
+  it('ubica cada estado en una de las cuatro etapas que ve el cliente', () => {
+    expect(PASOS_DEL_PEDIDO).toEqual(['Reserva', 'Pago', 'Cocina', 'En camino']);
+    expect(pasoDelPedido('CREADO')).toBe(0);
+    expect(pasoDelPedido('PENDIENTE_PAGO')).toBe(1);
+    expect(pasoDelPedido('CONFIRMADO')).toBe(2);
+    expect(pasoDelPedido('EN_PREPARACION')).toBe(2);
+    expect(pasoDelPedido('LISTO_PARA_RETIRO')).toBe(2);
+    expect(pasoDelPedido('EN_CAMINO')).toBe(3);
+    expect(pasoDelPedido('ENTREGADO')).toBe(3);
+  });
+
+  it('un pedido cancelado no está en ninguna etapa', () => {
+    expect(pasoDelPedido('CANCELADO')).toBe(-1);
   });
 });

@@ -1,43 +1,166 @@
-// Piezas visuales compartidas por todas las pantallas.
-import { Pressable, StyleSheet, Text } from 'react-native';
+// Piezas visuales compartidas por todas las pantallas (docs/diseno.md).
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { color, espacio, radio, sombra, texto } from './tema';
+import { iconoProducto, tonoDe } from './visual';
+
+type Variante = 'principal' | 'secundario' | 'peligro' | 'fantasma';
 
 /** `etiqueta` es lo que lee un lector de pantalla cuando el texto solo no alcanza (por ejemplo "+"). */
-export function Boton({ texto, alTocar, deshabilitado, secundario, etiqueta }: { texto: string; alTocar: () => void; deshabilitado?: boolean; secundario?: boolean; etiqueta?: string }) {
+export function Boton({
+  texto: contenido,
+  alTocar,
+  deshabilitado,
+  variante = 'principal',
+  etiqueta,
+  chico,
+  estilo,
+}: {
+  texto: string;
+  alTocar: () => void;
+  deshabilitado?: boolean;
+  variante?: Variante;
+  etiqueta?: string;
+  chico?: boolean;
+  estilo?: StyleProp<ViewStyle>;
+}) {
   return (
     <Pressable
       onPress={alTocar}
       disabled={deshabilitado}
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!deshabilitado }}
       aria-label={etiqueta}
-      style={[estilos.boton, secundario && estilos.botonSecundario, deshabilitado && { opacity: 0.5 }]}
+      style={({ pressed }) => [
+        e.boton,
+        chico && e.botonChico,
+        e[variante],
+        pressed && !deshabilitado && (variante === 'principal' ? { backgroundColor: color.marca600 } : { opacity: 0.75 }),
+        deshabilitado && { opacity: 0.45 },
+        estilo,
+      ]}
     >
-      <Text style={estilos.botonTexto}>{texto}</Text>
+      <Text style={[e.botonTexto, chico && { fontSize: 14 }, { color: variante === 'principal' || variante === 'peligro' ? color.blanco : color.tinta900 }]}>
+        {contenido}
+      </Text>
     </Pressable>
   );
 }
 
-export const estilos = StyleSheet.create({
-  fondo: { flex: 1, backgroundColor: '#0f172a' },
-  centrado: { flex: 1, justifyContent: 'center', padding: 24, gap: 8, maxWidth: 420, width: '100%', alignSelf: 'center' },
-  titulo: { color: 'white', fontSize: 28, fontWeight: '700', marginBottom: 16 },
-  etiqueta: { color: '#cbd5e1', fontSize: 14 },
-  campo: { backgroundColor: 'white', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-  error: { color: '#fecaca', backgroundColor: '#7f1d1d', padding: 10, borderRadius: 8, marginTop: 8 },
-  seguimiento: { flex: 1, padding: 16, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  nombre: { color: 'white', fontSize: 22, fontWeight: '700' },
-  tarjeta: { backgroundColor: '#1e293b', borderRadius: 14, padding: 16, gap: 6 },
-  subtitulo: { color: 'white', fontSize: 18, fontWeight: '600' },
-  texto: { color: '#e2e8f0', fontSize: 15 },
-  detalle: { color: '#94a3b8', fontSize: 13 },
-  mapa: { flex: 1, minHeight: 320, borderRadius: 14, overflow: 'hidden', backgroundColor: '#1e293b' },
-  boton: { backgroundColor: '#ea580c', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', marginTop: 8 },
-  botonSecundario: { backgroundColor: '#334155', marginTop: 0, paddingVertical: 8 },
-  botonTexto: { color: 'white', fontWeight: '700', fontSize: 15 },
-  pantalla: { flex: 1, padding: 16, gap: 10, maxWidth: 560, width: '100%', alignSelf: 'center' },
-  fila: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  chip: { backgroundColor: '#334155', borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  chipActivo: { backgroundColor: '#ea580c' },
-  aviso: { color: '#fde68a', backgroundColor: '#78350f', padding: 10, borderRadius: 8 },
-  exito: { color: '#bbf7d0', fontSize: 15 },
+/** Botón redondo con un solo símbolo (volver, +, −). Siempre lleva etiqueta para el lector de pantalla. */
+export function BotonRedondo({
+  simbolo,
+  etiqueta,
+  alTocar,
+  deshabilitado,
+  claro,
+  tamano = 36,
+}: {
+  simbolo: string;
+  etiqueta: string;
+  alTocar: () => void;
+  deshabilitado?: boolean;
+  claro?: boolean;
+  tamano?: number;
+}) {
+  return (
+    <Pressable
+      onPress={alTocar}
+      disabled={deshabilitado}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!deshabilitado }}
+      aria-label={etiqueta}
+      style={({ pressed }) => [
+        e.redondo,
+        { width: tamano, height: tamano },
+        claro ? [{ backgroundColor: color.blanco }, sombra.md] : { backgroundColor: color.tinta100 },
+        pressed && { opacity: 0.7 },
+        deshabilitado && { opacity: 0.35 },
+      ]}
+    >
+      <Text style={{ fontSize: tamano * 0.5, fontWeight: '700', color: color.tinta900, lineHeight: tamano * 0.6 }}>{simbolo}</Text>
+    </Pressable>
+  );
+}
+
+export function Tarjeta({ children, estilo }: { children: ReactNode; estilo?: StyleProp<ViewStyle> }) {
+  return <View style={[e.tarjeta, estilo]}>{children}</View>;
+}
+
+const TONOS_INSIGNIA = {
+  marca: [color.marca50, color.marca700],
+  exito: [color.exito50, color.exito500],
+  aviso: [color.aviso50, color.aviso500],
+  peligro: [color.peligro50, color.peligro500],
+  info: [color.info50, color.info500],
+  neutro: [color.tinta100, color.tinta500],
+} as const;
+
+/** Píldora de estado: siempre con texto, nunca solo color. */
+export function Insignia({ texto: contenido, tono = 'neutro', punto }: { texto: string; tono?: keyof typeof TONOS_INSIGNIA; punto?: boolean }) {
+  const [fondo, tinta] = TONOS_INSIGNIA[tono];
+  return (
+    <View style={[e.insignia, { backgroundColor: fondo }]}>
+      {punto && <View style={[e.puntito, { backgroundColor: tinta }]} />}
+      <Text style={[e.insigniaTexto, { color: tinta }]}>{contenido}</Text>
+    </View>
+  );
+}
+
+/** El cuadrado de color con el emoji del producto (todavía no hay fotos). */
+export function Ficha({ nombre, tamano = 56, icono }: { nombre: string; tamano?: number; icono?: string }) {
+  return (
+    <View style={[e.ficha, { width: tamano, height: tamano, backgroundColor: tonoDe(nombre), borderRadius: tamano > 64 ? radio.lg : radio.md }]} aria-hidden>
+      <Text style={{ fontSize: tamano * 0.5 }}>{icono ?? iconoProducto(nombre)}</Text>
+    </View>
+  );
+}
+
+export function Campo({ etiqueta, ...props }: TextInputProps & { etiqueta?: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {etiqueta && <Text style={e.etiquetaCampo}>{etiqueta}</Text>}
+      <TextInput placeholderTextColor={color.tinta500} {...props} style={[e.campo, props.style]} />
+    </View>
+  );
+}
+
+export function Mensaje({ texto: contenido, tono = 'peligro' }: { texto: string; tono?: 'peligro' | 'aviso' | 'exito' | 'info' }) {
+  const [fondo, tinta] = TONOS_INSIGNIA[tono];
+  return (
+    <Text style={[e.mensaje, { backgroundColor: fondo, color: tinta }]} accessibilityRole="alert">
+      {contenido}
+    </Text>
+  );
+}
+
+export const e = StyleSheet.create({
+  boton: { borderRadius: radio.md, paddingVertical: 14, paddingHorizontal: espacio.xl, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  botonChico: { paddingVertical: 8, paddingHorizontal: espacio.md, minHeight: 36 },
+  principal: { backgroundColor: color.marca500, ...sombra.sm },
+  secundario: { backgroundColor: color.tinta100 },
+  peligro: { backgroundColor: color.peligro500 },
+  fantasma: { backgroundColor: 'transparent' },
+  botonTexto: { fontWeight: '700', fontSize: 16 },
+  redondo: { borderRadius: radio.full, alignItems: 'center', justifyContent: 'center' },
+  tarjeta: { backgroundColor: color.blanco, borderRadius: radio.lg, padding: espacio.lg, gap: espacio.md, borderWidth: 1, borderColor: color.tinta200, ...sombra.sm },
+  insignia: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: radio.full, paddingVertical: 4, paddingHorizontal: 10 },
+  insigniaTexto: { fontSize: 12, fontWeight: '700' },
+  puntito: { width: 6, height: 6, borderRadius: 3 },
+  ficha: { alignItems: 'center', justifyContent: 'center' },
+  etiquetaCampo: { ...texto.pequeno, fontWeight: '700', color: color.tinta700 },
+  campo: {
+    backgroundColor: color.blanco,
+    borderWidth: 1,
+    borderColor: color.tinta300,
+    borderRadius: radio.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: color.tinta900,
+  },
+  mensaje: { borderRadius: radio.sm, paddingVertical: 10, paddingHorizontal: 12, fontSize: 14, fontWeight: '600', overflow: 'hidden' },
+  pantalla: { padding: espacio.lg, paddingBottom: 120, gap: espacio.lg, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: espacio.md },
+  entre: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espacio.md },
 });

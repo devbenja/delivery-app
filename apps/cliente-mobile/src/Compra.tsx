@@ -1,11 +1,23 @@
 // Pantallas de compra: elegir comercio → armar el carrito → pedir → (saga) reservar, pagar → seguir la moto.
 // Cada paso de la saga lo decide el backend; la app solo mira el estado del pedido y muestra la pantalla que toca.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, ErrorApi, SesionVencida, type Comercio, type Pago, type Pedido, type Usuario } from './api';
-import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type ProductoMenu } from './carrito';
-import { BARRIOS_MANAGUA, formatearPrecio, IntentoDePago, pantallaDelPedido, TARJETAS_DE_PRUEBA, textoMotivo, textoRechazo } from './pedido-flujo';
-import { Boton, estilos } from './ui';
+import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
+import {
+  BARRIOS_MANAGUA,
+  formatearPrecio,
+  IntentoDePago,
+  pantallaDelPedido,
+  pasoDelPedido,
+  PASOS_DEL_PEDIDO,
+  TARJETAS_DE_PRUEBA,
+  textoMotivo,
+  textoRechazo,
+} from './pedido-flujo';
+import { color, espacio, numeros, radio, sombra, texto } from './tema';
+import { Boton, BotonRedondo, Campo, e, Ficha, Insignia, Mensaje, Tarjeta } from './ui';
+import { iconoComercio, iniciales, tonoDe } from './visual';
 
 type Api = ReturnType<typeof crearApi>;
 
@@ -13,6 +25,14 @@ type Api = ReturnType<typeof crearApi>;
 const INTERVALO_SAGA_MS = 1_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const normalizar = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+
+// ───────────────────────── Inicio ─────────────────────────
 
 export function Inicio({
   usuario,
@@ -29,8 +49,9 @@ export function Inicio({
 }) {
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [texto, setTexto] = useState('');
-  const valido = UUID.test(texto.trim());
+  const [busqueda, setBusqueda] = useState('');
+  const [numero, setNumero] = useState('');
+  const valido = UUID.test(numero.trim());
 
   useEffect(() => {
     api
@@ -39,38 +60,95 @@ export function Inicio({
       .catch(() => setError('No se pudo cargar la lista de comercios.'));
   }, [api]);
 
+  const filtro = normalizar(busqueda.trim());
+  const visibles = (comercios ?? []).filter((c) => !filtro || normalizar(c.nombre).includes(filtro));
+  const nombre = usuario.nombre.split(' ')[0];
+
   return (
-    <ScrollView contentContainerStyle={estilos.pantalla}>
-      <View style={estilos.cabecera}>
-        <Text style={estilos.nombre}>Hola, {usuario.nombre}</Text>
-        <Boton texto="Salir" alTocar={alSalir} secundario />
+    <ScrollView contentContainerStyle={e.pantalla}>
+      <View style={e.entre}>
+        <View style={{ gap: 2 }}>
+          <Text style={texto.micro}>Entregar en</Text>
+          <Text style={[texto.tituloMd, { fontSize: 16 }]}>📍 Managua, Nicaragua</Text>
+        </View>
+        <View style={e.fila}>
+          <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
+          <View style={[s.avatar, { backgroundColor: tonoDe(usuario.nombre) }]} aria-hidden>
+            <Text style={s.avatarTexto}>{iniciales(usuario.nombre)}</Text>
+          </View>
+        </View>
       </View>
 
-      <Text style={estilos.subtitulo}>¿Dónde quieres pedir?</Text>
-      {error && <Text style={estilos.error}>{error}</Text>}
-      {comercios === null && !error && <Text style={estilos.detalle}>Cargando…</Text>}
-      {comercios?.length === 0 && <Text style={estilos.detalle}>Todavía no hay comercios.</Text>}
-      {comercios?.map((c) => (
-        <Pressable key={c.id} onPress={() => alElegirComercio(c)} accessibilityRole="button" style={estilos.tarjeta}>
-          <Text style={estilos.subtitulo}>{c.nombre}</Text>
-          <Text style={estilos.detalle}>Ver menú →</Text>
+      <View style={{ gap: 4, marginTop: espacio.sm }}>
+        <Text style={texto.cuerpo}>Hola, {nombre} 👋</Text>
+        <Text style={texto.tituloXl}>¿Qué se te antoja hoy?</Text>
+      </View>
+
+      <Campo value={busqueda} onChangeText={setBusqueda} placeholder="🔍  Buscar comercio" accessibilityLabel="Buscar comercio" style={{ backgroundColor: color.tinta100, borderColor: color.tinta100 }} />
+
+      <View style={s.banner}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={s.bannerTitulo}>Pide, paga y míralo llegar</Text>
+          <Text style={s.bannerTexto}>Pagas con tarjeta en la app y sigues a tu repartidor en el mapa, en vivo.</Text>
+        </View>
+        <Text style={{ fontSize: 52 }} aria-hidden>
+          🛵
+        </Text>
+      </View>
+
+      <View style={e.entre}>
+        <Text style={texto.tituloLg}>Comercios en Managua</Text>
+        {comercios && <Text style={texto.pequeno}>{visibles.length}</Text>}
+      </View>
+
+      {error && <Mensaje texto={error} />}
+      {comercios === null && !error && [0, 1].map((i) => <View key={i} style={s.esqueleto} />)}
+      {comercios?.length === 0 && <Text style={texto.pequeno}>Todavía no hay comercios.</Text>}
+      {comercios && comercios.length > 0 && visibles.length === 0 && <Text style={texto.pequeno}>Ningún comercio coincide con “{busqueda}”.</Text>}
+
+      {visibles.map((c) => (
+        <Pressable
+          key={c.id}
+          onPress={() => alElegirComercio(c)}
+          accessibilityRole="button"
+          aria-label={`Ver el menú de ${c.nombre}`}
+          style={({ pressed }) => [s.comercio, pressed && { transform: [{ scale: 0.99 }], opacity: 0.95 }]}
+        >
+          <View style={[s.portada, { backgroundColor: tonoDe(c.nombre) }]}>
+            <Text style={{ fontSize: 56 }}>{iconoComercio(c.nombre)}</Text>
+          </View>
+          <View style={{ padding: espacio.lg, gap: 4 }}>
+            <Text style={texto.tituloMd}>{c.nombre}</Text>
+            <Text style={texto.pequeno}>🛵 Delivery en Managua · 💳 Pago con tarjeta</Text>
+          </View>
         </Pressable>
       ))}
 
-      <Text style={[estilos.etiqueta, { marginTop: 16 }]}>¿Ya pediste? Número de pedido</Text>
-      <TextInput
-        style={estilos.campo}
-        value={texto}
-        onChangeText={setTexto}
-        autoCapitalize="none"
-        placeholder="ej. 3f2b6c1e-..."
-        accessibilityLabel="Número de pedido"
-        onSubmitEditing={() => valido && alSeguir(texto.trim())}
-      />
-      <Boton texto="Ver mi pedido" alTocar={() => alSeguir(texto.trim())} deshabilitado={!valido} />
+      <Tarjeta estilo={{ marginTop: espacio.sm }}>
+        <View style={e.fila}>
+          <View style={s.iconoCirculo}>
+            <Text style={{ fontSize: 20 }}>📦</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={texto.tituloMd}>¿Ya pediste?</Text>
+            <Text style={texto.pequeno}>Pega tu número de pedido para seguirlo.</Text>
+          </View>
+        </View>
+        <Campo
+          value={numero}
+          onChangeText={setNumero}
+          autoCapitalize="none"
+          placeholder="ej. 3f2b6c1e-…"
+          accessibilityLabel="Número de pedido"
+          onSubmitEditing={() => valido && alSeguir(numero.trim())}
+        />
+        <Boton texto="Ver mi pedido" alTocar={() => alSeguir(numero.trim())} deshabilitado={!valido} variante="secundario" />
+      </Tarjeta>
     </ScrollView>
   );
 }
+
+// ───────────────────────── Menú y carrito ─────────────────────────
 
 export function Menu({
   usuario,
@@ -89,6 +167,7 @@ export function Menu({
 }) {
   const [productos, setProductos] = useState<ProductoMenu[] | null>(null);
   const [carrito, setCarrito] = useState(() => carritoVacio(comercio.id));
+  const [paso, setPaso] = useState<'menu' | 'carrito'>('menu');
   const [barrio, setBarrio] = useState(0);
   const [referencia, setReferencia] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -100,6 +179,11 @@ export function Menu({
       .then(setProductos)
       .catch(() => setError('No se pudo cargar el menú.'));
   }, [api, comercio.id]);
+
+  // Si el carrito queda vacío, se vuelve al menú.
+  useEffect(() => {
+    if (unidades(carrito) === 0) setPaso('menu');
+  }, [carrito]);
 
   async function pedir() {
     setEnviando(true);
@@ -121,64 +205,170 @@ export function Menu({
     }
   }
 
-  return (
-    <ScrollView contentContainerStyle={estilos.pantalla}>
-      <View style={estilos.cabecera}>
-        <Boton texto="← Comercios" alTocar={alVolver} secundario />
-        <Text style={estilos.nombre}>{comercio.nombre}</Text>
-      </View>
+  const sumar = (p: ProductoMenu) => setCarrito((c) => agregar(c, p));
+  const restar = (p: ProductoMenu) => setCarrito((c) => quitar(c, p.id));
+  const total = formatearPrecio(totalCentavos(carrito));
 
-      {productos === null && !error && <Text style={estilos.detalle}>Cargando menú…</Text>}
-      {productos?.length === 0 && <Text style={estilos.detalle}>Este comercio todavía no cargó productos.</Text>}
-      {productos?.map((p) => {
-        const cantidad = cantidadDe(carrito, p.id);
-        return (
-          <View key={p.id} style={[estilos.tarjeta, !p.disponible && { opacity: 0.5 }]}>
-            <View style={estilos.fila}>
-              <View style={{ flex: 1 }}>
-                <Text style={estilos.subtitulo}>{p.nombre}</Text>
-                <Text style={estilos.texto}>{formatearPrecio(p.precio_centavos)}</Text>
-                {!p.disponible && <Text style={estilos.detalle}>Agotado</Text>}
-              </View>
-              {cantidad > 0 && <Boton texto="−" etiqueta={`Quitar un ${p.nombre}`} alTocar={() => setCarrito((c) => quitar(c, p.id))} secundario />}
-              {cantidad > 0 && <Text style={estilos.subtitulo} accessibilityLabel={`Cantidad de ${p.nombre}`}>{cantidad}</Text>}
-              <Boton
-                texto="+"
-                etiqueta={`Sumar un ${p.nombre}`}
-                alTocar={() => setCarrito((c) => agregar(c, p))}
-                deshabilitado={!p.disponible || cantidad >= p.stock}
-                secundario
-              />
+  if (paso === 'carrito') {
+    return (
+      <View style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={e.pantalla}>
+          <View style={e.fila}>
+            <BotonRedondo simbolo="←" etiqueta="Volver al menú" alTocar={() => setPaso('menu')} />
+            <View>
+              <Text style={texto.tituloLg}>Tu pedido</Text>
+              <Text style={texto.pequeno}>{comercio.nombre}</Text>
             </View>
           </View>
-        );
-      })}
 
-      {unidades(carrito) > 0 && (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.subtitulo}>¿A dónde lo llevamos?</Text>
-          <View style={[estilos.fila, { flexWrap: 'wrap', justifyContent: 'flex-start' }]}>
-            {BARRIOS_MANAGUA.map((b, i) => (
-              <Pressable key={b.calle} onPress={() => setBarrio(i)} accessibilityRole="radio" accessibilityState={{ selected: i === barrio }} style={[estilos.chip, i === barrio && estilos.chipActivo]}>
-                <Text style={estilos.botonTexto}>{b.calle.replace(', Managua', '')}</Text>
-              </Pressable>
+          <Tarjeta>
+            {carrito.lineas.map(({ producto: p, cantidad }) => (
+              <View key={p.id} style={e.fila}>
+                <Ficha nombre={p.nombre} tamano={44} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[texto.cuerpo, { fontWeight: '600', color: color.tinta900 }]}>{p.nombre}</Text>
+                  <Text style={[texto.pequeno, numeros]}>{formatearPrecio(p.precio_centavos * cantidad)}</Text>
+                </View>
+                <Contador producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
+              </View>
             ))}
+          </Tarjeta>
+
+          <Text style={texto.tituloMd}>¿A dónde lo llevamos?</Text>
+          <View style={{ gap: espacio.sm }}>
+            {BARRIOS_MANAGUA.map((b, i) => {
+              const activo = i === barrio;
+              return (
+                <Pressable
+                  key={b.calle}
+                  onPress={() => setBarrio(i)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: activo }}
+                  style={[s.opcion, activo && s.opcionActiva]}
+                >
+                  <Text style={{ fontSize: 18 }}>📍</Text>
+                  <Text style={[texto.cuerpo, { flex: 1, color: color.tinta900, fontWeight: activo ? '700' : '500' }]}>{b.calle}</Text>
+                  <View style={[s.radio, activo && s.radioActivo]} />
+                </Pressable>
+              );
+            })}
           </View>
-          <TextInput
-            style={estilos.campo}
+          <Campo
+            etiqueta="Referencia para el repartidor"
             value={referencia}
             onChangeText={setReferencia}
             maxLength={200}
-            placeholder="Referencia (ej. del semáforo, 2 c. al lago)"
+            placeholder="ej. del semáforo, 2 c. al lago"
             accessibilityLabel="Referencia"
           />
-          {error && <Text style={estilos.error}>{error}</Text>}
-          <Boton texto={`Pedir ${unidades(carrito)} · ${formatearPrecio(totalCentavos(carrito))}`} alTocar={pedir} deshabilitado={enviando} />
+
+          <Tarjeta>
+            <Text style={texto.micro}>Resumen</Text>
+            <View style={e.entre}>
+              <Text style={texto.cuerpo}>Productos ({unidades(carrito)})</Text>
+              <Text style={[texto.cuerpo, numeros]}>{total}</Text>
+            </View>
+            <View style={[e.entre, s.totalFila]}>
+              <Text style={texto.tituloMd}>Total</Text>
+              <Text style={[texto.tituloMd, numeros]}>{total}</Text>
+            </View>
+            <Text style={texto.pequeno}>Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.</Text>
+          </Tarjeta>
+          {error && <Mensaje texto={error} />}
+        </ScrollView>
+        <View style={s.barraInferior}>
+          <Boton texto={enviando ? 'Enviando…' : `Hacer pedido · ${total}`} alTocar={pedir} deshabilitado={enviando} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={[e.pantalla, { paddingTop: 0, paddingHorizontal: 0 }]}>
+        <View style={[s.cabeceraMenu, { backgroundColor: tonoDe(comercio.nombre) }]}>
+          <View style={s.volverFlotante}>
+            <BotonRedondo simbolo="←" etiqueta="Volver a los comercios" alTocar={alVolver} claro />
+          </View>
+          <Text style={{ fontSize: 72 }} aria-hidden>
+            {iconoComercio(comercio.nombre)}
+          </Text>
+        </View>
+        <View style={{ paddingHorizontal: espacio.lg, gap: espacio.lg }}>
+          <View style={s.tarjetaComercio}>
+            <Text style={texto.tituloLg}>{comercio.nombre}</Text>
+            <View style={[e.fila, { flexWrap: 'wrap', gap: espacio.sm }]}>
+              <Insignia texto="Delivery en Managua" />
+              <Insignia texto="Pago con tarjeta" />
+            </View>
+          </View>
+
+          <Text style={texto.tituloMd}>Menú</Text>
+          {error && <Mensaje texto={error} />}
+          {productos === null && !error && [0, 1, 2].map((i) => <View key={i} style={[s.esqueleto, { height: 84 }]} />)}
+          {productos?.length === 0 && <Text style={texto.pequeno}>Este comercio todavía no cargó productos.</Text>}
+          {productos?.map((p) => (
+            <View key={p.id} style={[s.producto, !p.disponible && { opacity: 0.55 }]}>
+              <Ficha nombre={p.nombre} tamano={64} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
+                <Text style={[texto.cuerpo, numeros, { color: color.tinta900 }]}>{formatearPrecio(p.precio_centavos)}</Text>
+                {!p.disponible ? (
+                  <Insignia texto="Agotado" />
+                ) : p.stock <= 5 ? (
+                  <Text style={[texto.pequeno, { color: color.aviso500 }]}>¡Quedan {p.stock}!</Text>
+                ) : null}
+              </View>
+              <Contador producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      {unidades(carrito) > 0 && (
+        <View style={s.barraInferior}>
+          <Pressable onPress={() => setPaso('carrito')} accessibilityRole="button" style={({ pressed }) => [s.botonCarrito, pressed && { backgroundColor: color.marca600 }]}>
+            <View style={s.contadorCarrito}>
+              <Text style={{ color: color.marca600, fontWeight: '800' }}>{unidades(carrito)}</Text>
+            </View>
+            <Text style={s.botonCarritoTexto}>Ver mi pedido</Text>
+            <Text style={[s.botonCarritoTexto, numeros, { flex: 0 }]}>{total}</Text>
+          </Pressable>
         </View>
       )}
-    </ScrollView>
+    </View>
   );
 }
+
+/** "+" solo, o "− 2 +" cuando ya hay en el carrito. */
+function Contador({ producto: p, carrito, alSumar, alRestar }: { producto: ProductoMenu; carrito: Carrito; alSumar: (p: ProductoMenu) => void; alRestar: (p: ProductoMenu) => void }) {
+  const cantidad = cantidadDe(carrito, p.id);
+  const sinMas = !p.disponible || cantidad >= p.stock;
+  if (cantidad === 0) {
+    return (
+      <Pressable
+        onPress={() => alSumar(p)}
+        disabled={sinMas}
+        accessibilityRole="button"
+        aria-label={`Sumar un ${p.nombre}`}
+        style={({ pressed }) => [s.agregar, pressed && { backgroundColor: color.marca600 }, sinMas && { backgroundColor: color.tinta300 }]}
+      >
+        <Text style={s.agregarTexto}>+</Text>
+      </Pressable>
+    );
+  }
+  return (
+    <View style={s.contador}>
+      <BotonRedondo simbolo="−" etiqueta={`Quitar un ${p.nombre}`} alTocar={() => alRestar(p)} tamano={32} claro />
+      <Text style={[texto.tituloMd, numeros, { minWidth: 22, textAlign: 'center' }]} accessibilityLabel={`Cantidad de ${p.nombre}`}>
+        {cantidad}
+      </Text>
+      <BotonRedondo simbolo="+" etiqueta={`Sumar un ${p.nombre}`} alTocar={() => alSumar(p)} deshabilitado={sinMas} tamano={32} claro />
+    </View>
+  );
+}
+
+// ───────────────────────── El pedido mientras corre la saga ─────────────────────────
 
 /**
  * Sigue al pedido mientras la saga avanza: reservando → pagar → (confirmado) seguimiento, o cancelado.
@@ -247,19 +437,23 @@ export function PedidoEnCurso({
   }, [pantalla]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <ScrollView contentContainerStyle={estilos.pantalla}>
-      <View style={estilos.cabecera}>
-        <Boton texto="← Inicio" alTocar={alVolver} secundario />
-        {pedido && <Text style={estilos.subtitulo}>{formatearPrecio(pedido.total_centavos)}</Text>}
+    <ScrollView contentContainerStyle={e.pantalla}>
+      <View style={e.fila}>
+        <BotonRedondo simbolo="←" etiqueta="Volver al inicio" alTocar={alVolver} />
+        <View style={{ flex: 1 }}>
+          <Text style={texto.tituloLg}>Tu pedido</Text>
+          <Text style={[texto.pequeno, { fontFamily: 'monospace' }]}>#{pedidoId.slice(0, 8)}</Text>
+        </View>
+        {pedido && <Text style={[texto.tituloMd, numeros]}>{formatearPrecio(pedido.total_centavos)}</Text>}
       </View>
-      {error && <Text style={estilos.error}>{error}</Text>}
-      {!pedido && !error && <Text style={estilos.detalle}>Cargando pedido…</Text>}
+
+      {pedido && pantalla !== 'cancelado' && <Progreso paso={pasoDelPedido(pedido.estado)} />}
+
+      {error && <Mensaje texto={error} tono="aviso" />}
+      {!pedido && !error && <View style={[s.esqueleto, { height: 160 }]} />}
 
       {pantalla === 'reservando' && (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.subtitulo}>⏳ Reservando tus productos…</Text>
-          <Text style={estilos.detalle}>El comercio está apartando lo que pediste.</Text>
-        </View>
+        <Estado icono="⏳" titulo="Reservando tus productos…" texto="El comercio está apartando lo que pediste. Tarda unos segundos." tono={color.info50} />
       )}
 
       {pantalla === 'pagar' && pedido && (
@@ -267,20 +461,56 @@ export function PedidoEnCurso({
       )}
 
       {pantalla === 'seguimiento' && (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.exito}>✅ Pedido confirmado</Text>
-          <Text style={estilos.detalle}>La cocina ya lo tiene. Buscando quién lo lleva…</Text>
-        </View>
+        <Estado icono="👨‍🍳" titulo="¡Pedido confirmado!" texto="La cocina ya lo tiene. Estamos buscando quién te lo lleve…" tono={color.exito50} />
       )}
 
       {pantalla === 'cancelado' && pedido && (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.subtitulo}>❌ Pedido cancelado</Text>
-          <Text style={estilos.texto}>{textoMotivo(pedido.motivo_cancelacion)}</Text>
-          <Boton texto="Volver a los comercios" alTocar={alVolver} />
-        </View>
+        <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>
+          <View style={[s.iconoGrande, { backgroundColor: color.peligro50 }]}>
+            <Text style={{ fontSize: 36 }}>✕</Text>
+          </View>
+          <Text style={texto.tituloLg}>Pedido cancelado</Text>
+          <Text style={[texto.cuerpo, { textAlign: 'center' }]}>{textoMotivo(pedido.motivo_cancelacion)}</Text>
+          <Boton texto="Volver a los comercios" alTocar={alVolver} estilo={{ alignSelf: 'stretch', marginTop: espacio.sm }} />
+        </Tarjeta>
       )}
     </ScrollView>
+  );
+}
+
+/** La barra de etapas: Reserva → Pago → Cocina → En camino. */
+function Progreso({ paso }: { paso: number }) {
+  return (
+    <View style={s.progreso} accessibilityLabel={`Etapa ${paso + 1} de ${PASOS_DEL_PEDIDO.length}: ${PASOS_DEL_PEDIDO[paso]}`}>
+      {PASOS_DEL_PEDIDO.map((nombre, i) => {
+        const hecho = i < paso;
+        const actual = i === paso;
+        return (
+          <View key={nombre} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+            <View style={s.progresoLinea}>
+              <View style={[s.tramo, { backgroundColor: i === 0 ? 'transparent' : i <= paso ? color.marca500 : color.tinta200 }]} />
+              <View style={[s.punto, hecho && s.puntoHecho, actual && s.puntoActual]}>
+                <Text style={{ color: hecho || actual ? color.blanco : color.tinta500, fontWeight: '800', fontSize: 12 }}>{hecho ? '✓' : i + 1}</Text>
+              </View>
+              <View style={[s.tramo, { backgroundColor: i === PASOS_DEL_PEDIDO.length - 1 ? 'transparent' : i < paso ? color.marca500 : color.tinta200 }]} />
+            </View>
+            <Text style={[texto.pequeno, { fontSize: 12 }, actual && { color: color.tinta900, fontWeight: '700' }]}>{nombre}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Estado({ icono, titulo, texto: detalle, tono }: { icono: string; titulo: string; texto: string; tono: string }) {
+  return (
+    <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>
+      <View style={[s.iconoGrande, { backgroundColor: tono }]}>
+        <Text style={{ fontSize: 36 }}>{icono}</Text>
+      </View>
+      <Text style={[texto.tituloLg, { textAlign: 'center' }]}>{titulo}</Text>
+      <Text style={[texto.cuerpo, { textAlign: 'center', maxWidth: 320 }]}>{detalle}</Text>
+    </Tarjeta>
   );
 }
 
@@ -335,37 +565,55 @@ function Pagar({
   }
 
   if (resultado?.estado === 'APROBADO') {
-    return (
-      <View style={estilos.tarjeta}>
-        <Text style={estilos.exito}>✅ Pago aprobado</Text>
-        <Text style={estilos.detalle}>Confirmando el pedido con la cocina…</Text>
-      </View>
-    );
+    return <Estado icono="✅" titulo="Pago aprobado" texto="Confirmando el pedido con la cocina…" tono={color.exito50} />;
   }
 
   return (
-    <View style={estilos.tarjeta}>
-      <Text style={estilos.subtitulo}>💳 Paga tu pedido</Text>
-      <Text style={estilos.detalle}>Tus productos están reservados{minutos !== null ? ` por ${minutos} min más` : ''}.</Text>
-      {resultado?.estado === 'RECHAZADO' && (
-        <Text style={estilos.aviso} accessibilityRole="alert">
-          {textoRechazo(resultado.motivo_rechazo)} Prueba con otra tarjeta o cancela el pedido.
-        </Text>
-      )}
-      {TARJETAS_DE_PRUEBA.map((t) => (
-        <Pressable
-          key={t.token}
-          onPress={() => setTarjeta(t.token)}
-          accessibilityRole="radio"
-          accessibilityState={{ selected: t.token === tarjeta }}
-          style={[estilos.chip, t.token === tarjeta && estilos.chipActivo]}
-        >
-          <Text style={estilos.botonTexto}>{t.etiqueta}</Text>
-        </Pressable>
-      ))}
-      {error && <Text style={estilos.error}>{error}</Text>}
-      <Boton texto={`Pagar ${formatearPrecio(pedido.total_centavos)}`} alTocar={pagar} deshabilitado={enviando} />
-      <Boton texto="Cancelar pedido" alTocar={cancelar} deshabilitado={enviando} secundario />
+    <View style={{ gap: espacio.lg }}>
+      <Tarjeta>
+        <View style={e.entre}>
+          <Text style={texto.tituloMd}>Paga tu pedido</Text>
+          {minutos !== null && <Insignia texto={`⏱ ${minutos} min para pagar`} tono={minutos <= 3 ? 'peligro' : 'aviso'} />}
+        </View>
+        <Text style={texto.pequeno}>Tus productos ya están reservados. Si no pagas a tiempo, vuelven al menú.</Text>
+        <View style={[e.entre, s.totalFila]}>
+          <Text style={texto.cuerpo}>Total a pagar</Text>
+          <Text style={[texto.tituloXl, numeros]}>{formatearPrecio(pedido.total_centavos)}</Text>
+        </View>
+      </Tarjeta>
+
+      {resultado?.estado === 'RECHAZADO' && <Mensaje texto={`${textoRechazo(resultado.motivo_rechazo)} Prueba con otra tarjeta o cancela el pedido.`} tono="aviso" />}
+
+      <Text style={texto.tituloMd}>Elige una tarjeta</Text>
+      <View style={{ gap: espacio.sm }}>
+        {TARJETAS_DE_PRUEBA.map((t) => {
+          const activa = t.token === tarjeta;
+          return (
+            <Pressable
+              key={t.token}
+              onPress={() => setTarjeta(t.token)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: activa }}
+              aria-label={t.etiqueta}
+              style={[s.opcion, activa && s.opcionActiva]}
+            >
+              <View style={[s.marcaTarjeta, { backgroundColor: t.marca === 'VISA' ? '#1A1F71' : '#252525' }]}>
+                <Text style={s.marcaTarjetaTexto}>{t.marca}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[texto.cuerpo, numeros, { color: color.tinta900, fontWeight: '700' }]}>•••• {t.ultimos4}</Text>
+                <Text style={texto.pequeno}>Tarjeta de prueba · {t.resultado}</Text>
+              </View>
+              <View style={[s.radio, activa && s.radioActivo]} />
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {error && <Mensaje texto={error} />}
+      <Boton texto={enviando ? 'Procesando…' : `Pagar ${formatearPrecio(pedido.total_centavos)}`} alTocar={pagar} deshabilitado={enviando} />
+      <Boton texto="Cancelar pedido" alTocar={cancelar} deshabilitado={enviando} variante="fantasma" />
+      <Text style={[texto.pequeno, { textAlign: 'center' }]}>🔒 La app nunca ve el número de tu tarjeta: la pasarela le da un token.</Text>
     </View>
   );
 }
@@ -382,3 +630,88 @@ function useMinutosRestantes(venceEn: string): number | null {
 }
 
 export const useApi = (token: string) => useMemo(() => crearApi(token), [token]);
+
+const s = StyleSheet.create({
+  avatar: { width: 40, height: 40, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center' },
+  avatarTexto: { fontWeight: '800', color: color.tinta900 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: espacio.md, backgroundColor: color.tinta900, borderRadius: radio.lg, padding: espacio.xl, overflow: 'hidden' },
+  bannerTitulo: { color: color.blanco, fontSize: 18, fontWeight: '800' },
+  bannerTexto: { color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 18 },
+  esqueleto: { height: 200, borderRadius: radio.lg, backgroundColor: color.tinta100 },
+  comercio: { backgroundColor: color.blanco, borderRadius: radio.lg, overflow: 'hidden', borderWidth: 1, borderColor: color.tinta200, ...sombra.sm },
+  portada: { height: 128, alignItems: 'center', justifyContent: 'center' },
+  iconoCirculo: { width: 44, height: 44, borderRadius: radio.full, backgroundColor: color.marca50, alignItems: 'center', justifyContent: 'center' },
+  cabeceraMenu: { height: 180, alignItems: 'center', justifyContent: 'center' },
+  volverFlotante: { position: 'absolute', top: espacio.lg, left: espacio.lg, zIndex: 1 },
+  tarjetaComercio: {
+    backgroundColor: color.blanco,
+    borderRadius: radio.lg,
+    padding: espacio.lg,
+    gap: espacio.sm,
+    marginTop: -36,
+    borderWidth: 1,
+    borderColor: color.tinta200,
+    ...sombra.md,
+  },
+  producto: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacio.md,
+    backgroundColor: color.blanco,
+    borderRadius: radio.lg,
+    padding: espacio.md,
+    borderWidth: 1,
+    borderColor: color.tinta200,
+  },
+  agregar: { width: 40, height: 40, borderRadius: radio.full, backgroundColor: color.marca500, alignItems: 'center', justifyContent: 'center', ...sombra.sm },
+  agregarTexto: { color: color.blanco, fontSize: 24, fontWeight: '700', lineHeight: 26 },
+  contador: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.tinta100, borderRadius: radio.full, padding: 4 },
+  barraInferior: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: espacio.lg,
+    backgroundColor: color.blanco,
+    borderTopLeftRadius: radio.xl,
+    borderTopRightRadius: radio.xl,
+    ...sombra.lg,
+  },
+  botonCarrito: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacio.md,
+    backgroundColor: color.marca500,
+    borderRadius: radio.md,
+    paddingVertical: 14,
+    paddingHorizontal: espacio.lg,
+    maxWidth: 528,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  contadorCarrito: { minWidth: 28, height: 28, borderRadius: radio.full, backgroundColor: color.blanco, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  botonCarritoTexto: { color: color.blanco, fontWeight: '800', fontSize: 16, flex: 1 },
+  opcion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacio.md,
+    backgroundColor: color.blanco,
+    borderWidth: 1.5,
+    borderColor: color.tinta200,
+    borderRadius: radio.md,
+    padding: 14,
+  },
+  opcionActiva: { borderColor: color.marca500, backgroundColor: color.marca50 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: color.tinta300 },
+  radioActivo: { borderColor: color.marca500, borderWidth: 6 },
+  totalFila: { borderTopWidth: 1, borderTopColor: color.tinta200, paddingTop: espacio.md },
+  marcaTarjeta: { width: 48, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  marcaTarjetaTexto: { color: color.blanco, fontWeight: '900', fontSize: 11, fontStyle: 'italic', letterSpacing: 0.5 },
+  iconoGrande: { width: 76, height: 76, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center', marginBottom: espacio.sm },
+  progreso: { flexDirection: 'row', backgroundColor: color.blanco, borderRadius: radio.lg, paddingVertical: espacio.lg, borderWidth: 1, borderColor: color.tinta200 },
+  progresoLinea: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center' },
+  tramo: { flex: 1, height: 3, borderRadius: 2 },
+  punto: { width: 28, height: 28, borderRadius: 14, backgroundColor: color.tinta100, alignItems: 'center', justifyContent: 'center' },
+  puntoHecho: { backgroundColor: color.marca500 },
+  puntoActual: { backgroundColor: color.marca500, boxShadow: `0 0 0 4px ${color.marca100}` },
+});

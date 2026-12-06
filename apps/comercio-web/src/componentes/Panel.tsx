@@ -1,6 +1,8 @@
-import { useMemo } from 'react';
-import { crearApi } from '../api';
+import { useMemo, useState, type ComponentType } from 'react';
+import { crearApi, type Producto } from '../api';
 import type { Sesion } from '../sesion';
+import { iniciales, resumenMenu, tonoDe } from '../visual';
+import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoResumen, IconoSalir, Logo } from './Iconos';
 import { PedidosNuevos } from './PedidosNuevos';
 import { Productos } from './Productos';
 
@@ -11,24 +13,170 @@ interface Props {
   alVencer: () => void;
 }
 
+const SECCIONES = [
+  { id: 'resumen', nombre: 'Resumen', icono: IconoResumen },
+  { id: 'pedidos', nombre: 'Pedidos', icono: IconoCampana },
+  { id: 'menu', nombre: 'Menú', icono: IconoMenu },
+];
+
+const fecha = () => new Date().toLocaleDateString('es-NI', { weekday: 'long', day: 'numeric', month: 'long' });
+
 export function Panel({ sesion, alSalir, alVencer }: Props) {
   const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
+  // Las dos secciones le cuentan al panel lo que saben, para los indicadores de arriba.
+  const [porAtender, setPorAtender] = useState<number | null>(null);
+  const [productos, setProductos] = useState<Producto[] | null>(null);
+  const resumen = productos ? resumenMenu(productos) : null;
+  const nombre = sesion.usuario.nombre;
 
   return (
-    <div className="min-h-screen">
-      <header className="flex items-center justify-between bg-orange-600 px-6 py-3 text-white">
-        <div>
-          <p className="text-xs uppercase tracking-wide opacity-80">Panel del comercio</p>
-          <p className="text-lg font-bold">{sesion.usuario.nombre}</p>
+    <div className="min-h-screen lg:pl-64">
+      {/* Barra lateral (pantallas anchas). */}
+      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-tinta-200 bg-white px-4 py-6 lg:flex">
+        <div className="px-2">
+          <Logo />
+          <p className="mt-1 pl-[46px] text-xs font-semibold uppercase tracking-wider text-tinta-500">Socios</p>
         </div>
-        <button onClick={alSalir} className="rounded-lg bg-white/20 px-3 py-1 text-sm font-medium hover:bg-white/30">
-          Salir
-        </button>
+        <nav aria-label="Secciones" className="mt-10 flex flex-col gap-1">
+          {SECCIONES.map((s) => (
+            <EnlaceSeccion key={s.id} {...s} contador={s.id === 'pedidos' ? porAtender : null} />
+          ))}
+        </nav>
+        <div className="mt-auto rounded-lg bg-marca-50 p-4">
+          <p className="text-sm font-bold text-marca-700">¿Suena la alerta?</p>
+          <p className="mt-1 text-xs leading-relaxed text-marca-700/80">
+            El navegador solo deja sonar el aviso después de que tocas la página una vez.
+          </p>
+        </div>
+      </aside>
+
+      {/* Barra superior. */}
+      <header className="sticky top-0 z-10 border-b border-tinta-200 bg-white/85 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-8">
+          <div className="lg:hidden">
+            <Logo />
+          </div>
+          <p className="hidden text-sm font-medium text-tinta-500 first-letter:uppercase lg:block">{fecha()}</p>
+          <div className="flex items-center gap-3">
+            <span className="hidden items-center gap-2 rounded-full bg-exito-50 px-3 py-1 text-xs font-bold text-exito-500 sm:flex">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-exito-500" />
+              Recibiendo pedidos
+            </span>
+            <span className="flex items-center gap-2.5 border-l border-tinta-200 pl-3">
+              <span
+                className="grid h-9 w-9 place-items-center rounded-full text-sm font-bold text-tinta-900"
+                style={{ backgroundColor: tonoDe(nombre) }}
+                aria-hidden="true"
+              >
+                {iniciales(nombre)}
+              </span>
+              <span className="hidden flex-col leading-tight sm:flex">
+                <span className="text-sm font-bold text-tinta-900">{nombre}</span>
+                <span className="text-xs text-tinta-500">{sesion.usuario.email}</span>
+              </span>
+            </span>
+            <button
+              onClick={alSalir}
+              className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-tinta-700 transition hover:bg-tinta-100"
+            >
+              <IconoSalir tamano={18} />
+              Salir
+            </button>
+          </div>
+        </div>
       </header>
-      <main className="mx-auto grid max-w-6xl gap-6 p-6 lg:grid-cols-[1fr_2fr]">
-        <PedidosNuevos api={api} alVencer={alVencer} />
-        <Productos api={api} comercioId={sesion.usuario.id} alVencer={alVencer} />
+
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8 sm:px-8">
+        <section id="resumen" aria-label="Resumen del día" className="scroll-mt-24">
+          <h1 className="text-2xl font-extrabold tracking-tight text-tinta-900">¡Hola! Así va tu negocio hoy</h1>
+          <p className="mt-1 text-sm text-tinta-500">Los pedidos se actualizan solos cada 5 segundos.</p>
+          <div className="mt-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <Indicador
+              titulo="Por atender"
+              valor={porAtender}
+              detalle={porAtender ? 'Pedidos pagados esperando tu OK' : 'Todo al día'}
+              icono={IconoCampana}
+              tono={porAtender ? 'marca' : 'neutro'}
+            />
+            <Indicador titulo="Productos en el menú" valor={resumen?.productos ?? null} detalle="Lo que ven tus clientes" icono={IconoMenu} tono="neutro" />
+            <Indicador
+              titulo="Agotados"
+              valor={resumen?.agotados ?? null}
+              detalle={resumen?.agotados ? 'No aparecen para pedir' : 'Nada agotado'}
+              icono={IconoAlerta}
+              tono={resumen?.agotados ? 'peligro' : 'neutro'}
+            />
+            <Indicador
+              titulo="Unidades en stock"
+              valor={resumen?.unidades ?? null}
+              detalle={resumen?.pocoStock ? `${resumen.pocoStock} con poco stock` : 'Stock saludable'}
+              icono={IconoCaja}
+              tono={resumen?.pocoStock ? 'aviso' : 'exito'}
+            />
+          </div>
+        </section>
+
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div id="menu" className="order-2 scroll-mt-24 xl:order-1">
+            <Productos api={api} comercioId={sesion.usuario.id} alVencer={alVencer} alCambiar={setProductos} />
+          </div>
+          <div id="pedidos" className="order-1 scroll-mt-24 xl:sticky xl:top-24 xl:order-2">
+            <PedidosNuevos api={api} alVencer={alVencer} alCambiar={setPorAtender} />
+          </div>
+        </div>
       </main>
     </div>
+  );
+}
+
+function EnlaceSeccion({ id, nombre, icono: Icono, contador }: { id: string; nombre: string; icono: ComponentType<{ tamano?: number }>; contador: number | null }) {
+  return (
+    <a
+      href={`#${id}`}
+      className="group flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold text-tinta-700 transition hover:bg-tinta-100 hover:text-tinta-900"
+    >
+      <span className="text-tinta-500 group-hover:text-marca-500">
+        <Icono tamano={19} />
+      </span>
+      {nombre}
+      {contador ? <span className="ml-auto rounded-full bg-marca-500 px-2 py-0.5 text-xs font-bold text-white">{contador}</span> : null}
+    </a>
+  );
+}
+
+const TONOS_INDICADOR = {
+  marca: 'bg-marca-50 text-marca-500',
+  peligro: 'bg-peligro-50 text-peligro-500',
+  aviso: 'bg-aviso-50 text-aviso-500',
+  exito: 'bg-exito-50 text-exito-500',
+  neutro: 'bg-tinta-100 text-tinta-500',
+};
+
+function Indicador({
+  titulo,
+  valor,
+  detalle,
+  icono: Icono,
+  tono,
+}: {
+  titulo: string;
+  valor: number | null;
+  detalle: string;
+  icono: ComponentType<{ tamano?: number }>;
+  tono: keyof typeof TONOS_INDICADOR;
+}) {
+  return (
+    <article aria-label={titulo} className="rounded-lg border border-tinta-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold text-tinta-500">{titulo}</p>
+        <span className={`grid h-9 w-9 place-items-center rounded-md ${TONOS_INDICADOR[tono]}`}>
+          <Icono tamano={18} />
+        </span>
+      </div>
+      <p className="mt-2 text-3xl font-extrabold tabular-nums tracking-tight text-tinta-900">
+        {valor === null ? <span className="inline-block h-8 w-12 animate-pulse rounded-sm bg-tinta-100 align-middle" /> : valor.toLocaleString('es-NI')}
+      </p>
+      <p className="mt-1 text-xs font-medium text-tinta-500">{detalle}</p>
+    </article>
   );
 }

@@ -13,6 +13,28 @@ export function pantallaDelPedido(estado: EstadoPedido): Pantalla {
   return 'seguimiento';
 }
 
+/** Las etapas que ve el cliente en la barra de progreso (varios estados internos caen en la misma). */
+export const PASOS_DEL_PEDIDO = ['Reserva', 'Pago', 'Cocina', 'En camino'] as const;
+
+/** En qué etapa de PASOS_DEL_PEDIDO va el pedido; -1 si se canceló. */
+export function pasoDelPedido(estado: EstadoPedido): number {
+  switch (estado) {
+    case 'CREADO':
+      return 0;
+    case 'PENDIENTE_PAGO':
+      return 1;
+    case 'CONFIRMADO':
+    case 'EN_PREPARACION':
+    case 'LISTO_PARA_RETIRO':
+      return 2;
+    case 'EN_CAMINO':
+    case 'ENTREGADO':
+      return 3;
+    case 'CANCELADO':
+      return -1;
+  }
+}
+
 const MOTIVOS: Record<MotivoCancelacion, string> = {
   SIN_STOCK: 'Se agotó uno de los productos antes de reservarlo.',
   PRODUCTO_NO_ENCONTRADO: 'Uno de los productos ya no está en el menú.',
@@ -50,10 +72,10 @@ export const BARRIOS_MANAGUA = [
  * a cambio de la tarjeta: la app nunca ve ni manda el número.
  */
 export const TARJETAS_DE_PRUEBA = [
-  { token: 'tok_visa_aprobada', etiqueta: 'Visa •••• 4242 (aprobada)' },
-  { token: 'tok_mastercard_aprobada', etiqueta: 'Mastercard •••• 4444 (aprobada)' },
-  { token: 'tok_fondos_insuficientes', etiqueta: 'Visa •••• 0002 (sin fondos)' },
-  { token: 'tok_tarjeta_vencida', etiqueta: 'Mastercard •••• 0069 (vencida)' },
+  { token: 'tok_visa_aprobada', etiqueta: 'Visa •••• 4242 (aprobada)', marca: 'VISA', ultimos4: '4242', resultado: 'Se aprueba' },
+  { token: 'tok_mastercard_aprobada', etiqueta: 'Mastercard •••• 4444 (aprobada)', marca: 'MC', ultimos4: '4444', resultado: 'Se aprueba' },
+  { token: 'tok_fondos_insuficientes', etiqueta: 'Visa •••• 0002 (sin fondos)', marca: 'VISA', ultimos4: '0002', resultado: 'Sin fondos' },
+  { token: 'tok_tarjeta_vencida', etiqueta: 'Mastercard •••• 0069 (vencida)', marca: 'MC', ultimos4: '0069', resultado: 'Vencida' },
 ] as const;
 
 /** UUID v4 para la Idempotency-Key. Usa crypto.randomUUID si el motor lo trae. */

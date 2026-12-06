@@ -1,13 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
-import { Boton, estilos } from './src/ui';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Usuario } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
 import { conPosicion } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
+import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
+import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
 
 interface Sesion {
   token: string;
@@ -29,8 +30,8 @@ export default function App() {
   }
 
   return (
-    <View style={estilos.fondo}>
-      <StatusBar style="light" />
+    <View style={{ flex: 1, backgroundColor: sesion ? color.fondo : color.marca500 }}>
+      <StatusBar style={sesion ? 'dark' : 'light'} />
       {!sesion ? (
         <Login
           aviso={aviso}
@@ -70,19 +71,35 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
 
   const mensaje = error ?? aviso;
   return (
-    <View style={estilos.centrado}>
-      <Text style={estilos.titulo}>🍔 Mi pedido</Text>
-      <Text style={estilos.etiqueta}>Email</Text>
-      <TextInput style={estilos.campo} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" accessibilityLabel="Email" />
-      <Text style={estilos.etiqueta}>Contraseña</Text>
-      <TextInput style={estilos.campo} value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Contraseña" onSubmitEditing={entrar} />
-      {mensaje && (
-        <Text style={estilos.error} accessibilityRole="alert">
-          {mensaje}
+    <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+      <View style={l.hero}>
+        <Text style={l.emojis} aria-hidden>
+          🍕 🫔 🥤 🍔
         </Text>
-      )}
-      <Boton texto="Entrar" alTocar={entrar} deshabilitado={enviando} />
-    </View>
+        <Text style={l.logo}>antojo</Text>
+        <Text style={l.lema}>Lo que se te antoja, en la puerta de tu casa.</Text>
+      </View>
+      <View style={l.hoja}>
+        <View style={l.formulario}>
+          <View style={{ gap: 4, marginBottom: espacio.sm }}>
+            <Text style={texto.tituloLg}>Bienvenido 👋</Text>
+            <Text style={texto.cuerpo}>Entra para pedir en Managua.</Text>
+          </View>
+          <Campo
+            etiqueta="Email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="tu@correo.com"
+            accessibilityLabel="Email"
+          />
+          <Campo etiqueta="Contraseña" value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Contraseña" onSubmitEditing={entrar} />
+          {mensaje && <Mensaje texto={mensaje} />}
+          <Boton texto={enviando ? 'Entrando…' : 'Entrar'} alTocar={entrar} deshabilitado={enviando} estilo={{ marginTop: espacio.sm }} />
+        </View>
+      </View>
+    </ScrollView>
   );
 }
 
@@ -109,17 +126,17 @@ function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vi
   }
 }
 
-const TEXTO_ESTADO: Record<SeguimientoInicial['estado'], string> = {
-  BUSCANDO_REPARTIDOR: '🔎 Buscando repartidor',
-  ASIGNADO: '🛵 Tu pedido está en camino',
-  ENTREGADO: '✅ Entregado',
+const ESTADO: Record<SeguimientoInicial['estado'], { icono: string; titulo: string; detalle: string; fondo: string }> = {
+  BUSCANDO_REPARTIDOR: { icono: '🔎', titulo: 'Buscando repartidor', detalle: 'La cocina ya está preparando tu pedido.', fondo: color.aviso50 },
+  ASIGNADO: { icono: '🛵', titulo: 'Tu pedido está en camino', detalle: 'Síguelo en el mapa en tiempo real.', fondo: color.marca50 },
+  ENTREGADO: { icono: '✅', titulo: '¡Entregado!', detalle: 'Buen provecho. Gracias por pedir con Antojo.', fondo: color.exito50 },
 };
 
-const TEXTO_CONEXION: Record<EstadoSeguimiento, string> = {
-  conectando: 'Conectando…',
-  siguiendo: '● En vivo',
-  reconectando: 'Reconectando…',
-  cerrado: 'Desconectado',
+const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'aviso' | 'neutro' }> = {
+  conectando: { texto: 'Conectando…', tono: 'neutro' },
+  siguiendo: { texto: 'En vivo', tono: 'exito' },
+  reconectando: { texto: 'Reconectando…', tono: 'aviso' },
+  cerrado: { texto: 'Desconectado', tono: 'neutro' },
 };
 
 function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion; pedidoId: string; alVolver: () => void; alVencer: () => void }) {
@@ -180,35 +197,93 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
   }, [asignadoSinEta, api, pedidoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const datosMapa = useMemo(() => (foto ? { repartidor: foto.repartidor, entrega: foto.entrega } : null), [foto]);
+  const estado = foto ? ESTADO[foto.estado] : null;
+  const minutos = foto?.eta && foto.estado === 'ASIGNADO' ? Math.max(1, Math.round(foto.eta.duracion_s / 60)) : null;
 
   return (
-    <View style={estilos.seguimiento}>
-      <View style={estilos.cabecera}>
-        <Boton texto="← Volver" alTocar={alVolver} secundario />
-        <Text style={[estilos.detalle, conexion === 'siguiendo' && { color: '#4ade80' }]}>{TEXTO_CONEXION[conexion]}</Text>
+    <View style={{ flex: 1 }}>
+      <View style={StyleSheet.absoluteFill}>{datosMapa && <Mapa datos={datosMapa} />}</View>
+
+      <View style={sg.arriba} pointerEvents="box-none">
+        <BotonRedondo simbolo="←" etiqueta="Volver al inicio" alTocar={alVolver} claro tamano={42} />
+        <View style={[sg.pildora, sombra.md]}>
+          <Insignia texto={CONEXION[conexion].texto} tono={CONEXION[conexion].tono} punto />
+        </View>
       </View>
 
-      {error && (
-        <Text style={estilos.error} accessibilityRole="alert">
-          {error}
-        </Text>
-      )}
-
-      {foto && (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.subtitulo}>{TEXTO_ESTADO[foto.estado]}</Text>
-          <Text style={estilos.texto}>Entrega en {foto.entrega.calle}</Text>
-          {foto.eta && foto.estado === 'ASIGNADO' && (
-            <Text style={estilos.texto} accessibilityLabel="Tiempo estimado">
-              Llega en ~{Math.max(1, Math.round(foto.eta.duracion_s / 60))} min · {(foto.eta.distancia_m / 1000).toFixed(1)} km
-              {foto.eta.fuente === 'ESTIMADA' ? ' (estimado)' : ''}
-            </Text>
-          )}
-        </View>
-      )}
-
-      <View style={estilos.mapa}>{datosMapa && <Mapa datos={datosMapa} />}</View>
+      <View style={sg.hoja}>
+        <View style={sg.agarre} />
+        {error && <Mensaje texto={error} />}
+        {!foto && !error && <Text style={texto.pequeno}>Cargando el seguimiento…</Text>}
+        {foto && estado && (
+          <>
+            <View style={e.fila}>
+              <View style={[sg.icono, { backgroundColor: estado.fondo }]}>
+                <Text style={{ fontSize: 26 }}>{estado.icono}</Text>
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={texto.tituloMd}>{estado.titulo}</Text>
+                <Text style={texto.pequeno}>{estado.detalle}</Text>
+              </View>
+              {minutos !== null && (
+                <View style={sg.eta} accessibilityLabel="Tiempo estimado">
+                  <Text style={[sg.etaNumero, numeros]}>{minutos}</Text>
+                  <Text style={sg.etaUnidad}>min</Text>
+                </View>
+              )}
+            </View>
+            {foto.eta && foto.estado === 'ASIGNADO' && (
+              <Text style={[texto.pequeno, numeros]}>
+                A {(foto.eta.distancia_m / 1000).toFixed(1)} km{foto.eta.fuente === 'ESTIMADA' ? ' · tiempo estimado' : ' · según el tránsito de Managua'}
+              </Text>
+            )}
+            <View style={sg.direccion}>
+              <Text style={{ fontSize: 18 }}>📍</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={texto.micro}>Entrega en</Text>
+                <Text style={[texto.cuerpo, { color: color.tinta900, fontWeight: '600' }]}>{foto.entrega.calle}</Text>
+              </View>
+            </View>
+            <Text style={[texto.pequeno, { fontFamily: 'monospace' }]}>Pedido #{pedidoId.slice(0, 8)}</Text>
+          </>
+        )}
+      </View>
     </View>
   );
 }
 
+const l = StyleSheet.create({
+  hero: { backgroundColor: color.marca500, paddingTop: 72, paddingBottom: 64, paddingHorizontal: espacio.xxl, alignItems: 'center', gap: espacio.sm },
+  emojis: { fontSize: 34, letterSpacing: 6, marginBottom: espacio.sm },
+  logo: { color: color.blanco, fontSize: 52, fontWeight: '900', letterSpacing: -2 },
+  lema: { color: 'rgba(255,255,255,0.9)', fontSize: 16, fontWeight: '500', textAlign: 'center' },
+  hoja: { flex: 1, backgroundColor: color.fondo, borderTopLeftRadius: radio.xl + 8, borderTopRightRadius: radio.xl + 8, marginTop: -28, paddingTop: espacio.xxxl },
+  formulario: { gap: espacio.lg, paddingHorizontal: espacio.xxl, maxWidth: 440, width: '100%', alignSelf: 'center', paddingBottom: espacio.xxxl },
+});
+
+const sg = StyleSheet.create({
+  arriba: { position: 'absolute', top: espacio.lg, left: espacio.lg, right: espacio.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pildora: { backgroundColor: color.blanco, borderRadius: radio.full, padding: 4 },
+  hoja: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: color.blanco,
+    borderTopLeftRadius: radio.xl,
+    borderTopRightRadius: radio.xl,
+    padding: espacio.xl,
+    paddingTop: espacio.md,
+    gap: espacio.md,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+    ...sombra.lg,
+  },
+  agarre: { width: 40, height: 5, borderRadius: 3, backgroundColor: color.tinta200, alignSelf: 'center', marginBottom: espacio.xs },
+  icono: { width: 52, height: 52, borderRadius: radio.md, alignItems: 'center', justifyContent: 'center' },
+  eta: { alignItems: 'center', backgroundColor: color.tinta900, borderRadius: radio.md, paddingVertical: 6, paddingHorizontal: 12 },
+  etaNumero: { color: color.blanco, fontSize: 22, fontWeight: '800' },
+  etaUnidad: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '700' },
+  direccion: { flexDirection: 'row', alignItems: 'center', gap: espacio.md, backgroundColor: color.fondo, borderRadius: radio.md, padding: espacio.md },
+});

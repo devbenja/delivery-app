@@ -1,11 +1,12 @@
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { crearApi, ErrorApi, login, SesionVencida, type Asignacion, type Punto, type Usuario } from './src/api';
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
 import { avanzar } from './src/simulador';
+import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 
 interface Sesion {
   token: string;
@@ -17,8 +18,8 @@ export default function App() {
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
-    <View style={estilos.fondo}>
-      <StatusBar style="light" />
+    <View style={{ flex: 1, backgroundColor: sesion ? color.fondo : color.tinta900 }}>
+      <StatusBar style={sesion ? 'dark' : 'light'} />
       {sesion ? (
         <Panel
           sesion={sesion}
@@ -65,19 +66,35 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
 
   const mensaje = error ?? aviso;
   return (
-    <View style={estilos.login}>
-      <Text style={estilos.titulo}>🛵 Repartidor</Text>
-      <Text style={estilos.etiqueta}>Email</Text>
-      <TextInput style={estilos.campo} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" accessibilityLabel="Email" />
-      <Text style={estilos.etiqueta}>Contraseña</Text>
-      <TextInput style={estilos.campo} value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Contraseña" onSubmitEditing={entrar} />
+    <ScrollView contentContainerStyle={s.login}>
+      <View style={{ alignItems: 'center', gap: espacio.sm, marginBottom: espacio.xxxl }}>
+        <View style={s.logoCirculo}>
+          <Text style={{ fontSize: 44 }}>🛵</Text>
+        </View>
+        <Text style={s.logo}>antojo</Text>
+        <Text style={s.logoSub}>REPARTIDORES</Text>
+      </View>
+      <Text style={s.etiquetaOscura}>Email</Text>
+      <TextInput
+        style={s.campoOscuro}
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        placeholder="tu@correo.com"
+        placeholderTextColor="rgba(255,255,255,0.35)"
+        accessibilityLabel="Email"
+      />
+      <Text style={s.etiquetaOscura}>Contraseña</Text>
+      <TextInput style={s.campoOscuro} value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Contraseña" onSubmitEditing={entrar} />
       {mensaje && (
-        <Text style={estilos.error} accessibilityRole="alert">
+        <Text style={[s.mensaje, { backgroundColor: 'rgba(220,38,38,0.15)', color: '#FCA5A5' }]} accessibilityRole="alert">
           {mensaje}
         </Text>
       )}
-      <Boton texto="Entrar" alTocar={entrar} deshabilitado={enviando} />
-    </View>
+      <Boton texto={enviando ? 'Entrando…' : 'Entrar'} alTocar={entrar} deshabilitado={enviando} estilo={{ marginTop: espacio.lg }} />
+      <Text style={[texto.pequeno, { color: 'rgba(255,255,255,0.45)', textAlign: 'center', marginTop: espacio.xl }]}>Entregas en Managua, con la ruta en tu celular.</Text>
+    </ScrollView>
   );
 }
 
@@ -92,6 +109,7 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
   const [ultima, setUltima] = useState<{ punto: Punto; hora: Date } | null>(null);
   const [asignacion, setAsignacion] = useState<Asignacion | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retirado, setRetirado] = useState(false);
 
   // Refs: el emisor corre fuera de React y necesita leer siempre el valor más nuevo.
   const asignacionRef = useRef<Asignacion | null>(null);
@@ -113,7 +131,10 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
       try {
         const pedido = await api.miAsignacion();
         if (!activo) return;
-        if (pedido?.pedido_id !== asignacionRef.current?.pedido_id) llegoAlRetiro.current = false;
+        if (pedido?.pedido_id !== asignacionRef.current?.pedido_id) {
+          llegoAlRetiro.current = false;
+          setRetirado(false);
+        }
         asignacionRef.current = pedido;
         setAsignacion(pedido);
       } catch (err) {
@@ -138,6 +159,7 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
       intervaloMs: INTERVALO_UBICACION_MS,
       alEnviar: (punto) => {
         setUltima({ punto, hora: new Date() });
+        setRetirado(llegoAlRetiro.current);
         setError(null);
       },
       alError: (err) => setError(err.message),
@@ -182,50 +204,128 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
     }
   }
 
+  // Sin ubicación del comercio, la moto va directo a la entrega (ver moverSimulado).
+  const haciaEntrega = retirado || (asignacion !== null && !asignacion.retiro);
+  const nombre = sesion.usuario.nombre;
+  const iniciales = nombre
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+
   return (
-    <ScrollView contentContainerStyle={estilos.panel}>
-      <View style={estilos.cabecera}>
-        <Text style={estilos.nombre}>{sesion.usuario.nombre}</Text>
-        <Boton texto="Salir" alTocar={alSalir} secundario />
+    <ScrollView contentContainerStyle={s.panel}>
+      <View style={s.entre}>
+        <View style={s.fila}>
+          <View style={s.avatar}>
+            <Text style={{ fontWeight: '800', color: color.blanco }}>{iniciales || '?'}</Text>
+          </View>
+          <View>
+            <Text style={texto.micro}>Repartidor</Text>
+            <Text style={texto.tituloMd}>{nombre}</Text>
+          </View>
+        </View>
+        <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
       </View>
 
-      <View style={estilos.tarjeta}>
-        <View style={estilos.fila}>
-          <Text style={estilos.subtitulo}>{conectado ? '🟢 Conectado' : '⚪ Desconectado'}</Text>
-          <Switch value={conectado} onValueChange={(v) => void cambiarConexion(v)} accessibilityLabel="Conectado" />
-        </View>
-        <View style={estilos.fila}>
-          <Text style={estilos.texto}>Ubicación simulada (para probar sin GPS)</Text>
-          <Switch value={simulado} onValueChange={setSimulado} accessibilityLabel="Ubicación simulada" />
-        </View>
-        <Text style={estilos.detalle}>
-          {ultima
-            ? `Última posición enviada: ${ultima.punto.lat.toFixed(5)}, ${ultima.punto.lng.toFixed(5)} · ${ultima.hora.toLocaleTimeString()}`
-            : 'Todavía no se envió ninguna posición.'}
-        </Text>
-        {error && (
-          <Text style={estilos.error} accessibilityRole="alert">
-            {error}
-          </Text>
-        )}
-      </View>
-
-      <View style={estilos.tarjeta}>
-        <Text style={estilos.subtitulo}>Pedido asignado</Text>
-        {asignacion ? (
-          <>
-            <Text style={estilos.texto}>📦 Pedido {asignacion.pedido_id.slice(0, 8)}</Text>
-            <Text style={estilos.texto}>
-              Retiro: {asignacion.retiro ? `${asignacion.retiro.lat.toFixed(5)}, ${asignacion.retiro.lng.toFixed(5)}` : 'el comercio no cargó su ubicación'}
+      {/* Estado de conexión: lo más importante de la pantalla. */}
+      <View style={[s.estado, conectado ? s.estadoOn : s.estadoOff]}>
+        <View style={s.entre}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[s.estadoTitulo, { color: conectado ? color.blanco : color.tinta900 }]}>{conectado ? 'Estás conectado' : 'Estás desconectado'}</Text>
+            <Text style={{ color: conectado ? 'rgba(255,255,255,0.85)' : color.tinta500, fontSize: 14 }}>
+              {conectado ? 'Despacho te puede asignar pedidos cercanos.' : 'Conéctate para empezar a recibir pedidos.'}
             </Text>
-            <Text style={estilos.texto}>Entrega: {asignacion.entrega.calle}</Text>
-            <Boton texto="Marcar entregado" alTocar={entregado} />
-          </>
-        ) : (
-          <Text style={estilos.detalle}>Sin pedido asignado. Mantente conectado para recibir uno.</Text>
-        )}
+          </View>
+          <Switch
+            value={conectado}
+            onValueChange={(v) => void cambiarConexion(v)}
+            accessibilityLabel="Conectado"
+            trackColor={{ false: color.tinta300, true: 'rgba(255,255,255,0.45)' }}
+            thumbColor={color.blanco}
+          />
+        </View>
+        <View style={[s.gps, { backgroundColor: conectado ? 'rgba(255,255,255,0.15)' : color.tinta100 }]}>
+          <Text style={{ fontSize: 14 }}>📡</Text>
+          <Text style={[{ flex: 1, fontSize: 13, color: conectado ? color.blanco : color.tinta500 }, numeros]}>
+            {ultima
+              ? `Ubicación enviada a las ${ultima.hora.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+              : 'Todavía no se envió ninguna ubicación.'}
+          </Text>
+        </View>
       </View>
+
+      {error && (
+        <Text style={[s.mensaje, { backgroundColor: color.peligro50, color: color.peligro500 }]} accessibilityRole="alert">
+          {error}
+        </Text>
+      )}
+
+      <Text style={texto.tituloLg}>Pedido asignado</Text>
+      {asignacion ? (
+        <Tarjeta>
+          <View style={s.entre}>
+            <Text style={[texto.tituloMd, { fontFamily: 'monospace' }]}>📦 #{asignacion.pedido_id.slice(0, 8)}</Text>
+            <View style={[s.insignia, { backgroundColor: haciaEntrega ? color.info50 : color.marca50 }]}>
+              <Text style={{ color: haciaEntrega ? color.info500 : color.marca700, fontWeight: '700', fontSize: 12 }}>{haciaEntrega ? 'Rumbo a la entrega' : 'Rumbo al comercio'}</Text>
+            </View>
+          </View>
+
+          <Parada
+            numero={1}
+            titulo="Retirar en el comercio"
+            detalle={asignacion.retiro ? `${asignacion.retiro.lat.toFixed(5)}, ${asignacion.retiro.lng.toFixed(5)}` : 'El comercio no cargó su ubicación'}
+            hecha={haciaEntrega}
+            activa={!haciaEntrega}
+          />
+          <View style={s.conector} />
+          <Parada numero={2} titulo="Entregar al cliente" detalle={asignacion.entrega.calle} activa={haciaEntrega} />
+
+          <Boton texto="✓  Marcar entregado" alTocar={entregado} variante="exito" estilo={{ marginTop: espacio.sm }} />
+        </Tarjeta>
+      ) : (
+        <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>
+          <View style={[s.vacio, { backgroundColor: conectado ? color.exito50 : color.tinta100 }]}>
+            <Text style={{ fontSize: 34 }}>{conectado ? '⏳' : '😴'}</Text>
+          </View>
+          <Text style={texto.tituloMd}>{conectado ? 'Esperando un pedido…' : 'Sin pedido asignado'}</Text>
+          <Text style={[texto.pequeno, { textAlign: 'center', maxWidth: 280 }]}>
+            {conectado ? 'Cuando un cliente pague cerca de ti, aparece aquí.' : 'Mantente conectado para recibir uno.'}
+          </Text>
+        </Tarjeta>
+      )}
+
+      <Tarjeta estilo={{ backgroundColor: color.aviso50, borderColor: '#F7E3B5' }}>
+        <View style={s.entre}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[texto.tituloMd, { fontSize: 15 }]}>🧪 Ubicación simulada</Text>
+            <Text style={texto.pequeno}>Para probar sin GPS: la moto avanza sola hacia el comercio y después hacia el cliente.</Text>
+          </View>
+          <Switch
+            value={simulado}
+            onValueChange={setSimulado}
+            accessibilityLabel="Ubicación simulada"
+            trackColor={{ false: color.tinta300, true: color.aviso500 }}
+            thumbColor={color.blanco}
+          />
+        </View>
+      </Tarjeta>
     </ScrollView>
+  );
+}
+
+function Parada({ numero, titulo, detalle, hecha, activa }: { numero: number; titulo: string; detalle: string; hecha?: boolean; activa?: boolean }) {
+  return (
+    <View style={[s.fila, { alignItems: 'flex-start' }]}>
+      <View style={[s.paradaNumero, hecha ? { backgroundColor: color.exito500 } : activa ? { backgroundColor: color.marca500 } : { backgroundColor: color.tinta200 }]}>
+        <Text style={{ color: hecha || activa ? color.blanco : color.tinta500, fontWeight: '800' }}>{hecha ? '✓' : numero}</Text>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[texto.cuerpo, { fontWeight: '700', color: hecha ? color.tinta500 : color.tinta900 }]}>{titulo}</Text>
+        <Text style={texto.pequeno}>{detalle}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -234,35 +334,77 @@ async function leerGps(): Promise<Punto> {
   return { lat: coords.latitude, lng: coords.longitude };
 }
 
-function Boton({ texto, alTocar, deshabilitado, secundario }: { texto: string; alTocar: () => void; deshabilitado?: boolean; secundario?: boolean }) {
+function Tarjeta({ children, estilo }: { children: ReactNode; estilo?: StyleProp<ViewStyle> }) {
+  return <View style={[s.tarjeta, estilo]}>{children}</View>;
+}
+
+function Boton({
+  texto: contenido,
+  alTocar,
+  deshabilitado,
+  variante = 'principal',
+  chico,
+  estilo,
+}: {
+  texto: string;
+  alTocar: () => void;
+  deshabilitado?: boolean;
+  variante?: 'principal' | 'exito' | 'fantasma';
+  chico?: boolean;
+  estilo?: StyleProp<ViewStyle>;
+}) {
+  const fondo = { principal: color.marca500, exito: color.exito500, fantasma: 'transparent' }[variante];
   return (
     <Pressable
       onPress={alTocar}
       disabled={deshabilitado}
       accessibilityRole="button"
-      style={[estilos.boton, secundario && estilos.botonSecundario, deshabilitado && { opacity: 0.5 }]}
+      style={({ pressed }) => [
+        s.boton,
+        chico && { minHeight: 36, paddingVertical: 8, paddingHorizontal: espacio.md },
+        { backgroundColor: fondo },
+        variante !== 'fantasma' && sombra.sm,
+        pressed && { opacity: 0.85 },
+        deshabilitado && { opacity: 0.5 },
+        estilo,
+      ]}
     >
-      <Text style={estilos.botonTexto}>{texto}</Text>
+      <Text style={[s.botonTexto, { color: variante === 'fantasma' ? color.tinta900 : color.blanco }]}>{contenido}</Text>
     </Pressable>
   );
 }
 
-const estilos = StyleSheet.create({
-  fondo: { flex: 1, backgroundColor: '#0f172a' },
-  login: { flex: 1, justifyContent: 'center', padding: 24, gap: 8, maxWidth: 420, width: '100%', alignSelf: 'center' },
-  titulo: { color: 'white', fontSize: 28, fontWeight: '700', marginBottom: 16 },
-  etiqueta: { color: '#cbd5e1', fontSize: 14 },
-  campo: { backgroundColor: 'white', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-  error: { color: '#fecaca', backgroundColor: '#7f1d1d', padding: 10, borderRadius: 8, marginTop: 8 },
-  panel: { padding: 16, gap: 16, maxWidth: 520, width: '100%', alignSelf: 'center' },
-  cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  nombre: { color: 'white', fontSize: 22, fontWeight: '700' },
-  tarjeta: { backgroundColor: '#1e293b', borderRadius: 14, padding: 16, gap: 10 },
-  fila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  subtitulo: { color: 'white', fontSize: 18, fontWeight: '600' },
-  texto: { color: '#e2e8f0', fontSize: 15, flexShrink: 1 },
-  detalle: { color: '#94a3b8', fontSize: 13 },
-  boton: { backgroundColor: '#ea580c', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', marginTop: 8 },
-  botonSecundario: { backgroundColor: '#334155', marginTop: 0, paddingVertical: 8 },
-  botonTexto: { color: 'white', fontWeight: '700', fontSize: 15 },
+const s = StyleSheet.create({
+  login: { flexGrow: 1, justifyContent: 'center', padding: espacio.xxl, gap: espacio.sm, maxWidth: 420, width: '100%', alignSelf: 'center' },
+  logoCirculo: { width: 88, height: 88, borderRadius: 44, backgroundColor: color.marca500, alignItems: 'center', justifyContent: 'center', ...sombra.md },
+  logo: { color: color.blanco, fontSize: 40, fontWeight: '900', letterSpacing: -1.5 },
+  logoSub: { color: color.marca500, fontSize: 12, fontWeight: '800', letterSpacing: 4 },
+  etiquetaOscura: { color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '700', marginTop: espacio.sm },
+  campoOscuro: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    borderRadius: radio.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: color.blanco,
+  },
+  mensaje: { borderRadius: radio.sm, paddingVertical: 10, paddingHorizontal: 12, fontSize: 14, fontWeight: '600', overflow: 'hidden', marginTop: espacio.sm },
+  panel: { padding: espacio.lg, gap: espacio.lg, maxWidth: 520, width: '100%', alignSelf: 'center', paddingBottom: espacio.xxxl },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: espacio.md },
+  entre: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espacio.md },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: color.tinta900, alignItems: 'center', justifyContent: 'center' },
+  estado: { borderRadius: radio.xl, padding: espacio.xl, gap: espacio.lg },
+  estadoOn: { backgroundColor: color.exito500, ...sombra.md },
+  estadoOff: { backgroundColor: color.blanco, borderWidth: 1, borderColor: color.tinta200 },
+  estadoTitulo: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+  gps: { flexDirection: 'row', alignItems: 'center', gap: espacio.sm, borderRadius: radio.md, paddingVertical: 10, paddingHorizontal: espacio.md },
+  tarjeta: { backgroundColor: color.blanco, borderRadius: radio.lg, padding: espacio.lg, gap: espacio.md, borderWidth: 1, borderColor: color.tinta200, ...sombra.sm },
+  insignia: { borderRadius: radio.full, paddingVertical: 4, paddingHorizontal: 10 },
+  paradaNumero: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  conector: { width: 2, height: 18, backgroundColor: color.tinta200, marginLeft: 14, marginVertical: -6 },
+  vacio: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: espacio.sm },
+  boton: { borderRadius: radio.md, paddingVertical: 14, paddingHorizontal: espacio.xl, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  botonTexto: { fontWeight: '700', fontSize: 16 },
 });

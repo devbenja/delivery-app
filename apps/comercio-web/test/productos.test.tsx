@@ -108,3 +108,45 @@ describe('Mis productos', () => {
     expect(gw.llamadasA('DELETE', '/api/productos/')).toHaveLength(0);
   });
 });
+
+describe('Buscar, filtrar y el resumen de arriba', () => {
+  it('el buscador filtra por nombre sin importar tildes ni mayúsculas', async () => {
+    const { user } = iniciar();
+    await fila('Pizza muzzarella');
+
+    await user.type(screen.getByLabelText('Buscar producto'), 'MUZZARÉLLA');
+
+    expect(screen.getByRole('row', { name: /Pizza muzzarella/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Empanada/ })).not.toBeInTheDocument();
+  });
+
+  it('el filtro "Agotados" deja solo los productos sin stock, y avisa si nada coincide', async () => {
+    const { user } = iniciar();
+    await fila('Pizza muzzarella');
+
+    await user.click(screen.getByRole('button', { name: /Agotados/ }));
+    expect(screen.getByRole('button', { name: /Agotados/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('row', { name: /Empanada/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Pizza/ })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Buscar producto'), 'pizza');
+    expect(screen.getByText('Ningún producto coincide con la búsqueda.')).toBeInTheDocument();
+  });
+
+  it('los indicadores cuentan el menú y se actualizan al cambiar el stock', async () => {
+    const { user } = iniciar();
+    const resumen = within(screen.getByRole('region', { name: 'Resumen del día' }));
+    await fila('Pizza muzzarella');
+
+    const indicador = (titulo: string) => resumen.getByRole('article', { name: titulo });
+    await vi.waitFor(() => expect(indicador('Productos en el menú')).toHaveTextContent('2'));
+    expect(indicador('Agotados')).toHaveTextContent('1');
+    expect(indicador('Unidades en stock')).toHaveTextContent('3');
+    expect(indicador('Unidades en stock')).toHaveTextContent('1 con poco stock');
+
+    await user.click((await fila('Empanada')).getByRole('button', { name: 'Sumar uno a Empanada' }));
+
+    await vi.waitFor(() => expect(indicador('Agotados')).toHaveTextContent('0'));
+    expect(indicador('Unidades en stock')).toHaveTextContent('4');
+  });
+});

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sonarAlerta } from '../alerta';
 import { SesionVencida, type Api, type Aviso } from '../api';
+import { IconoAlerta, IconoCampana, IconoCheck, IconoReloj } from './Iconos';
 
 /** Cada cuánto se pregunta al gateway si hay avisos nuevos ("polling"). */
 export const INTERVALO_MS = 5_000;
@@ -8,11 +9,13 @@ export const INTERVALO_MS = 5_000;
 interface Props {
   api: Api;
   alVencer: () => void;
+  /** Cuántos avisos quedan sin atender, para el resumen del panel. */
+  alCambiar?: (noLeidas: number) => void;
 }
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' });
 
-export function PedidosNuevos({ api, alVencer }: Props) {
+export function PedidosNuevos({ api, alVencer, alCambiar }: Props) {
   const [avisos, setAvisos] = useState<Aviso[] | null>(null);
   const [noLeidas, setNoLeidas] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +26,10 @@ export function PedidosNuevos({ api, alVencer }: Props) {
   useEffect(() => {
     alVencerRef.current = alVencer;
   }, [alVencer]);
+
+  useEffect(() => {
+    if (avisos !== null) alCambiar?.(noLeidas);
+  }, [avisos, noLeidas, alCambiar]);
 
   useEffect(() => {
     let activo = true;
@@ -67,34 +74,85 @@ export function PedidosNuevos({ api, alVencer }: Props) {
   }
 
   return (
-    <section aria-labelledby="pedidos-nuevos-titulo" className="rounded-2xl bg-white p-5 shadow">
-      <h2 id="pedidos-nuevos-titulo" className="mb-4 flex items-center gap-2 text-lg font-bold text-slate-800">
-        Pedidos nuevos <span className={noLeidas > 0 ? 'text-orange-600' : 'text-slate-400'}>({noLeidas})</span>
-      </h2>
+    <section aria-labelledby="pedidos-nuevos-titulo" className="overflow-hidden rounded-lg border border-tinta-200 bg-white shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-tinta-200 px-5 py-4">
+        <h2 id="pedidos-nuevos-titulo" className="flex items-center gap-2 text-lg font-bold text-tinta-900">
+          Pedidos nuevos{' '}
+          <span
+            className={`rounded-full px-2 py-0.5 text-sm font-bold tabular-nums ${noLeidas > 0 ? 'bg-marca-500 text-white' : 'bg-tinta-100 text-tinta-500'}`}
+          >
+            ({noLeidas})
+          </span>
+        </h2>
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-exito-500">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-exito-500 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-exito-500" />
+          </span>
+          En vivo
+        </span>
+      </div>
+
       {error && (
-        <p role="status" className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p role="status" className="mx-5 mt-4 flex items-start gap-2 rounded-sm bg-aviso-50 px-3 py-2.5 text-sm font-medium text-aviso-500">
+          <IconoAlerta tamano={17} className="mt-px shrink-0" />
           {error}
         </p>
       )}
-      {avisos === null && !error && <p className="text-sm text-slate-500">Cargando…</p>}
-      {avisos?.length === 0 && <p className="text-sm text-slate-500">No hay pedidos nuevos</p>}
-      <ul className="flex flex-col gap-3">
-        {avisos?.map((aviso) => (
-          <li key={aviso.id} className="rounded-xl border-l-4 border-orange-500 bg-orange-50 p-3">
-            <p className="font-semibold text-slate-800">
-              {aviso.titulo} <span className="text-xs font-normal text-slate-500">· {hora(aviso.creado_en)}</span>
-            </p>
-            <p className="text-sm text-slate-700">{aviso.mensaje}</p>
-            <p className="text-xs text-slate-400">Pedido {aviso.pedido_id.slice(0, 8)}</p>
-            <button
-              onClick={() => void entendido(aviso)}
-              className="mt-2 rounded-lg bg-orange-600 px-3 py-1 text-sm font-semibold text-white hover:bg-orange-700"
-            >
-              Entendido
-            </button>
-          </li>
-        ))}
-      </ul>
+
+      {avisos === null && !error && (
+        <div className="flex flex-col gap-3 p-5" aria-label="Cargando">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-24 animate-pulse rounded-md bg-tinta-100" />
+          ))}
+        </div>
+      )}
+
+      {avisos?.length === 0 && (
+        <div className="flex flex-col items-center px-6 py-12 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-tinta-100 text-tinta-500">
+            <IconoCampana tamano={26} />
+          </span>
+          <p className="mt-4 font-bold text-tinta-900">No hay pedidos nuevos</p>
+          <p className="mt-1 max-w-[16rem] text-sm text-tinta-500">Cuando un cliente pague, el pedido aparece aquí y suena una alerta.</p>
+        </div>
+      )}
+
+      {avisos && avisos.length > 0 && (
+        <ul className="flex max-h-[34rem] flex-col gap-3 overflow-y-auto p-4">
+          {avisos.map((aviso) => (
+            <li key={aviso.id} className="rounded-md border border-marca-100 bg-marca-50/60 p-4">
+              <div className="flex items-start gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-marca-500 text-white shadow-sm">
+                  <IconoCampana tamano={18} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="font-bold text-tinta-900">{aviso.titulo}</p>
+                    <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-tinta-500">
+                      <IconoReloj tamano={13} />
+                      {hora(aviso.creado_en)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm leading-relaxed text-tinta-700">{aviso.mensaje}</p>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className="rounded-sm bg-white px-2 py-1 font-mono text-xs font-semibold text-tinta-500 ring-1 ring-tinta-200">
+                      #{aviso.pedido_id.slice(0, 8)}
+                    </span>
+                    <button
+                      onClick={() => void entendido(aviso)}
+                      className="flex items-center gap-1.5 rounded-md bg-marca-500 px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-marca-600"
+                    >
+                      <IconoCheck tamano={16} />
+                      Entendido
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
