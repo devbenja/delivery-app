@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -19,6 +19,19 @@ info:
     | `DELETE /api/productos/{id}`| catalogo         | `DELETE /productos/{id}`| Solo rol `COMERCIO`        |
     | `GET  /api/notificaciones`  | notificaciones   | `GET  /notificaciones`  | Cualquier usuario con token (solo los suyos) |
     | `PUT  /api/notificaciones/{id}/leida` | notificaciones | `PUT /notificaciones/{id}/leida` | Cualquier usuario con token (solo los suyos) |
+    | `PUT  /api/repartidores/me/ubicacion` | despacho | `PUT /repartidores/me/ubicacion` | Solo rol `REPARTIDOR` |
+    | `GET  /api/repartidores/me/asignacion` | despacho | `GET /repartidores/me/asignacion` | Solo rol `REPARTIDOR` |
+    | `GET  /api/repartidores/cercanos` | despacho | `GET /repartidores/cercanos` | Solo rol `ADMIN` |
+    | `PUT  /api/comercios/me/ubicacion` | despacho | `PUT /comercios/me/ubicacion` | Solo rol `COMERCIO` |
+    | `GET  /api/pedidos/{id}/seguimiento` | despacho | `GET /pedidos/{id}/seguimiento` | Roles `CLIENTE`, `REPARTIDOR` y `ADMIN` (despacho decide si es suyo) |
+    | `PUT  /api/pedidos/{id}/entregado` | despacho | `PUT /pedidos/{id}/entregado` | Solo rol `REPARTIDOR` (el asignado) |
+
+    Además, `ws://localhost:3000/api/seguimiento` es un **WebSocket** para ver moverse al repartidor de un pedido
+    en tiempo real: su contrato está en `contracts/events/seguimiento.asyncapi.yaml`.
+
+    **CORS:** un navegador solo puede llamar a esta API desde los orígenes permitidos en `CORS_ORIGENES`
+    (por defecto las apps Expo web, `http://localhost:8081` y `http://localhost:8082`). Se exponen las
+    cabeceras `Location`, `Retry-After` y `X-Cache`.
 
     Reglas de la puerta:
     - **Token:** en las rutas protegidas el gateway verifica el JWT (firma RS256 con la clave pública del servicio
@@ -49,6 +62,7 @@ tags:
   - name: pedidos
   - name: catalogo
   - name: notificaciones
+  - name: despacho
 
 paths:
   /api/auth/registro:
@@ -402,6 +416,179 @@ paths:
           $ref: '#/components/responses/ErrorValidacion'
         '401':
           $ref: '#/components/responses/NoAutenticado'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/repartidores/me/ubicacion:
+    put:
+      operationId: gatewayActualizarUbicacionRepartidor
+      summary: El repartidor informa dónde está (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './despacho.openapi.yaml#/components/schemas/Coordenadas'
+      responses:
+        '204':
+          description: Ubicación guardada
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/repartidores/me/asignacion:
+    get:
+      operationId: gatewayVerMiAsignacion
+      summary: Pedido asignado al repartidor (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      responses:
+        '200':
+          description: Asignación actual
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/MiAsignacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/repartidores/cercanos:
+    get:
+      operationId: gatewayBuscarRepartidoresCercanos
+      summary: Repartidores conectados cerca de un punto (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Los parámetros `lat`, `lng`, `radio_m` y `limite` viajan tal cual; los valida despacho.
+      responses:
+        '200':
+          description: Repartidores encontrados
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/ListaCercanos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/me/ubicacion:
+    put:
+      operationId: gatewayActualizarUbicacionComercio
+      summary: El comercio informa dónde se retiran sus pedidos (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './despacho.openapi.yaml#/components/schemas/Coordenadas'
+      responses:
+        '204':
+          description: Ubicación guardada
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos/{pedidoId}/seguimiento:
+    get:
+      operationId: gatewayVerSeguimiento
+      summary: Estado del despacho, ubicación del repartidor y ETA (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, REPARTIDOR, ADMIN]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Seguimiento del pedido
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/Seguimiento'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos/{pedidoId}/entregado:
+    put:
+      operationId: gatewayMarcarEntregado
+      summary: El repartidor asignado marca el pedido como entregado (→ despacho)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Pedido entregado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '404':
           $ref: '#/components/responses/NoEncontrado'
         '502':

@@ -1,0 +1,102 @@
+// La página del mapa (MapLibre GL + calles de OpenStreetMap). La misma página se usa en web (iframe)
+// y en el celular (WebView): así hay un solo mapa que mantener.
+// La app le manda datos con `actualizar({ repartidor, entrega })`; el mapa solo dibuja, no habla con el servidor.
+import type { Punto } from './seguimiento-socket';
+
+export interface DatosMapa {
+  repartidor: Punto | null;
+  entrega: Punto;
+}
+
+/** Versión fija de MapLibre y su huella (SRI): si el CDN sirviera otro archivo, el navegador no lo ejecuta. */
+const MAPLIBRE = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist';
+const SRI_JS = 'sha384-WjYP49XXainFWgjVvmNPQTymOSyf+IjkeoWzDZrDDU6YMJBCcKfn6nwpRILu29/I';
+const SRI_CSS = 'sha384-S+OnE5M4U3Qc2nR0RgljGrVs06xqfRg8L7uFk/pOF5+sRuSDG4oKkqKZmFrx7w09';
+
+export function mapaHtml(): string {
+  const importMap = JSON.stringify({
+    imports: { 'maplibre-gl': `${MAPLIBRE}/maplibre-gl.mjs` },
+    integrity: { [`${MAPLIBRE}/maplibre-gl.mjs`]: SRI_JS },
+  });
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<link rel="stylesheet" href="${MAPLIBRE}/maplibre-gl.css" integrity="${SRI_CSS}" crossorigin="anonymous" />
+<style>html,body,#mapa{margin:0;height:100%;width:100%;background:#e5e7eb}
+.marca{font-size:28px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}</style>
+<script type="importmap">${importMap}</script>
+</head>
+<body>
+<div id="mapa"></div>
+<script>
+  // Hasta que el mapa cargue, se guarda el último dato recibido.
+  window.__pendiente = null;
+  window.actualizar = function (datos) { window.__pendiente = datos; };
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (d && d.tipo === 'actualizar-mapa') window.actualizar(d.datos);
+  });
+</script>
+<script type="module">
+  import * as maplibregl from 'maplibre-gl';
+
+  const mapa = new maplibregl.Map({
+    container: 'mapa',
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>',
+        },
+      },
+      layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+    },
+    center: [-58.3816, -34.6037],
+    zoom: 13,
+  });
+
+  function marca(texto, titulo) {
+    const el = document.createElement('div');
+    el.className = 'marca';
+    el.textContent = texto;
+    el.title = titulo;
+    return new maplibregl.Marker({ element: el });
+  }
+  const casa = marca('🏠', 'Entrega');
+  const moto = marca('🛵', 'Repartidor');
+  let encuadrado = false;
+
+  function dibujar(datos) {
+    if (!datos || !datos.entrega) return;
+    casa.setLngLat([datos.entrega.lng, datos.entrega.lat]).addTo(mapa);
+    if (datos.repartidor) moto.setLngLat([datos.repartidor.lng, datos.repartidor.lat]).addTo(mapa);
+    else moto.remove();
+    // Encuadra solo la primera vez: después la persona puede mover el mapa sin que se le escape.
+    if (!encuadrado) {
+      encuadrado = true;
+      if (datos.repartidor) {
+        const b = new maplibregl.LngLatBounds();
+        b.extend([datos.entrega.lng, datos.entrega.lat]);
+        b.extend([datos.repartidor.lng, datos.repartidor.lat]);
+        mapa.fitBounds(b, { padding: 60, maxZoom: 16, duration: 0 });
+      } else {
+        mapa.jumpTo({ center: [datos.entrega.lng, datos.entrega.lat], zoom: 15 });
+      }
+    }
+  }
+
+  mapa.on('load', () => {
+    window.actualizar = dibujar;
+    dibujar(window.__pendiente);
+    document.body.dataset.listo = 'si';
+  });
+</script>
+</body>
+</html>`;
+}

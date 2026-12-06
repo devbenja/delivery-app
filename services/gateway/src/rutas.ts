@@ -2,7 +2,7 @@
 // Debe coincidir con la tabla de contracts/api/gateway.openapi.yaml.
 import { ROLES, type Rol } from '@delivery/shared';
 
-export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones';
+export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones' | 'despacho';
 
 const TODOS: Rol[] = [...ROLES];
 
@@ -75,6 +75,25 @@ export const RUTAS: Ruta[] = [
     servicio: 'notificaciones',
     destino: (m) => `/notificaciones/${m[1]}/leida`,
     acceso: TODOS,
+  },
+  // Despacho: ubicaciones, asignación y seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
+  { metodo: 'PUT', patron: /^\/api\/repartidores\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/repartidores/me/ubicacion', acceso: ['REPARTIDOR'] },
+  { metodo: 'GET', patron: /^\/api\/repartidores\/me\/asignacion$/, servicio: 'despacho', destino: () => '/repartidores/me/asignacion', acceso: ['REPARTIDOR'] },
+  { metodo: 'GET', patron: /^\/api\/repartidores\/cercanos$/, servicio: 'despacho', destino: () => '/repartidores/cercanos', acceso: ['ADMIN'] },
+  { metodo: 'PUT', patron: /^\/api\/comercios\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/comercios/me/ubicacion', acceso: ['COMERCIO'] },
+  {
+    metodo: 'GET',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/seguimiento$/,
+    servicio: 'despacho',
+    destino: (m) => `/pedidos/${m[1]}/seguimiento`,
+    acceso: ['CLIENTE', 'REPARTIDOR', 'ADMIN'],
+  },
+  {
+    metodo: 'PUT',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/entregado$/,
+    servicio: 'despacho',
+    destino: (m) => `/pedidos/${m[1]}/entregado`,
+    acceso: ['REPARTIDOR'],
   },
 ];
 

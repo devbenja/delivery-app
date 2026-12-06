@@ -7,6 +7,16 @@ export interface AppConfig {
   pedidosUrl: string;
   catalogoUrl: string;
   notificacionesUrl: string;
+  despachoUrl: string;
+  /** Redis: de ahí llegan las posiciones en vivo que el WebSocket reenvía (Pub/Sub de despacho). */
+  redisUrl: string;
+  /** Tiempo que tiene una conexión WebSocket para autenticarse antes de que se la cierre. */
+  wsAutenticacionMs: number;
+  /**
+   * Orígenes web que pueden llamar a la API desde el navegador (CORS). Solo hace falta para apps web
+   * servidas desde otro puerto, como Expo web (:8081). Las apps nativas no pasan por CORS.
+   */
+  corsOrigenes: string[];
   /** Clave pública RS256 (PEM) del servicio de usuarios: solo sirve para verificar tokens, no para crearlos. */
   jwtPublicKeyPem: string;
   /** Tiempo máximo de espera de un servicio antes de responder 504. */
@@ -31,6 +41,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pedidosUrl: env.PEDIDOS_URL ?? 'http://127.0.0.1:3001',
     catalogoUrl: env.CATALOGO_URL ?? 'http://127.0.0.1:3003',
     notificacionesUrl: env.NOTIFICACIONES_URL ?? 'http://127.0.0.1:3004',
+    despachoUrl: env.DESPACHO_URL ?? 'http://127.0.0.1:3005',
+    redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+    wsAutenticacionMs: Number(env.WS_AUTENTICACION_MS ?? 5_000),
+    corsOrigenes: (env.CORS_ORIGENES ?? 'http://localhost:8081,http://localhost:8082')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
     jwtPublicKeyPem,
     upstreamTimeoutMs: Number(env.UPSTREAM_TIMEOUT_MS ?? 10_000),
     limiteAuth: {

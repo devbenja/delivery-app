@@ -60,3 +60,6 @@ coverage/
 
 # Clientes Prisma generados (cada servicio genera el suyo con `pnpm prisma:generate`)
 services/*/src/generated/
+
+# Mapa de OpenStreetMap y archivos de OSRM (se descargan/generan con infra/osrm/preparar.ps1)
+infra/osrm/data/

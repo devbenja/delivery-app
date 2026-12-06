@@ -25,6 +25,7 @@ export class ProxyService {
       pedidos: this.config.pedidosUrl,
       catalogo: this.config.catalogoUrl,
       notificaciones: this.config.notificacionesUrl,
+      despacho: this.config.despachoUrl,
     };
     const base = urls[servicio];
     // La ruta se arma con lo capturado por la tabla; el query string (?estado=todas) se copia tal cual.

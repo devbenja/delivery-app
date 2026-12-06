@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 5,
-  "phase_title": "Fase 5 — Catálogo (Caché con Redis) y Panel del Comercio",
-  "last_updated": "2026-12-06T00:01:11Z",
+  "current_phase": 6,
+  "phase_title": "Fase 6 — Despacho y Tracking en Tiempo Real",
+  "last_updated": "2026-12-06T00:58:31Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 5 aprobado; decidir el commit del bocado 5b",
-      "status_label": "Fase 5 aprobada",
-      "dialog_bubble": "Copia vieja = precio equivocado: mejor borrarla."
+      "current_task": "Revisar la Fase 6 y decidir si pasar a la Fase 7",
+      "status_label": "Fase 6 lista",
+      "dialog_bubble": "¡La motito se mueve sola por Buenos Aires!"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "5b verificado: notificaciones 27, gateway 39, panel 20 tests; prueba real en el navegador OK",
-      "status_label": "5b verificado",
-      "dialog_bubble": "Rompí el polling a propósito y los tests lo atraparon."
+      "current_task": "Fase 6 verificada: despacho 35, gateway 66, apps 14 + 12 tests; flujo real en el navegador OK",
+      "status_label": "Fase 6 verificada",
+      "dialog_bubble": "La prueba real encontró un bug que los tests no veían: ya tiene su test."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Panel comercio-web y API de notificaciones listos; esperando el checkpoint",
-      "status_label": "Panel listo",
-      "dialog_bubble": "Pregunto cada 5 s: ¿hay pedidos nuevos?"
+      "current_task": "Despacho, WebSocket de seguimiento y apps del repartidor y del cliente listos",
+      "status_label": "Fase 6 lista",
+      "dialog_bubble": "SET NX: dos pedidos, una moto, gana uno solo."
     }
   },
   "tasks": [
@@ -336,12 +336,68 @@
       "phase": 5,
       "assignee": "humano",
       "status": "done"
+    },
+    {
+      "id": "t-044",
+      "title": "Contratos de despacho (OpenAPI + AsyncAPI) y del WebSocket de seguimiento",
+      "phase": 6,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-045",
+      "title": "Servicio despacho con Redis Geo, asignación atómica y ETA con OSRM/estimada",
+      "phase": 6,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-046",
+      "title": "OSRM en Docker (perfil ruteo) con script de preparación del mapa",
+      "phase": 6,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-047",
+      "title": "WebSocket /api/seguimiento y CORS en el gateway",
+      "phase": 6,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-048",
+      "title": "apps/repartidor-mobile: emisión de GPS (real o simulada) cada 5 s",
+      "phase": 6,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-049",
+      "title": "apps/cliente-mobile: mapa MapLibre GL con el repartidor en vivo",
+      "phase": 6,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-050",
+      "title": "Prueba real de punta a punta en el navegador",
+      "phase": 6,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-051",
+      "title": "Checkpoint: explicar la Fase 6 y decidir si pasar a la Fase 7",
+      "phase": 6,
+      "assignee": "humano",
+      "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests del servicio catalogo en verde: CRUD de productos con dueño, stock, caché Cache-Aside (HIT/MISS), invalidación al escribir y menú servido aunque Redis esté caído. Panel comercio-web funcionando contra el gateway.",
-    "condition_pedagogic": "Explicar con tus palabras qué es Cache-Aside, por qué al modificar un producto se borra la copia en Redis y qué pasa si Redis se cae.",
-    "passed": true,
-    "phase": 5
+    "condition_technical": "Tests de despacho, gateway (WebSocket + CORS) y de ambas apps en verde; flujo real repartidor → asignación → seguimiento en el mapa → entregado.",
+    "condition_pedagogic": "Fase sin preguntas intermedias (por tiempo): la explicación va al final y solo se pregunta si pasar a la Fase 7.",
+    "passed": false,
+    "phase": 6
   }
 }

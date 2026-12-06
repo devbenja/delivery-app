@@ -14,6 +14,7 @@ describe('API Gateway', () => {
   let pedidos: StubUpstream;
   let catalogo: StubUpstream;
   let notificaciones: StubUpstream;
+  let despacho: StubUpstream;
   let app: INestApplication;
 
   async function crearGateway(overrides: Partial<AppConfig> = {}) {
@@ -23,6 +24,11 @@ describe('API Gateway', () => {
       pedidosUrl: pedidos.url,
       catalogoUrl: catalogo.url,
       notificacionesUrl: notificaciones.url,
+      despachoUrl: despacho.url,
+      // Sin Redis en esta suite: el WebSocket se prueba aparte (seguimiento.ws.spec.ts).
+      redisUrl: 'redis://127.0.0.1:9',
+      wsAutenticacionMs: 5_000,
+      corsOrigenes: ['http://localhost:8081'],
       jwtPublicKeyPem: claves.publicKey,
       upstreamTimeoutMs: 500,
       // Alto en la suite general; los tests del límite crean su propio gateway con un límite chico.
@@ -38,12 +44,13 @@ describe('API Gateway', () => {
     pedidos = await new StubUpstream().iniciar();
     catalogo = await new StubUpstream().iniciar();
     notificaciones = await new StubUpstream().iniciar();
+    despacho = await new StubUpstream().iniciar();
     app = await crearGateway();
   });
 
   afterAll(async () => {
     await app?.close();
-    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener()]);
+    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener(), despacho?.detener()]);
   });
 
   beforeEach(() => {
@@ -51,6 +58,7 @@ describe('API Gateway', () => {
     pedidos.reiniciar();
     catalogo.reiniciar();
     notificaciones.reiniciar();
+    despacho.reiniciar();
   });
 
   const http = () => request(app.getHttpServer());
@@ -255,6 +263,88 @@ describe('API Gateway', () => {
       esperarProblema(await http().get('/api/notificaciones'), 401);
       esperarProblema(await http().put(`/api/notificaciones/${randomUUID()}/leida`), 401);
       expect(notificaciones.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('despacho', () => {
+    const punto = { lat: -34.6037, lng: -58.3816 };
+
+    it.each([
+      ['PUT', '/api/repartidores/me/ubicacion', '/repartidores/me/ubicacion', 'REPARTIDOR', punto],
+      ['GET', '/api/repartidores/me/asignacion', '/repartidores/me/asignacion', 'REPARTIDOR', undefined],
+      ['GET', '/api/repartidores/cercanos?lat=-34.6&lng=-58.38&radio_m=2000', '/repartidores/cercanos?lat=-34.6&lng=-58.38&radio_m=2000', 'ADMIN', undefined],
+      ['PUT', '/api/comercios/me/ubicacion', '/comercios/me/ubicacion', 'COMERCIO', punto],
+    ])('%s %s → despacho %s (rol %s)', async (metodo, publica, interna, rol, cuerpo) => {
+      const { token } = await tokenDe(rol);
+      despacho.responder({ status: metodo === 'PUT' ? 204 : 200, body: metodo === 'PUT' ? undefined : { ok: true } });
+
+      const req = metodo === 'PUT' ? http().put(publica).send(cuerpo) : http().get(publica);
+      const res = await req.set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(metodo === 'PUT' ? 204 : 200);
+      expect(despacho.recibidas[0]).toMatchObject({ method: metodo, url: interna, body: cuerpo });
+    });
+
+    it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('GET /api/pedidos/{id}/seguimiento → despacho para %s', async (rol) => {
+      const { token } = await tokenDe(rol);
+      const id = randomUUID();
+
+      const res = await http().get(`/api/pedidos/${id}/seguimiento`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(despacho.recibidas[0]).toMatchObject({ method: 'GET', url: `/pedidos/${id}/seguimiento` });
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('PUT /api/pedidos/{id}/entregado → despacho como REPARTIDOR', async () => {
+      const { token } = await tokenDe('REPARTIDOR');
+      const id = randomUUID();
+      despacho.responder({ status: 204 });
+
+      const res = await http().put(`/api/pedidos/${id}/entregado`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(204);
+      expect(despacho.recibidas[0]).toMatchObject({ method: 'PUT', url: `/pedidos/${id}/entregado` });
+    });
+
+    it.each([
+      ['PUT', '/api/repartidores/me/ubicacion', 'CLIENTE'],
+      ['GET', '/api/repartidores/cercanos?lat=0&lng=0', 'REPARTIDOR'],
+      ['PUT', '/api/comercios/me/ubicacion', 'REPARTIDOR'],
+      ['GET', `/api/pedidos/${randomUUID()}/seguimiento`, 'COMERCIO'],
+      ['PUT', `/api/pedidos/${randomUUID()}/entregado`, 'CLIENTE'],
+    ])('%s %s con rol %s → 403, sin llegar a despacho', async (metodo, ruta, rol) => {
+      const { token } = await tokenDe(rol);
+
+      const req = metodo === 'PUT' ? http().put(ruta).send(punto) : http().get(ruta);
+      esperarProblema(await req.set('Authorization', `Bearer ${token}`), 403);
+      expect(despacho.recibidas).toHaveLength(0);
+    });
+
+    it('sin token → 401, sin llegar a despacho', async () => {
+      esperarProblema(await http().put('/api/repartidores/me/ubicacion').send(punto), 401);
+      expect(despacho.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('CORS (apps web en otro origen, p. ej. Expo web en :8081)', () => {
+    it('un origen permitido recibe los headers CORS en el preflight', async () => {
+      const res = await http()
+        .options('/api/repartidores/me/ubicacion')
+        .set('Origin', 'http://localhost:8081')
+        .set('Access-Control-Request-Method', 'PUT')
+        .set('Access-Control-Request-Headers', 'authorization,content-type');
+
+      expect(res.status).toBe(204);
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:8081');
+      expect(res.headers['access-control-allow-headers']).toMatch(/authorization/i);
+      expect(res.headers['access-control-allow-methods']).toMatch(/PUT/);
+    });
+
+    it('un origen que no está en la lista no recibe permiso', async () => {
+      const res = await http().get(`/api/comercios/${randomUUID()}/productos`).set('Origin', 'https://sitio-malicioso.example');
+
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
     });
   });
 

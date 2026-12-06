@@ -178,12 +178,12 @@
 
 **Objetivo:** Localizar a los repartidores en tiempo real, calcular rutas precisas y asignar el pedido a la moto más cercana sin incurrir en costos de Google Maps.
 
-- [ ] Concepto explicado: *¿Por qué Redis Geo para proximidad inmediata y OpenStreetMap/OSRM para ruteo en lugar de pagar miles de dólares a Google Maps?*
-- [ ] Servicio `despacho` con almacenamiento y filtrado de coordenadas GPS en **Redis 7 Geo** (`GEOADD`, `GEOSEARCH`).
-- [ ] Motor de Ruteo **OSRM (Open Source Routing Machine)** en Docker con datos de **OpenStreetMap (.osm.pbf)** para calcular distancias, rutas y ETA a $0 USD.
-- [ ] Canal WebSocket en el Gateway para streaming de coordenadas en vivo hacia los clientes.
-- [ ] `/apps/repartidor-mobile`: App Expo simple con emisión periódica de GPS.
-- [ ] Visualización en mapa en `/apps/cliente-mobile` usando **MapLibre GL** (open source).
+- [x] Concepto explicado: *¿Por qué Redis Geo para proximidad inmediata y OpenStreetMap/OSRM para ruteo en lugar de pagar miles de dólares a Google Maps?*
+- [x] Servicio `despacho` con almacenamiento y filtrado de coordenadas GPS en **Redis 7 Geo** (`GEOADD`, `GEOSEARCH`).
+- [x] Motor de Ruteo **OSRM (Open Source Routing Machine)** en Docker con datos de **OpenStreetMap (.osm.pbf)** para calcular distancias, rutas y ETA a $0 USD.
+- [x] Canal WebSocket en el Gateway para streaming de coordenadas en vivo hacia los clientes.
+- [x] `/apps/repartidor-mobile`: App Expo simple con emisión periódica de GPS.
+- [x] Visualización en mapa en `/apps/cliente-mobile` usando **MapLibre GL** (open source).
 
 > **¿Qué aprenderás en esta fase?**
 > Cómo combinar memoria RAM (Redis Geo) para búsquedas de proximidad en milisegundos con motores de ruteo abiertos (OSRM + OpenStreetMap) para crear un sistema de logística profesional sin dependencia de APIs comerciales caras.

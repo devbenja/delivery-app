@@ -1,0 +1,391 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Despacho
+  version: 0.1.0
+  description: |
+    API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido
+    y cuánto falta para que llegue.
+
+    ## Cómo funciona
+
+    - Cada repartidor manda su ubicación cada pocos segundos (`PUT /repartidores/me/ubicacion`). Se guarda en
+      **Redis Geo** (`GEOADD`). Si deja de mandarla por más de **60 s**, se lo considera desconectado y no
+      recibe pedidos nuevos.
+    - Cuando llega un pedido (evento `pedido.creado.v1`, ver `contracts/events/despacho.asyncapi.yaml`) se busca
+      al repartidor **libre y conectado más cercano** al punto de retiro (`GEOSEARCH`, radio de 5 km). El punto de
+      retiro es la ubicación del comercio si la cargó (`PUT /comercios/me/ubicacion`); si no, la dirección de entrega.
+    - Si no hay nadie cerca, el pedido queda `BUSCANDO_REPARTIDOR` y se reintenta cada vez que un repartidor
+      manda su ubicación.
+    - Un repartidor tiene **un pedido a la vez**: la asignación es atómica, dos pedidos simultáneos nunca se
+      quedan con la misma persona.
+    - La ETA se calcula con **OSRM** (ruteo sobre OpenStreetMap). Si OSRM no responde, se estima por distancia en
+      línea recta (`fuente: ESTIMADA`) y no se lo vuelve a consultar por 30 s.
+
+    ## Quién puede qué
+
+    | Operación | Quién |
+    |---|---|
+    | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
+    | `PUT /comercios/me/ubicacion` | `COMERCIO` |
+    | `GET /repartidores/cercanos` | `ADMIN` |
+    | `GET /pedidos/{id}/seguimiento` | el `CLIENTE` dueño, el `REPARTIDOR` asignado o `ADMIN`; cualquier otro → 404 |
+
+    Convenciones: coordenadas WGS84 en grados decimales; distancias en metros; duraciones en segundos;
+    fechas ISO 8601 UTC; errores en Problem Details (RFC 9457).
+
+servers:
+  - url: http://localhost:3005
+    description: Desarrollo local
+
+tags:
+  - name: repartidores
+  - name: comercios
+  - name: pedidos
+
+security:
+  - bearerAuth: []
+
+paths:
+  /repartidores/me/ubicacion:
+    put:
+      operationId: actualizarUbicacionRepartidor
+      summary: El repartidor informa dónde está (cada ~5 s)
+      tags: [repartidores]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Coordenadas'
+      responses:
+        '204':
+          description: Ubicación guardada
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /repartidores/me/asignacion:
+    get:
+      operationId: verMiAsignacion
+      summary: El pedido que el repartidor tiene asignado ahora (o ninguno)
+      tags: [repartidores]
+      responses:
+        '200':
+          description: Asignación actual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MiAsignacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /repartidores/cercanos:
+    get:
+      operationId: buscarRepartidoresCercanos
+      summary: Repartidores conectados cerca de un punto, del más cercano al más lejano
+      tags: [repartidores]
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Latitud'
+        - name: lng
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Longitud'
+        - name: radio_m
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 100
+            maximum: 50000
+            default: 3000
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Repartidores encontrados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaCercanos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /comercios/me/ubicacion:
+    put:
+      operationId: actualizarUbicacionComercio
+      summary: El comercio informa dónde se retiran sus pedidos
+      tags: [comercios]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Coordenadas'
+      responses:
+        '204':
+          description: Ubicación guardada
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /pedidos/{pedidoId}/seguimiento:
+    get:
+      operationId: verSeguimiento
+      summary: Estado del despacho de un pedido, ubicación del repartidor y ETA
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '200':
+          description: Seguimiento del pedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seguimiento'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  /pedidos/{pedidoId}/entregado:
+    put:
+      operationId: marcarEntregado
+      summary: El repartidor asignado marca el pedido como entregado y queda libre
+      description: Idempotente. Un pedido que no es suyo responde 404.
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '204':
+          description: Pedido entregado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT RS256 emitido por el servicio de usuarios (`iss` delivery-app/usuarios, `aud` delivery-app).
+
+  parameters:
+    PedidoId:
+      name: pedidoId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Latitud:
+      type: number
+      minimum: -90
+      maximum: 90
+    Longitud:
+      type: number
+      minimum: -180
+      maximum: 180
+
+    Coordenadas:
+      type: object
+      additionalProperties: false
+      required: [lat, lng]
+      properties:
+        lat:
+          $ref: '#/components/schemas/Latitud'
+        lng:
+          $ref: '#/components/schemas/Longitud'
+      example:
+        lat: -34.6037
+        lng: -58.3816
+
+    PosicionRepartidor:
+      type: object
+      required: [repartidor_id, lat, lng, actualizado_en]
+      properties:
+        repartidor_id:
+          type: string
+          format: uuid
+        lat:
+          $ref: '#/components/schemas/Latitud'
+        lng:
+          $ref: '#/components/schemas/Longitud'
+        actualizado_en:
+          type: string
+          format: date-time
+
+    ListaCercanos:
+      type: object
+      required: [repartidores]
+      properties:
+        repartidores:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PosicionRepartidor'
+              - type: object
+                required: [distancia_m, ocupado]
+                properties:
+                  distancia_m:
+                    type: integer
+                    minimum: 0
+                  ocupado:
+                    type: boolean
+                    description: '`true` si ya tiene un pedido asignado.'
+
+    Destino:
+      type: object
+      required: [calle, lat, lng]
+      properties:
+        calle:
+          type: string
+        lat:
+          $ref: '#/components/schemas/Latitud'
+        lng:
+          $ref: '#/components/schemas/Longitud'
+
+    MiAsignacion:
+      type: object
+      required: [pedido]
+      properties:
+        pedido:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [pedido_id, retiro, entrega]
+              properties:
+                pedido_id:
+                  type: string
+                  format: uuid
+                retiro:
+                  description: Dónde retirar el pedido. `null` si el comercio no cargó su ubicación.
+                  oneOf:
+                    - type: 'null'
+                    - $ref: '#/components/schemas/Coordenadas'
+                entrega:
+                  $ref: '#/components/schemas/Destino'
+
+    Eta:
+      type: object
+      required: [distancia_m, duracion_s, fuente]
+      properties:
+        distancia_m:
+          type: integer
+          minimum: 0
+        duracion_s:
+          type: integer
+          minimum: 0
+        fuente:
+          type: string
+          enum: [OSRM, ESTIMADA]
+          description: '`OSRM` = ruta real por calles; `ESTIMADA` = línea recta (OSRM no disponible).'
+
+    Seguimiento:
+      type: object
+      required: [pedido_id, estado, repartidor, entrega, eta]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        estado:
+          type: string
+          enum: [BUSCANDO_REPARTIDOR, ASIGNADO, ENTREGADO]
+        repartidor:
+          description: '`null` mientras no hay repartidor asignado.'
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/PosicionRepartidor'
+        entrega:
+          $ref: '#/components/schemas/Destino'
+        eta:
+          description: Desde la posición del repartidor hasta la entrega. `null` si no está `ASIGNADO`.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Eta'
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errores:
+          type: array
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+              mensaje:
+                type: string
+
+  responses:
+    ErrorValidacion:
+      description: Los datos no cumplen el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Falta el token, o es inválido o está vencido
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    Prohibido:
+      description: El rol del token no puede usar esta operación
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: El pedido no existe en despacho o no es de quien pregunta
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

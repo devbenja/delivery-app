@@ -1,0 +1,191 @@
+asyncapi: 3.0.0
+info:
+  title: Seguimiento en vivo por WebSocket (API Gateway)
+  version: 0.1.0
+  description: |
+    Canal WebSocket del API Gateway para ver moverse al repartidor de un pedido en tiempo real.
+
+    **¿Por qué WebSocket y no polling?** El polling (preguntar cada 5 s, como el panel del comercio) sirve
+    para avisos que llegan de vez en cuando. Una moto que se mueve manda posiciones todo el tiempo: con
+    WebSocket la conexión queda abierta y el gateway **empuja** cada posición apenas llega, sin que la app
+    tenga que preguntar.
+
+    ## Conversación
+
+    ```text
+    app ──conecta──► ws://localhost:3000/api/seguimiento
+    app ──{ tipo: autenticar, token }──► gateway        (en los primeros 5 s; si no, cierra con 4401)
+    app ◄──{ tipo: autenticado }──────── gateway
+    app ──{ tipo: seguir, pedido_id }──► gateway ──GET /pedidos/{id}/seguimiento (con el token)──► despacho
+    app ◄──{ tipo: siguiendo, seguimiento }──          (foto inicial: estado, repartidor y ETA)
+    app ◄──{ tipo: posicion, ... }── (cada vez que el repartidor se mueve; viene de Redis Pub/Sub)
+    ```
+
+    - El token va en el **primer mensaje** y no en la URL: las URLs quedan escritas en logs y en el historial.
+    - Quién puede seguir qué pedido lo decide **despacho** (el gateway le pregunta con el token de la persona):
+      el cliente dueño, el repartidor asignado o un admin. Cualquier otro recibe `NO_ENCONTRADO`.
+    - Una conexión puede seguir hasta **5 pedidos** a la vez.
+    - Códigos de cierre: `4401` = sin autenticar o token inválido; `1000` = cierre normal.
+
+servers:
+  local:
+    host: localhost:3000
+    pathname: /api/seguimiento
+    protocol: ws
+    description: API Gateway de desarrollo
+
+channels:
+  seguimiento:
+    address: /api/seguimiento
+    messages:
+      autenticar:
+        $ref: '#/components/messages/Autenticar'
+      seguir:
+        $ref: '#/components/messages/Seguir'
+      autenticado:
+        $ref: '#/components/messages/Autenticado'
+      siguiendo:
+        $ref: '#/components/messages/Siguiendo'
+      posicion:
+        $ref: '#/components/messages/Posicion'
+      error:
+        $ref: '#/components/messages/Error'
+
+operations:
+  enviarAutenticar:
+    action: receive
+    channel:
+      $ref: '#/channels/seguimiento'
+    summary: La app se identifica con su JWT.
+    messages:
+      - $ref: '#/channels/seguimiento/messages/autenticar'
+  enviarSeguir:
+    action: receive
+    channel:
+      $ref: '#/channels/seguimiento'
+    summary: La app pide seguir un pedido.
+    messages:
+      - $ref: '#/channels/seguimiento/messages/seguir'
+  responder:
+    action: send
+    channel:
+      $ref: '#/channels/seguimiento'
+    summary: El gateway confirma, manda la foto inicial, las posiciones en vivo o un error.
+    messages:
+      - $ref: '#/channels/seguimiento/messages/autenticado'
+      - $ref: '#/channels/seguimiento/messages/siguiendo'
+      - $ref: '#/channels/seguimiento/messages/posicion'
+      - $ref: '#/channels/seguimiento/messages/error'
+
+components:
+  messages:
+    Autenticar:
+      payload:
+        $ref: '#/components/schemas/Autenticar'
+    Seguir:
+      payload:
+        $ref: '#/components/schemas/Seguir'
+    Autenticado:
+      payload:
+        $ref: '#/components/schemas/Autenticado'
+    Siguiendo:
+      payload:
+        $ref: '#/components/schemas/Siguiendo'
+    Posicion:
+      payload:
+        $ref: '#/components/schemas/Posicion'
+    Error:
+      payload:
+        $ref: '#/components/schemas/Error'
+
+  schemas:
+    MensajeCliente:
+      description: Cualquier mensaje que la app puede mandar.
+      oneOf:
+        - $ref: '#/components/schemas/Autenticar'
+        - $ref: '#/components/schemas/Seguir'
+
+    Autenticar:
+      type: object
+      additionalProperties: false
+      required: [tipo, token]
+      properties:
+        tipo:
+          const: autenticar
+        token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+
+    Seguir:
+      type: object
+      additionalProperties: false
+      required: [tipo, pedido_id]
+      properties:
+        tipo:
+          const: seguir
+        pedido_id:
+          type: string
+          format: uuid
+
+    Autenticado:
+      type: object
+      required: [tipo]
+      properties:
+        tipo:
+          const: autenticado
+
+    Siguiendo:
+      type: object
+      required: [tipo, seguimiento]
+      properties:
+        tipo:
+          const: siguiendo
+        seguimiento:
+          type: object
+          required: [pedido_id, estado]
+          description: El `Seguimiento` de `contracts/api/despacho.openapi.yaml`, tal cual lo devuelve despacho.
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            estado:
+              type: string
+              enum: [BUSCANDO_REPARTIDOR, ASIGNADO, ENTREGADO]
+
+    Posicion:
+      type: object
+      additionalProperties: false
+      required: [tipo, pedido_id, repartidor_id, lat, lng, actualizado_en]
+      description: La `PosicionEnVivo` de `contracts/events/despacho.asyncapi.yaml` con `tipo` agregado.
+      properties:
+        tipo:
+          const: posicion
+        pedido_id:
+          type: string
+          format: uuid
+        repartidor_id:
+          type: string
+          format: uuid
+        lat:
+          type: number
+        lng:
+          type: number
+        actualizado_en:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [tipo, codigo, mensaje]
+      properties:
+        tipo:
+          const: error
+        codigo:
+          type: string
+          enum: [NO_AUTENTICADO, MENSAJE_INVALIDO, NO_ENCONTRADO, DEMASIADOS_PEDIDOS, SERVICIO_NO_DISPONIBLE]
+        pedido_id:
+          type: string
+          format: uuid
+        mensaje:
+          type: string

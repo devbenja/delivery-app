@@ -9,6 +9,14 @@ import { AppConfig } from './config';
 export async function buildApp(config: AppConfig): Promise<INestApplication> {
   const app = await NestFactory.create(AppModule.register(config), { logger: ['error', 'warn'] });
   app.useGlobalFilters(new ProblemDetailsFilter());
+  // Lista explícita, nunca "*": un sitio cualquiera no puede usar la API desde el navegador de alguien.
+  app.enableCors({
+    origin: config.corsOrigenes,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    allowedHeaders: ['authorization', 'content-type', 'traceparent'],
+    exposedHeaders: ['location', 'retry-after', 'x-cache'],
+    maxAge: 600,
+  });
   app.enableShutdownHooks();
   return app;
 }

@@ -4,6 +4,7 @@ import { APP_CONFIG, AppConfig } from './config';
 import { GatewayController } from './gateway.controller';
 import { LimitadorIntentos } from './limitador-intentos';
 import { ProxyService } from './proxy.service';
+import { SeguimientoWs } from './seguimiento.ws';
 
 @Module({})
 export class AppModule {
@@ -17,6 +18,7 @@ export class AppModule {
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },
         ProxyService,
         LimitadorIntentos,
+        SeguimientoWs,
       ],
     };
   }

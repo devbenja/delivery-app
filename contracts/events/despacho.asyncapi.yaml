@@ -1,0 +1,174 @@
+asyncapi: 3.0.0
+info:
+  title: Eventos del Servicio de Despacho
+  version: 0.1.0
+  description: |
+    El microservicio `despacho`:
+    1. **Consume** `pedido.creado.v1` (RabbitMQ) para asignarle un repartidor al pedido.
+    2. **Publica** la posición del repartidor de cada pedido en un canal de **Redis Pub/Sub**, que el
+       API Gateway reenvía por WebSocket a quien sigue el pedido (`contracts/events/seguimiento.asyncapi.yaml`).
+
+    ## 1. Topología en RabbitMQ (la declara este servicio al arrancar)
+
+    Igual que la de notificaciones, con cola propia: cada servicio que escucha un evento tiene **su** cola,
+    así un pedido nuevo le llega a los dos sin que se lo "roben".
+
+    | Cola | Durable | Argumentos |
+    | :--- | :--- | :--- |
+    | `despacho.pedido-creado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedido-creado.dlq` |
+    | `despacho.pedido-creado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: despacho.pedido-creado` |
+    | `despacho.pedido-creado.dlq` | sí | — |
+
+    | Situación | Acción |
+    | :--- | :--- |
+    | Pedido registrado (con o sin repartidor disponible) | `ack` |
+    | Evento repetido (mismo `pedido_id`) | `ack` sin volver a asignar |
+    | JSON roto o no cumple `PedidoCreadoEvento` | `nack` sin requeue → DLQ |
+    | Falla transitoria (p. ej. Redis caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` |
+    | Falla transitoria en el 3.er intento | `nack` sin requeue → DLQ |
+
+    ## 2. Posiciones en vivo (Redis Pub/Sub)
+
+    Cada vez que el repartidor asignado a un pedido manda su ubicación, `despacho` publica un
+    `PosicionEnVivo` en el canal `despacho:seguimiento:{pedidoId}`.
+
+    Es **a propósito** fuego-y-olvido (Pub/Sub, no RabbitMQ): si nadie escucha, el mensaje se pierde, y está
+    bien, porque en 5 s llega una posición más nueva. Guardar cada posición en una cola durable sería
+    llenar un depósito de diarios viejos.
+
+servers:
+  rabbitmq:
+    host: 127.0.0.1:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: RabbitMQ de desarrollo (infra/docker-compose.yml)
+  redis:
+    host: 127.0.0.1:6379
+    protocol: redis
+    description: Redis de desarrollo (infra/docker-compose.yml)
+
+channels:
+  pedidoCreado:
+    address: despacho.pedido-creado
+    servers:
+      - $ref: '#/servers/rabbitmq'
+    description: Cola propia, enlazada a `delivery.events` con la routing key `pedido.creado.v1`.
+    messages:
+      pedidoCreado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: despacho.pedido-creado
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoCreadoReintento:
+    address: despacho.pedido-creado.reintento
+    servers:
+      - $ref: '#/servers/rabbitmq'
+    description: Sala de espera de 5 s. Sin consumidores; al vencer el TTL el mensaje vuelve a la cola principal.
+    messages:
+      pedidoCreado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: despacho.pedido-creado.reintento
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  pedidoCreadoDlq:
+    address: despacho.pedido-creado.dlq
+    servers:
+      - $ref: '#/servers/rabbitmq'
+    description: Dead Letter Queue. Se revisa a mano en el panel de RabbitMQ.
+    messages:
+      pedidoCreado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: despacho.pedido-creado.dlq
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  seguimiento:
+    address: 'despacho:seguimiento:{pedidoId}'
+    servers:
+      - $ref: '#/servers/redis'
+    description: Canal de Redis Pub/Sub con las posiciones en vivo del repartidor de un pedido.
+    parameters:
+      pedidoId:
+        description: UUID del pedido.
+    messages:
+      posicionEnVivo:
+        $ref: '#/components/messages/PosicionEnVivo'
+
+operations:
+  recibirPedidoCreado:
+    action: receive
+    channel:
+      $ref: '#/channels/pedidoCreado'
+    summary: Registra el pedido y le asigna el repartidor libre más cercano (si hay).
+    messages:
+      - $ref: '#/channels/pedidoCreado/messages/pedidoCreado'
+
+  publicarPosicion:
+    action: send
+    channel:
+      $ref: '#/channels/seguimiento'
+    summary: Publica la última posición del repartidor asignado a un pedido.
+    messages:
+      - $ref: '#/channels/seguimiento/messages/posicionEnVivo'
+
+components:
+  messages:
+    PosicionEnVivo:
+      name: despacho.posicion
+      title: Posición del repartidor de un pedido
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PosicionEnVivo'
+
+  schemas:
+    PosicionEnVivo:
+      type: object
+      additionalProperties: false
+      required: [pedido_id, repartidor_id, lat, lng, actualizado_en]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        repartidor_id:
+          type: string
+          format: uuid
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        actualizado_en:
+          type: string
+          format: date-time
+      examples:
+        - pedido_id: 3f2b8c1e-7a4d-4e5f-9b6a-1c2d3e4f5a6b
+          repartidor_id: 5b1e2f3a-4c5d-4e6f-8a7b-9c0d1e2f3a4b
+          lat: -34.6037
+          lng: -58.3816
+          actualizado_en: '2026-12-06T15:30:05.000Z'

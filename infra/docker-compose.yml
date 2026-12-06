@@ -69,6 +69,23 @@ services:
       timeout: 3s
       retries: 5
 
+  # -------------------------------------------------------------
+  # OSRM: motor de rutas sobre el mapa de OpenStreetMap (perfil "ruteo")
+  # No arranca con `docker compose up`: necesita el mapa preprocesado
+  # (ver infra/osrm/README.md). Sin OSRM, despacho estima la ETA en línea recta.
+  # -------------------------------------------------------------
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    container_name: delivery_osrm
+    profiles: ["ruteo"]
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /data/mapa.osrm
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:5000:5000"   # Solo esta máquina
+    volumes:
+      - ./osrm/data:/data:ro
+
 volumes:
   postgres_data:
     driver: local
