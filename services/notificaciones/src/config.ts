@@ -35,7 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   return {
     databaseUrl: env.DATABASE_URL,
-    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5672',
+    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
     prefetch: Number(env.PREFETCH ?? 10),
     reintentoMs: Number(env.REINTENTO_MS ?? 5000),
     maxIntentos: Number(env.MAX_INTENTOS ?? 3),

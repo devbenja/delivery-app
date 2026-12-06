@@ -30,7 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   return {
     databaseUrl: env.DATABASE_URL,
-    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5672',
+    rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
     port: Number(env.PORT ?? 3001),
     host: env.HOST ?? '127.0.0.1',
     outboxPollMs: Number(env.OUTBOX_POLL_MS ?? 1000),
