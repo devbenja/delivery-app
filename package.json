@@ -8,6 +8,7 @@
     "demo:preparar": "node scripts/demo.mjs preparar",
     "demo:pedido": "node scripts/demo.mjs pedido",
     "demo:pagar": "node scripts/demo.mjs pagar",
+    "demo:entregar": "node scripts/demo.mjs entregar",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

@@ -66,7 +66,9 @@ Se puede correr las veces que quieras: reutiliza lo que ya existe.
    Ana le pide dos platos al azar a la fritanga, con entrega en el Centro, Altamira o Bolonia. Después de crear el pedido:
    - el script muestra el **número de pedido**;
    - el panel del comercio suena con el aviso de pedido nuevo;
-   - despacho le asigna el pedido a Mateo, porque está a menos de 5 km.
+   - el script espera unos segundos y te dice si despacho ya se lo asignó a Mateo. Si no, te dice por qué: Mateo no está conectado, o todavía lleva otro pedido.
+
+   > **Un repartidor lleva un pedido a la vez.** Si Mateo todavía lleva un pedido anterior, el nuevo espera en la fila y el cliente ve "Buscando repartidor". Cuando Mateo toca **Entregado** en su app, o corres `pnpm demo:entregar`, despacho le asigna el siguiente, del más viejo al más nuevo. Ojo: apenas tocas Entregado, la tarjeta de Mateo cambia al siguiente pedido, así que no la toques dos veces seguidas.
 4. **App del cliente** (8082): entra con Ana y pega el número de pedido. Ves el mapa de Managua con el repartidor moviéndose en vivo.
 5. Para cobrarlo:
 

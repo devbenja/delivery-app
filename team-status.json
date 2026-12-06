@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 7,
   "phase_title": "Fase 7 — Pagos Seguros e Idempotencia",
-  "last_updated": "2026-12-06T02:25:11Z",
+  "last_updated": "2026-12-06T03:09:37Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "pnpm dev levanta todo; pnpm demo:preparar / demo:pedido / demo:pagar crean datos de prueba",
+      "current_task": "La app del cliente ya no se queda en \"Buscando repartidor\" cuando la moto ya está asignada",
       "status_label": "Fase 7 lista",
-      "dialog_bubble": "Un comando y a probar en el navegador."
+      "dialog_bubble": "Si llega la moto, ya tiene repartidor."
     }
   },
   "tasks": [
@@ -438,6 +438,13 @@
     {
       "id": "t-059",
       "title": "Herramientas para probar en el navegador: pnpm dev y datos demo de Managua",
+      "phase": 7,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-060",
+      "title": "Cliente: pasa a ASIGNADO apenas llega la primera posición (antes esperaba hasta 30 s); demo:entregar y aviso de fila en demo:pedido",
       "phase": 7,
       "assignee": "agente_2",
       "status": "done"

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Usuario } from './src/api';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
+import { conPosicion } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
 
 interface Sesion {
@@ -137,7 +138,7 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
         setFoto(f);
         setError(null);
       },
-      alPosicion: (p) => setFoto((f) => (f ? { ...f, repartidor: { repartidor_id: p.repartidor_id, lat: p.lat, lng: p.lng, actualizado_en: p.actualizado_en } } : f)),
+      alPosicion: (p) => setFoto((f) => conPosicion(f, p)),
       alEstado: (estado, detalle) => {
         setConexion(estado);
         if (detalle === 'sesion_vencida') alVencer();
@@ -163,6 +164,20 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
       clearInterval(timer);
     };
   }, [api, pedidoId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Apenas se asigna el repartidor, se pide la foto completa para mostrar la ETA sin esperar 30 s.
+  const asignadoSinEta = foto?.estado === 'ASIGNADO' && !foto.eta;
+  useEffect(() => {
+    if (!asignadoSinEta) return;
+    let activo = true;
+    api
+      .seguimiento(pedidoId)
+      .then((f) => activo && setFoto(f))
+      .catch((err) => err instanceof SesionVencida && alVencer());
+    return () => {
+      activo = false;
+    };
+  }, [asignadoSinEta, api, pedidoId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const datosMapa = useMemo(() => (foto ? { repartidor: foto.repartidor, entrega: foto.entrega } : null), [foto]);
 

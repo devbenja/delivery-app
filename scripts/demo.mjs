@@ -5,6 +5,7 @@
 //                        con la ubicación del comercio y un menú en córdobas.
 //   pnpm demo:pedido     La clienta hace un pedido nuevo al comercio (muestra el número de pedido).
 //   pnpm demo:pagar      La clienta paga su último pedido con una tarjeta de prueba (con Idempotency-Key).
+//   pnpm demo:entregar   El repartidor marca entregado el pedido que lleva (como el botón de su app).
 //
 // Las cuentas y su contraseña quedan en .demo/cuentas.json (ignorado por git): son solo para tu máquina.
 // Todo pasa por el API Gateway, igual que las apps.
@@ -184,6 +185,7 @@ async function pedido() {
   );
   estado.ultimoPedido = creado.id;
   guardarEstado(estado);
+  const asignacion = await esperarAsignacion(estado, creado.id, cliente.token);
 
   console.log(`✓ Pedido nuevo de ${estado.cuentas.cliente.nombre}: ${creado.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', ')}
   Total: ${dinero(creado.total_centavos)} · Entrega en ${entrega.calle}
@@ -192,8 +194,52 @@ async function pedido() {
   ${creado.id}
 
   · El panel del comercio suena con el aviso en unos segundos.
-  · Si hay un repartidor conectado a menos de 5 km, despacho se lo asigna solo.
+  · ${asignacion}
   · Para cobrarlo: pnpm demo:pagar`);
+}
+
+/**
+ * Espera unos segundos a que despacho asigne el pedido y explica qué pasó.
+ * Con un solo repartidor de prueba, un pedido espera si Mateo todavía lleva otro: un repartidor lleva uno a la vez.
+ */
+async function esperarAsignacion(estado, pedidoId, tokenCliente) {
+  const nombre = estado.cuentas.repartidor.nombre;
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const s = await llamar('GET', `/pedidos/${pedidoId}/seguimiento`, { token: tokenCliente });
+    if (s.status === 200 && s.body.estado !== 'BUSCANDO_REPARTIDOR') return `Despacho ya se lo asignó a ${nombre}: míralo en vivo en la app del cliente.`;
+  }
+  const lleva = await pedidoQueLleva(estado);
+  if (lleva) {
+    return `Todavía no tiene repartidor: ${nombre} está llevando otro pedido (${lleva.pedido_id}, a ${lleva.entrega.calle}).
+    Un repartidor lleva un pedido a la vez. Cuando lo marque Entregado en su app (o corras pnpm demo:entregar),
+    despacho le asigna el siguiente de la fila (del más viejo al más nuevo).`;
+  }
+  return `Todavía no tiene repartidor: ${nombre} no está conectado (o está a más de 5 km de la fritanga).
+    En su app (http://localhost:8081) activa "Ubicación simulada" y "Conectado": despacho se lo asigna enseguida.`;
+}
+
+/** El pedido que lleva ahora el repartidor de prueba, o null. */
+async function pedidoQueLleva(estado) {
+  const repartidor = await cuenta(estado.cuentas.repartidor, estado);
+  return esperado(await llamar('GET', '/repartidores/me/asignacion', { token: repartidor.token }), 200, 'Asignación del repartidor').pedido;
+}
+
+/** El repartidor entrega el pedido que lleva: es lo mismo que el botón "Entregado" de su app. */
+async function entregar() {
+  const estado = estadoOFallar();
+  const nombre = estado.cuentas.repartidor.nombre;
+  const lleva = await pedidoQueLleva(estado);
+  if (!lleva) salir(`${nombre} no lleva ningún pedido ahora.`);
+  const repartidor = await cuenta(estado.cuentas.repartidor, estado);
+  esperado(await llamar('PUT', `/pedidos/${lleva.pedido_id}/entregado`, { token: repartidor.token }), 204, 'Marcar entregado');
+  console.log(`✓ ${nombre} entregó el pedido ${lleva.pedido_id} (${lleva.entrega.calle}).`);
+  const siguiente = await pedidoQueLleva(estado);
+  console.log(
+    siguiente
+      ? `  Despacho ya le asignó el siguiente de la fila: ${siguiente.pedido_id} (${siguiente.entrega.calle}).`
+      : '  Queda libre: el próximo pedido se le asigna apenas llegue (si está conectado).',
+  );
 }
 
 async function pagar() {
@@ -217,7 +263,7 @@ async function pagar() {
   if (pago.estado === 'RECHAZADO') console.log('  Prueba otra tarjeta: pnpm demo:pagar tok_mastercard_aprobada');
 }
 
-const acciones = { preparar, pedido, pagar };
+const acciones = { preparar, pedido, pagar, entregar };
 const accion = acciones[process.argv[2]];
-if (!accion) salir('Uso: node scripts/demo.mjs preparar | pedido | pagar [token_tarjeta]');
+if (!accion) salir('Uso: node scripts/demo.mjs preparar | pedido | pagar [token_tarjeta] | entregar');
 await accion();
