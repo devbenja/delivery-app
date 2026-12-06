@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 10,
-  "phase_title": "Fase 10 — Diseño profesional de las interfaces",
-  "last_updated": "2026-12-06T07:15:54Z",
+  "current_phase": 11,
+  "phase_title": "Fase 11 — Ciclo de vida completo del pedido (Máquina de estados)",
+  "last_updated": "2026-12-06T15:21:28Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Probar el nuevo diseño con pnpm dev",
-      "status_label": "Fase 10 lista",
-      "dialog_bubble": "Ahora sí parece un producto real."
+      "current_task": "Revisar el plan de las Fases 11 a 23",
+      "status_label": "Planificando",
+      "dialog_bubble": "Un pedido tiene que poder terminar."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 10 verificada: 92 tests de las apps y prueba visual de las tres interfaces",
-      "status_label": "Fase 10 verificada",
-      "dialog_bubble": "Un uniforme para toda la franquicia."
+      "current_task": "Plan de las Fases 11 a 23 listo; sigue la máquina de estados",
+      "status_label": "Plan listo",
+      "dialog_bubble": "Como un semáforo: nunca se salta un color."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Panel, app del cliente y app del repartidor rediseñados con los tokens",
-      "status_label": "Fase 10 lista",
-      "dialog_bubble": "Naranja solo para lo importante."
+      "current_task": "Esperando los contratos de la Fase 11",
+      "status_label": "En espera",
+      "dialog_bubble": "Listo para cuando estén los contratos."
     }
   },
   "tasks": [
@@ -615,13 +615,55 @@
       "title": "Checkpoint: explicar la Fase 10 y decidir el siguiente paso",
       "phase": 10,
       "assignee": "humano",
-      "status": "in_progress"
+      "status": "done"
+    },
+    {
+      "id": "t-084",
+      "title": "Analizar huecos y repartir las Fases 11 a 23 en el plan",
+      "phase": 11,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-085",
+      "title": "Explicar la máquina de estados y diseñar los contratos del ciclo de vida",
+      "phase": 11,
+      "assignee": "agente_1",
+      "status": "todo"
+    },
+    {
+      "id": "t-086",
+      "title": "Tests en rojo de las transiciones y de los nuevos eventos",
+      "phase": 11,
+      "assignee": "agente_1",
+      "status": "todo"
+    },
+    {
+      "id": "t-087",
+      "title": "Implementar estados en pedidos, acciones del comercio y eventos de despacho",
+      "phase": 11,
+      "assignee": "agente_2",
+      "status": "todo"
+    },
+    {
+      "id": "t-088",
+      "title": "Mostrar el estado real en el panel y en las apps",
+      "phase": 11,
+      "assignee": "agente_2",
+      "status": "todo"
+    },
+    {
+      "id": "t-089",
+      "title": "Checkpoint: aprobar los contratos de la Fase 11",
+      "phase": 11,
+      "assignee": "humano",
+      "status": "todo"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Suites de las apps en verde, typecheck limpio y prueba visual de las tres interfaces.",
-    "condition_pedagogic": "Fase sin preguntas intermedias: la explicación va al final.",
+    "condition_technical": "Transiciones válidas en verde, saltos inválidos rechazados y eventos de retiro y entrega reflejados en pedidos.",
+    "condition_pedagogic": "Entender por qué un pedido no puede saltarse estados.",
     "passed": false,
-    "phase": 10
+    "phase": 11
   }
 }

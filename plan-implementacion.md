@@ -226,6 +226,8 @@
 > **¿Qué aprenderás en esta fase?**
 > Monitoreo y depuración profesional de sistemas distribuidos en producción.
 
+---
+
 ### Fase 10 — Diseño profesional de las interfaces
 
 **Objetivo:** Que el panel del comercio, la app del cliente y la del repartidor se vean y se usen como un producto real, con una identidad visual común.
@@ -238,6 +240,192 @@
 
 > **¿Qué aprenderás en esta fase?**
 > Diseño de interfaces consistente entre web y móvil, y cómo separar la identidad visual del código de cada pantalla.
+
+---
+
+### Fase 11 — Ciclo de vida completo del pedido (Máquina de estados)
+
+**Objetivo:** Que cada pedido recorra todos sus estados de verdad, desde que se paga hasta que llega a la puerta, y que cada servicio sepa en qué etapa está.
+
+- [ ] Concepto explicado: *¿Qué es una máquina de estados y por qué es como un semáforo que nunca puede saltarse un color?*
+- [ ] Tabla de transiciones permitidas en `pedidos` (`CONFIRMADO → EN_PREPARACION → LISTO_PARA_RETIRO → EN_CAMINO → ENTREGADO`) con rechazo de cualquier salto inválido.
+- [ ] El comercio acepta o rechaza el pedido, lo marca "en preparación" y "listo para retirar" desde su panel (contratos OpenAPI primero).
+- [ ] El rechazo del comercio dispara la compensación de la saga: reembolso en `pagos` y devolución del stock en `catalogo`.
+- [ ] `despacho` publica `pedido.retirado.v1` y `pedido.entregado.v1` con Outbox; `pedidos` los consume y actualiza el estado.
+- [ ] Las apps del cliente y del repartidor muestran el estado real del pedido en lugar de deducirlo.
+
+> **¿Qué aprenderás en esta fase?**
+> Modelar reglas de negocio como estados y transiciones explícitas, y mantener varios servicios de acuerdo sobre la misma entidad.
+
+---
+
+### Fase 12 — Integración Continua (CI con GitHub Actions)
+
+**Objetivo:** Que ningún cambio llegue a `main` sin que las pruebas, el typecheck y el build pasen automáticamente.
+
+- [ ] Concepto explicado: *¿Qué es la integración continua y por qué es como el control de calidad al final de una línea de ensamblaje?*
+- [ ] Workflow de GitHub Actions: instalación con caché de `pnpm`, typecheck, tests de las apps y build del panel.
+- [ ] Tests de integración de los servicios con Testcontainers dentro de CI (Docker disponible en el runner).
+- [ ] Validación automática de los contratos OpenAPI y AsyncAPI (lint de los YAML).
+- [ ] Protección de la rama `main`: solo se une con pull request y CI en verde.
+
+> **¿Qué aprenderás en esta fase?**
+> Automatizar la verificación del código para trabajar en equipo sin romper lo que ya funciona.
+
+---
+
+### Fase 13 — Historial y listas de pedidos (Paginación por cursor)
+
+**Objetivo:** Que el cliente vea "Mis pedidos" y que el comercio tenga su lista de pedidos activos y del día, no solo avisos.
+
+- [ ] Concepto explicado: *¿Qué es la paginación por cursor y por qué es como un marcapáginas en lugar de contar páginas desde el inicio?*
+- [ ] Endpoints de lista en `pedidos` filtrados por rol (cliente: los suyos; comercio: los de su negocio), con filtros por estado y fecha.
+- [ ] Pantalla "Mis pedidos" en la app del cliente, con el detalle y la opción de volver a pedir.
+- [ ] Sección "Pedidos" del panel del comercio: activos por etapa y resumen del día (cantidad y total vendido).
+
+> **¿Qué aprenderás en esta fase?**
+> Consultar grandes volúmenes de datos de forma eficiente y estable, con índices pensados para cada consulta.
+
+---
+
+### Fase 14 — Costo de envío y horarios de los comercios
+
+**Objetivo:** Que el total del pedido incluya el envío calculado por distancia real y que solo se pueda pedir a comercios abiertos.
+
+- [ ] Concepto explicado: *¿Qué es una cotización con vencimiento y por qué es como el precio de un pasaje que se respeta solo por unos minutos?*
+- [ ] Tarifa de envío en córdobas según la distancia de ruta de OSRM entre el comercio y la dirección del cliente.
+- [ ] Cotización firmada y con vencimiento: el pedido guarda el costo de envío cotizado y no se recalcula después.
+- [ ] Horario semanal de cada comercio (zona horaria `America/Managua`), editable en el panel; los cerrados no reciben pedidos.
+- [ ] La app del cliente muestra el envío en el carrito y la insignia "Abierto" / "Cerrado" con datos reales.
+
+> **¿Qué aprenderás en esta fase?**
+> Calcular precios de forma confiable entre servicios y manejar fechas y zonas horarias sin errores.
+
+---
+
+### Fase 15 — Sesiones seguras (Refresh tokens y cierre de sesión)
+
+**Objetivo:** Que las sesiones duren lo necesario sin exponer un token largo, y que se puedan cerrar desde el servidor.
+
+- [ ] Concepto explicado: *¿Por qué un token de acceso corto más uno de renovación es como la pulsera de un hotel que se cambia cada día?*
+- [ ] Token de acceso de vida corta y refresh token guardado con hash en `usuarios`, con rotación en cada uso.
+- [ ] Detección de reutilización: si un refresh token viejo vuelve a usarse, se revoca toda la familia de sesiones.
+- [ ] Cierre de sesión real (y "cerrar todas las sesiones") desde las tres interfaces.
+
+> **¿Qué aprenderás en esta fase?**
+> Diseñar autenticación robusta frente al robo de tokens y entender los compromisos entre seguridad y comodidad.
+
+---
+
+### Fase 16 — Panel de administración (La torre de control)
+
+**Objetivo:** Que el equipo de operación vea y gestione toda la plataforma desde un solo lugar.
+
+- [ ] Concepto explicado: *¿Qué es el control de acceso por roles (RBAC) y por qué es como las llaves distintas de un edificio?*
+- [ ] Creación del primer administrador con un comando local (nunca desde el registro público).
+- [ ] `/apps/admin-web`: pedidos en curso, comercios, repartidores conectados en el mapa y métricas del día.
+- [ ] Gestión de mensajes en las Dead Letter Queues: ver por qué fallaron y reprocesarlos.
+- [ ] Registro de auditoría de cada acción del administrador.
+
+> **¿Qué aprenderás en esta fase?**
+> Construir herramientas internas de operación y proteger las acciones de mayor privilegio.
+
+---
+
+### Fase 17 — Búsqueda de productos en toda la plataforma
+
+**Objetivo:** Que el cliente encuentre "nacatamal" o "vigorón" en todos los comercios a la vez, aunque escriba sin tildes o con errores.
+
+- [ ] Concepto explicado: *¿Qué es un índice de búsqueda de texto y por qué es como el índice alfabético al final de un libro?*
+- [ ] Búsqueda en `catalogo` con PostgreSQL (`unaccent` y similitud con `pg_trgm`), ordenada por relevancia.
+- [ ] Resultados agrupados por comercio en la app del cliente, con acceso directo al producto.
+
+> **¿Qué aprenderás en esta fase?**
+> Búsqueda tolerante a errores sin sumar un motor externo, y cuándo sí valdría la pena uno.
+
+---
+
+### Fase 18 — Fotos de productos y comercios (Almacenamiento de objetos)
+
+**Objetivo:** Reemplazar los emojis por fotos reales que sube cada comercio.
+
+- [ ] Concepto explicado: *¿Qué es una URL prefirmada y por qué es como un pase temporal para dejar un paquete en una bodega sin pasar por recepción?*
+- [ ] MinIO (compatible con S3) en Docker para guardar las imágenes.
+- [ ] Subida directa desde el panel con URL prefirmada, validación de tipo y tamaño, y miniaturas optimizadas.
+- [ ] Las apps muestran la foto y conservan el emoji como respaldo cuando no hay imagen.
+
+> **¿Qué aprenderás en esta fase?**
+> Manejar archivos grandes sin cargar a los servicios y servir imágenes de forma eficiente.
+
+---
+
+### Fase 19 — Notificaciones push al celular
+
+**Objetivo:** Que el cliente y el repartidor se enteren de los cambios del pedido aunque la app esté cerrada.
+
+- [ ] Concepto explicado: *¿Qué es el fan-out de notificaciones y por qué es como un altavoz que avisa a todos los que deben escuchar?*
+- [ ] Registro de los tokens de push de cada dispositivo en `notificaciones`.
+- [ ] Envío con Expo Push al cambiar de estado el pedido, con reintentos y limpieza de tokens inválidos.
+- [ ] Preferencias del usuario para elegir qué avisos recibir.
+
+> **¿Qué aprenderás en esta fase?**
+> Comunicación con servicios externos poco confiables y entrega de mensajes a muchos dispositivos.
+
+---
+
+### Fase 20 — Calificaciones y propinas
+
+**Objetivo:** Que el cliente califique al comercio y al repartidor y pueda dejar una propina después de la entrega.
+
+- [ ] Concepto explicado: *¿Qué es un dato precalculado (agregado) y por qué es como llevar la cuenta de los goles en el marcador en vez de volver a ver todo el partido?*
+- [ ] Calificación de 1 a 5 con comentario, una sola vez por pedido entregado.
+- [ ] Promedio por comercio y por repartidor actualizado por eventos y visible en la app del cliente.
+- [ ] Propina como cobro adicional idempotente en `pagos`, asignada al repartidor.
+
+> **¿Qué aprenderás en esta fase?**
+> Mantener datos derivados consistentes con eventos y extender un flujo de pagos sin romper la idempotencia.
+
+---
+
+### Fase 21 — Ganancias del repartidor (Libro contable)
+
+**Objetivo:** Que cada repartidor vea cuánto ganó por entrega, por día y en total, con números que siempre cuadren.
+
+- [ ] Concepto explicado: *¿Qué es la contabilidad de doble entrada y por qué es como una balanza donde lo que sale de un lado entra al otro?*
+- [ ] Libro contable inmutable: cada entrega y cada propina generan movimientos que nunca se editan, solo se compensan.
+- [ ] Pantalla de ganancias en la app del repartidor y reporte en el panel de administración.
+
+> **¿Qué aprenderás en esta fase?**
+> Modelar dinero de forma auditable, como lo hacen los sistemas financieros reales.
+
+---
+
+### Fase 22 — Cupones y promociones
+
+**Objetivo:** Que la plataforma y los comercios ofrezcan descuentos con límites de uso que no se puedan burlar.
+
+- [ ] Concepto explicado: *¿Qué es una condición de carrera y por qué dos personas no pueden usar a la vez el último cupón disponible?*
+- [ ] Cupones por porcentaje o monto fijo, con vencimiento, mínimo de compra y límite de usos total y por usuario.
+- [ ] Canje atómico dentro de la saga del pedido, con devolución del uso si el pedido se cancela.
+- [ ] Gestión de cupones en el panel del comercio y en el de administración.
+
+> **¿Qué aprenderás en esta fase?**
+> Controlar la concurrencia en recursos limitados y sumar reglas de negocio a una saga existente.
+
+---
+
+### Fase 23 — Despliegue a producción
+
+**Objetivo:** Que la plataforma pueda correr fuera de la computadora de desarrollo, de forma repetible y segura.
+
+- [ ] Concepto explicado: *¿Qué es una imagen de contenedor y por qué es como una lonchera que lleva todo lo necesario para comer en cualquier lugar?*
+- [ ] Dockerfiles multi-etapa para cada servicio y para el panel web.
+- [ ] Composición de producción: migraciones al arrancar, chequeos de salud y límites de recursos.
+- [ ] Manejo de secretos fuera del repositorio y configuración por entorno.
+- [ ] Builds de las apps móviles con EAS y guía de publicación.
+
+> **¿Qué aprenderás en esta fase?**
+> Empaquetar y desplegar un sistema distribuido completo con prácticas de producción.
 
 ---
 
