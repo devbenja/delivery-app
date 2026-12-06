@@ -3,6 +3,8 @@
 import { Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 import type { ResultadoValidacion } from '../contract-validator';
+import { consumirConTraza } from '../observabilidad/amqp';
+import { marcarErrorActual } from '../observabilidad/telemetria';
 
 export const EXCHANGE_EVENTOS = 'delivery.events';
 
@@ -175,6 +177,11 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
       return;
     }
 
+    // Todo lo que sigue corre dentro del span CONSUMER del mensaje (docs/adr/005-observabilidad.md).
+    await consumirConTraza(this.op.cola, msg.properties.headers, evento, () => this.procesar(canal, msg, id, evento));
+  }
+
+  private async procesar(canal: ConfirmChannel, msg: ConsumeMessage, id: string, evento: { event_type?: unknown }): Promise<void> {
     // El tipo sale del sobre (no de la routing key: al volver de la sala de espera la routing key es la cola).
     const manejador = typeof evento?.event_type === 'string' ? this.op.eventos[evento.event_type] : undefined;
     if (!manejador) {
@@ -193,6 +200,7 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
       await manejador.manejar(evento);
       canal.ack(msg); // recién ahora: si nos caemos antes, RabbitMQ lo reentrega
     } catch (err) {
+      marcarErrorActual(err);
       await this.reprogramarOFallar(canal, msg, id, err as Error);
     }
   }

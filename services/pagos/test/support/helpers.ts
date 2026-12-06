@@ -43,7 +43,7 @@ export interface PedidoFalso {
  */
 export class PedidosFalso {
   readonly pedidos = new Map<string, PedidoFalso>();
-  readonly llamadas: { url: string; authorization?: string }[] = [];
+  readonly llamadas: { url: string; authorization?: string; traceparent?: string }[] = [];
   caido = false;
   private server!: Server;
   url = '';
@@ -54,7 +54,7 @@ export class PedidosFalso {
         res.socket?.destroy();
         return;
       }
-      this.llamadas.push({ url: req.url!, authorization: req.headers.authorization });
+      this.llamadas.push({ url: req.url!, authorization: req.headers.authorization, traceparent: req.headers.traceparent as string | undefined });
       const id = /^\/pedidos\/([^/]+)$/.exec(req.url ?? '')?.[1];
       const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
       let quien: { sub?: string; rol?: string } = {};

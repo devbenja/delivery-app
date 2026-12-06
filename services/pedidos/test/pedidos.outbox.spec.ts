@@ -4,7 +4,9 @@ import { PrismaClient } from '../src/generated/prisma/client';
 import amqp, { Channel, ChannelModel, ConsumeMessage } from 'amqplib';
 import { inject } from 'vitest';
 import { contratoEventos } from '@delivery/shared';
-import { crearPedido, esperarHasta, pedidoValido, startApp, testDb } from './support/helpers';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { bearer, crearPedido, esperarHasta, pedidoValido, startApp, testDb } from './support/helpers';
 
 const EXCHANGE = 'delivery.events';
 const ROUTING_KEY = 'pedido.creado.v1';
@@ -95,6 +97,80 @@ describe('Worker Outbox → RabbitMQ', () => {
 
       const msg = await mensajeDelPedido(res.body.id);
       expect(JSON.parse(msg.content.toString()).trace_id).toBe(traceId);
+    });
+
+    it('el número de guía viaja entero: respuesta, outbox y header traceparent del mensaje (docs/adr/005)', async () => {
+      const traceId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      const res = await crearPedido(app).set('traceparent', `00-${traceId}-00f067aa0ba902b7-01`);
+
+      // La respuesta dice con qué número buscar el recorrido.
+      expect(res.headers['x-trace-id']).toBe(traceId);
+
+      // La fila de la outbox se escribió dentro de la solicitud (después de leer el cuerpo JSON):
+      // guarda el traceparent del span de esa solicitud, no el que mandó el gateway.
+      const fila = await esperarHasta(() => db.outboxEvent.findFirst({ where: { aggregateId: res.body.id } }).then((f) => f ?? undefined));
+      expect(fila.traceparent).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+      expect(fila.traceparent).not.toContain('00f067aa0ba902b7');
+
+      // El mensaje lleva su propio traceparent (el span que publicó), con el mismo trace id.
+      const msg = await mensajeDelPedido(res.body.id);
+      const header = String(msg.properties.headers?.traceparent);
+      expect(header).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+      expect(header).not.toBe(fila.traceparent);
+      expect(contrato.validar('CabecerasAmqp', { message_id: msg.properties.messageId, traceparent: header })).toEqual({ ok: true });
+    });
+
+    it('aunque el cuerpo llegue en pedazos (red lenta), el controlador sigue dentro del recorrido', async () => {
+      // El cuerpo se lee con eventos del socket que llegan DESPUÉS del middleware de trazas: sin atarlos
+      // al span, el controlador correría sin recorrido y el evento saldría con otro número.
+      const traceId = '5106d0e15106d0e15106d0e15106d0e1';
+      const body = pedidoValido();
+      const json = JSON.stringify(body);
+      const server = app.getHttpServer();
+      if (!server.listening) await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+      const { port } = server.address() as AddressInfo;
+
+      const res = await new Promise<{ status: number; body: { id: string } }>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port,
+            method: 'POST',
+            path: '/pedidos',
+            headers: {
+              authorization: bearer(body.cliente_id),
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(json),
+              traceparent: `00-${traceId}-00f067aa0ba902b7-01`,
+            },
+          },
+          (r) => {
+            let texto = '';
+            r.on('data', (c) => (texto += c));
+            r.on('end', () => resolve({ status: r.statusCode!, body: JSON.parse(texto) }));
+          },
+        );
+        req.on('error', reject);
+        req.flushHeaders();
+        const mitad = Math.floor(json.length / 2);
+        setTimeout(() => req.write(json.slice(0, mitad)), 50);
+        setTimeout(() => req.end(json.slice(mitad)), 120);
+      });
+
+      expect(res.status).toBe(201);
+      const msg = await mensajeDelPedido(res.body.id);
+      expect(JSON.parse(msg.content.toString()).trace_id).toBe(traceId);
+      const fila = await db.outboxEvent.findFirstOrThrow({ where: { aggregateId: res.body.id } });
+      expect(fila.traceparent).toMatch(new RegExp(`^00-${traceId}-`));
+    });
+
+    it('sin traceparent, el servicio empieza un recorrido y el evento lo continúa', async () => {
+      const res = await crearPedido(app);
+      const msg = await mensajeDelPedido(res.body.id);
+
+      expect(res.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
+      expect(JSON.parse(msg.content.toString()).trace_id).toBe(res.headers['x-trace-id']);
+      expect(String(msg.properties.headers?.traceparent).split('-')[1]).toBe(res.headers['x-trace-id']);
     });
   });
 

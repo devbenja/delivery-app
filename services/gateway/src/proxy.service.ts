@@ -1,14 +1,17 @@
 import { BadGatewayException, GatewayTimeoutException, Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { enSpan, marcarError, traceparentActual } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
 import type { Servicio } from './rutas';
 
 /** Headers de la app que sí viajan al servicio. El resto (cookies, etc.) se queda en la puerta. */
 // idempotency-key: sin ella, pagos no podría reconocer que un reintento es el mismo intento de pago.
-const HEADERS_REENVIADOS = ['authorization', 'accept', 'accept-language', 'traceparent', 'idempotency-key'];
+// traceparent no se copia: el gateway manda el suyo (mismo trace id, span del tramo gateway → servicio).
+const HEADERS_REENVIADOS = ['authorization', 'accept', 'accept-language', 'idempotency-key'];
 
 /** Headers de la respuesta que no se copian: los maneja cada conexión por su cuenta. */
-const HEADERS_DE_CONEXION = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding']);
+// x-trace-id: el de la respuesta lo pone el gateway (es el mismo número, pero el gateway es la fuente).
+const HEADERS_DE_CONEXION = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'x-trace-id']);
 
 const METODOS_CON_CUERPO = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -50,14 +53,25 @@ export class ProxyService {
     let respuesta: globalThis.Response;
     let contenido: Buffer;
     try {
-      respuesta = await fetch(`${base}${rutaInterna}${query}`, {
-        method: req.method,
-        headers,
-        body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(this.config.upstreamTimeoutMs),
-      });
-      contenido = Buffer.from(await respuesta.arrayBuffer());
+      // Span CLIENT del tramo gateway → servicio: su traceparent es el que recibe el servicio.
+      [respuesta, contenido] = await enSpan(
+        `${req.method} ${servicio}${rutaInterna}`,
+        { tipo: 'cliente', atributos: { 'http.request.method': req.method, 'server.address': servicio } },
+        async (span) => {
+          const traceparent = traceparentActual();
+          if (traceparent) headers.traceparent = traceparent;
+          const r = await fetch(`${base}${rutaInterna}${query}`, {
+            method: req.method,
+            headers,
+            body,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(this.config.upstreamTimeoutMs),
+          });
+          span.setAttribute('http.response.status_code', r.status);
+          if (r.status >= 500) marcarError(span, new Error(`${servicio} respondió ${r.status}`));
+          return [r, Buffer.from(await r.arrayBuffer())] as const;
+        },
+      );
     } catch (err) {
       if ((err as Error).name === 'TimeoutError') {
         this.logger.warn(`${servicio} no respondió en ${this.config.upstreamTimeoutMs} ms (${req.method} ${rutaInterna})`);

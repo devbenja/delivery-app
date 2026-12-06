@@ -220,8 +220,8 @@
 
 **Objetivo:** Poder ver exactamente qué camino siguió un pedido a través de todos los servicios cuando algo falla.
 
-- [ ] Concepto explicado: *¿Qué es un Trace ID y por qué es como el número de guía de seguimiento de un paquete?*
-- [ ] Integración de OpenTelemetry y logs con formato estructurado.
+- [x] Concepto explicado: *¿Qué es un Trace ID y por qué es como el número de guía de seguimiento de un paquete?*
+- [x] Integración de OpenTelemetry y logs con formato estructurado.
 
 > **¿Qué aprenderás en esta fase?**
 > Monitoreo y depuración profesional de sistemas distribuidos en producción.

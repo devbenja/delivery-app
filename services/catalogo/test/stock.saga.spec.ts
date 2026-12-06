@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { inject } from 'vitest';
-import { BusDePrueba, contratoEventos, esperarQue } from '@delivery/shared';
+import { BusDePrueba, capturarSpans, contratoEventos, esperarQue } from '@delivery/shared';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { crearProducto, dormir, nuevoComercio, productoValido, startApp, testDb } from './support/helpers';
 
@@ -14,9 +14,11 @@ describe('Saga del pedido: reservar y devolver stock', () => {
   let app: INestApplication;
   let db: PrismaClient;
   let bus: BusDePrueba;
+  let spans: ReturnType<typeof capturarSpans>;
 
   beforeAll(async () => {
-    app = await startApp();
+    app = await startApp(); // startApp ya inició la telemetría del servicio
+    spans = capturarSpans();
     db = testDb();
     bus = await BusDePrueba.abrir(inject('rabbitmqUrl'));
     await bus.escuchar('stock.reservado.v1', 'stock.rechazado.v1');
@@ -82,6 +84,41 @@ describe('Saga del pedido: reservar y devolver stock', () => {
     expect(respuesta.payload).toEqual({ pedido_id: pedido.pedido_id, comercio_id: comercioId });
     expect(await stockDe(vigoron.id)).toBe(3);
     expect(await stockDe(tiste.id)).toBe(0);
+  });
+
+  it('el recorrido sigue: stock.reservado.v1 sale con un traceparent hijo del que trajo pedido.creado.v1 (docs/adr/005)', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 1 }]);
+    const traceId = 'feedbeef00000000feedbeef00000000';
+    const entrante = `00-${traceId}-2222222222222222-01`;
+
+    await bus.publicar('pedido.creado.v1', pedido, { trace_id: traceId }, { traceparent: entrante });
+    const respuesta = await respuestaDe(pedido.pedido_id);
+
+    expect(respuesta.trace_id).toBe(traceId);
+    const saliente = String(bus.headersDe(respuesta).traceparent);
+    expect(saliente).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+    expect(saliente).not.toBe(entrante);
+
+    // El árbol: el mensaje que llegó → consumir (span de catálogo) → publicar (cuelga de consumir gracias
+    // al traceparent que guardó la outbox) → el header que sale es el de "publicar".
+    const delRecorrido = () => spans.spans().filter((s) => s.trace_id === traceId);
+    await esperarQue(() => delRecorrido().some((s) => s.nombre === 'publicar stock.reservado.v1'), 5_000, 'el span de publicar');
+    const consumir = delRecorrido().find((s) => s.nombre === 'consumir pedido.creado.v1')!;
+    const publicar = delRecorrido().find((s) => s.nombre === 'publicar stock.reservado.v1')!;
+    expect(consumir.padre).toBe('2222222222222222');
+    expect(publicar.padre).toBe(consumir.span_id);
+    expect(saliente).toBe(`00-${traceId}-${publicar.span_id}-01`);
+  });
+
+  it('un mensaje sin traceparent (viejo) sigue el recorrido con el trace_id de su sobre', async () => {
+    const { comercioId, tiste } = await comercioConMenu();
+    const pedido = pedidoCreado(comercioId, [{ producto: tiste, cantidad: 1 }]);
+
+    const enviado = await bus.publicar('pedido.creado.v1', pedido);
+    const respuesta = await respuestaDe(pedido.pedido_id);
+
+    expect(String(bus.headersDe(respuesta).traceparent).split('-')[1]).toBe(enviado.trace_id);
   });
 
   it('el menú muestra el stock nuevo enseguida (se borra la copia de Redis)', async () => {

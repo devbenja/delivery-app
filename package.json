@@ -14,7 +14,8 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
     "infra:status": "docker compose -f infra/docker-compose.yml ps",
-    "dashboard": "node scripts/dashboard.mjs"
+    "dashboard": "node scripts/dashboard.mjs",
+    "traza": "node scripts/traza.mjs"
   },
   "packageManager": "pnpm@9.0.0",
   "engines": {

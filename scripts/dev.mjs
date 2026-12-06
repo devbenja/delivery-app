@@ -170,7 +170,7 @@ if (!args.has('--solo-servicios')) {
 
 const soloServicios = args.has('--solo-servicios');
 console.log(soloServicios ? `
-${verde('Microservicios listos.')} Gateway en http://localhost:3000/api · Registros en .logs/. Ctrl+C apaga todo.` : `
+${verde('Microservicios listos.')} Gateway en http://localhost:3000/api · Registros en .logs/ (pnpm traza para seguir un pedido). Ctrl+C apaga todo.` : `
 ${verde('Todo listo.')} Abre en el navegador:
 
   ${INTERFACES.map((i) => `${i.que.padEnd(20)} ${i.url}`).join('\n  ')}
@@ -179,7 +179,8 @@ ${verde('Todo listo.')} Abre en el navegador:
 ¿Primera vez? En otra terminal:  pnpm demo:preparar   (cuentas y menú de prueba en Managua)
 Para pedir: desde la app del cliente, o  pnpm demo:pedido  y después  pnpm demo:pagar
 
-Registros de cada proceso en .logs/. Ctrl+C apaga todo.`);
+Registros de cada proceso en .logs/. Para ver el recorrido de un pedido por todos los servicios: pnpm traza <número de pedido>
+Ctrl+C apaga todo.`);
 
 // Si un proceso se cae mientras se usa el sistema, se avisa.
 setInterval(() => {

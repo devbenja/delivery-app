@@ -100,7 +100,7 @@ export class StockService {
       this.logger.log(`Pedido ${p.pedido_id}: ya tenía reserva (evento repetido o pedido ya cancelado)`);
       return;
     }
-    this.logger.log(`Pedido ${p.pedido_id}: stock ${resultado}`);
+    this.logger.log(`Pedido ${p.pedido_id}: reserva de stock ${resultado}`);
     // Primero se guarda en Postgres y recién después se borra la copia del menú (igual que en la Fase 5).
     if (resultado === 'reservada') await this.cache.invalidar(p.comercio_id);
     this.trabajador?.avisar();

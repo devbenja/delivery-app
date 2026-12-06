@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel } from 'amqplib';
+import { publicarConTraza } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 
 export const EXCHANGE_EVENTOS = 'delivery.events';
@@ -18,15 +19,22 @@ export class RabbitPublisher implements OnApplicationShutdown {
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  async publicar(routingKey: string, contenido: unknown, messageId: string): Promise<void> {
+  /**
+   * `traceparent`: el que se guardó en la outbox con el evento. El mensaje sale con el del span que
+   * publica (hijo de ese), en el header AMQP `traceparent` (docs/adr/005-observabilidad.md).
+   */
+  async publicar(routingKey: string, contenido: unknown, messageId: string, traceparent?: string | null): Promise<void> {
     const canal = await this.obtenerCanal();
-    canal.publish(EXCHANGE_EVENTOS, routingKey, Buffer.from(JSON.stringify(contenido)), {
-      persistent: true, // deliveryMode 2: sobrevive a un reinicio de RabbitMQ
-      contentType: 'application/json',
-      messageId,
-      type: routingKey,
+    await publicarConTraza(routingKey, contenido as { trace_id?: unknown }, traceparent, async (headers) => {
+      canal.publish(EXCHANGE_EVENTOS, routingKey, Buffer.from(JSON.stringify(contenido)), {
+        persistent: true, // deliveryMode 2: sobrevive a un reinicio de RabbitMQ
+        contentType: 'application/json',
+        messageId,
+        type: routingKey,
+        headers,
+      });
+      await canal.waitForConfirms();
     });
-    await canal.waitForConfirms();
   }
 
   private obtenerCanal(): Promise<ConfirmChannel> {

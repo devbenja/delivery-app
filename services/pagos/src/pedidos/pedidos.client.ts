@@ -1,6 +1,7 @@
 // Pregunta al servicio de pedidos por un pedido, CON EL TOKEN DE LA PERSONA:
 // así es pedidos quien decide si el pedido es suyo (ajeno → 404), igual que si lo pidiera la app.
 import { BadGatewayException, Inject, Injectable } from '@nestjs/common';
+import { enSpan, traceparentActual } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 
 export interface PedidoParaCobrar {
@@ -19,9 +20,15 @@ export class PedidosClient {
   async obtener(pedidoId: string, authorization: string): Promise<PedidoParaCobrar | null> {
     let res: Response;
     try {
-      res = await fetch(`${this.config.pedidosUrl}/pedidos/${encodeURIComponent(pedidoId)}`, {
-        headers: { authorization, accept: 'application/json' },
-        signal: AbortSignal.timeout(this.config.pedidosTimeoutMs),
+      // Span CLIENT: pedidos recibe el traceparent de este tramo y su log queda en el mismo recorrido.
+      res = await enSpan('GET pedidos/pedidos/{id}', { tipo: 'cliente' }, async (span) => {
+        const traceparent = traceparentActual();
+        const r = await fetch(`${this.config.pedidosUrl}/pedidos/${encodeURIComponent(pedidoId)}`, {
+          headers: { authorization, accept: 'application/json', ...(traceparent ? { traceparent } : {}) },
+          signal: AbortSignal.timeout(this.config.pedidosTimeoutMs),
+        });
+        span.setAttribute('http.response.status_code', r.status);
+        return r;
       });
     } catch {
       throw new BadGatewayException('El servicio de pedidos no responde. Reintenta con la misma Idempotency-Key.');

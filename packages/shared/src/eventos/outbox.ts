@@ -7,6 +7,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Logger, OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel } from 'amqplib';
 import { EXCHANGE_EVENTOS } from './consumidor';
+import { publicarConTraza } from '../observabilidad/amqp';
+import { traceparentActual, trazaActual } from '../observabilidad/telemetria';
 
 /** El sobre estándar de todo evento (contracts/events/README.md). */
 export interface Sobre<T> {
@@ -25,13 +27,17 @@ export function filaOutbox<T>(opciones: {
   aggregateType: string;
   aggregateId: string;
   payload: T;
-  /** El trace_id del evento o la solicitud que causó este (así se puede seguir la saga entera). */
+  /**
+   * El trace_id del evento o la solicitud que causó este, por si no hay un span activo. Si lo hay
+   * (solicitud HTTP o mensaje que se está procesando), manda el span: docs/adr/005-observabilidad.md.
+   */
   traceId?: string;
   ocurrioEn?: Date;
 }) {
   const id = randomUUID();
   const ocurrioEn = opciones.ocurrioEn ?? new Date();
-  const traceId = opciones.traceId && TRACE_ID.test(opciones.traceId) ? opciones.traceId : randomBytes(16).toString('hex');
+  const activa = trazaActual();
+  const traceId = activa?.trace_id ?? (opciones.traceId && TRACE_ID.test(opciones.traceId) ? opciones.traceId : randomBytes(16).toString('hex'));
   const sobre: Sobre<T> = {
     event_id: id,
     trace_id: traceId,
@@ -46,6 +52,8 @@ export function filaOutbox<T>(opciones: {
     eventType: opciones.eventType,
     occurredAt: ocurrioEn,
     payload: sobre as unknown as object,
+    /** De qué span cuelga la publicación (la outbox la hace después, desde otro contexto). */
+    traceparent: activa ? (traceparentActual() ?? null) : null,
   };
 }
 
@@ -64,15 +72,19 @@ export class PublicadorEventos implements OnApplicationShutdown {
     private readonly nombre: string,
   ) {}
 
-  async publicar(routingKey: string, contenido: unknown, messageId: string): Promise<void> {
+  /** `traceparent`: el guardado en la outbox junto al evento; el mensaje sale con el del span que publica. */
+  async publicar(routingKey: string, contenido: unknown, messageId: string, traceparent?: string | null): Promise<void> {
     const canal = await this.obtenerCanal();
-    canal.publish(EXCHANGE_EVENTOS, routingKey, Buffer.from(JSON.stringify(contenido)), {
-      persistent: true,
-      contentType: 'application/json',
-      messageId,
-      type: routingKey,
+    await publicarConTraza(routingKey, contenido as { trace_id?: unknown }, traceparent, async (headers) => {
+      canal.publish(EXCHANGE_EVENTOS, routingKey, Buffer.from(JSON.stringify(contenido)), {
+        persistent: true,
+        contentType: 'application/json',
+        messageId,
+        type: routingKey,
+        headers,
+      });
+      await canal.waitForConfirms();
     });
-    await canal.waitForConfirms();
   }
 
   private obtenerCanal(): Promise<ConfirmChannel> {
@@ -118,6 +130,7 @@ interface FilaOutbox {
   id: string;
   event_type: string;
   payload: unknown;
+  traceparent: string | null;
 }
 
 const TAMANO_LOTE = 50;
@@ -190,7 +203,7 @@ export class TrabajadorOutbox implements OnApplicationBootstrap, OnModuleDestroy
         async (tx) => {
           // FOR UPDATE SKIP LOCKED: con varias instancias del servicio, cada una toma filas distintas.
           const filas: FilaOutbox[] = await tx.$queryRaw`
-            SELECT id, event_type, payload
+            SELECT id, event_type, payload, traceparent
             FROM outbox_events
             WHERE published_at IS NULL
             ORDER BY seq
@@ -199,7 +212,7 @@ export class TrabajadorOutbox implements OnApplicationBootstrap, OnModuleDestroy
           if (filas.length === 0) return 0;
           for (const fila of filas) {
             intentados.push(fila.id);
-            await this.publicador.publicar(fila.event_type, fila.payload, fila.id);
+            await this.publicador.publicar(fila.event_type, fila.payload, fila.id, fila.traceparent);
           }
           await tx.$executeRaw`
             UPDATE outbox_events

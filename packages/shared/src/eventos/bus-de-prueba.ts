@@ -8,6 +8,8 @@ import type { Sobre } from './outbox';
 export class BusDePrueba {
   /** Todo lo que llegó a las colas de escucha, en orden. */
   readonly recibidos: Sobre<any>[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Los headers AMQP de cada evento recibido, por event_id (para ver el `traceparent`). */
+  private readonly headers = new Map<string, Record<string, unknown>>();
 
   private constructor(
     private readonly conexion: ChannelModel,
@@ -27,13 +29,15 @@ export class BusDePrueba {
     for (const rk of routingKeys) await this.canal.bindQueue(queue, EXCHANGE_EVENTOS, rk);
     await this.canal.consume(queue, (msg) => {
       if (!msg) return;
-      this.recibidos.push(JSON.parse(msg.content.toString('utf8')));
+      const sobre = JSON.parse(msg.content.toString('utf8'));
+      this.headers.set(sobre.event_id, { ...(msg.properties.headers ?? {}) });
+      this.recibidos.push(sobre);
       this.canal.ack(msg);
     });
   }
 
   /** Publica un evento con el sobre estándar. Devuelve el sobre (para reenviarlo igual si hace falta). */
-  async publicar<T>(eventType: string, payload: T, sobre: Partial<Sobre<T>> = {}): Promise<Sobre<T>> {
+  async publicar<T>(eventType: string, payload: T, sobre: Partial<Sobre<T>> = {}, headers: Record<string, string> = {}): Promise<Sobre<T>> {
     const completo: Sobre<T> = {
       event_id: randomUUID(),
       trace_id: randomBytes(16).toString('hex'),
@@ -42,14 +46,14 @@ export class BusDePrueba {
       payload,
       ...sobre,
     };
-    await this.publicarCrudo(eventType, completo, completo.event_id);
+    await this.publicarCrudo(eventType, completo, completo.event_id, headers);
     return completo;
   }
 
   /** Publica cualquier contenido (p. ej. un mensaje roto, para probar la DLQ). */
-  async publicarCrudo(routingKey: string, contenido: unknown, messageId: string = randomUUID()): Promise<void> {
+  async publicarCrudo(routingKey: string, contenido: unknown, messageId: string = randomUUID(), headers: Record<string, string> = {}): Promise<void> {
     const cuerpo = typeof contenido === 'string' ? Buffer.from(contenido) : Buffer.from(JSON.stringify(contenido));
-    this.canal.publish(EXCHANGE_EVENTOS, routingKey, cuerpo, { persistent: true, messageId, type: routingKey, contentType: 'application/json' });
+    this.canal.publish(EXCHANGE_EVENTOS, routingKey, cuerpo, { persistent: true, messageId, type: routingKey, contentType: 'application/json', headers });
     await this.canal.waitForConfirms();
   }
 
@@ -67,6 +71,11 @@ export class BusDePrueba {
   /** Los eventos recibidos de un pedido (para verificar que NO llegó algo, después de esperar). */
   delPedido(pedidoId: string): Sobre<any>[] { // eslint-disable-line @typescript-eslint/no-explicit-any
     return this.recibidos.filter((e) => e.payload?.pedido_id === pedidoId);
+  }
+
+  /** Los headers AMQP con los que llegó un evento recibido. */
+  headersDe(sobre: Sobre<unknown>): Record<string, unknown> {
+    return this.headers.get(sobre.event_id) ?? {};
   }
 
   /** Cuántos mensajes hay en una cola (p. ej. la DLQ). */

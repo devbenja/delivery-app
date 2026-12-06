@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
-import { contratoEventos } from '@delivery/shared';
+import { consumirConTraza, contratoEventos, marcarErrorActual } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PedidoConfirmadoEvento } from '../notificaciones/eventos';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
@@ -131,6 +131,12 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
       return;
     }
 
+    // Todo lo que sigue corre dentro del span CONSUMER del mensaje: los logs llevan su trace_id
+    // (docs/adr/005-observabilidad.md).
+    await consumirConTraza(COLA, msg.properties.headers, evento, () => this.procesar(canal, msg, id, evento));
+  }
+
+  private async procesar(canal: ConfirmChannel, msg: ConsumeMessage, id: string, evento: unknown): Promise<void> {
     const validacion = this.contrato.validar('PedidoConfirmadoEvento', evento);
     if (!validacion.ok) {
       this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${JSON.stringify(validacion.errores)}`);
@@ -142,6 +148,7 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
       await this.notificaciones.avisarPedidoConfirmado(evento as PedidoConfirmadoEvento);
       canal.ack(msg); // recién ahora: si nos caemos antes, RabbitMQ lo reentrega
     } catch (err) {
+      marcarErrorActual(err);
       await this.reprogramarOFallar(canal, msg, id, err as Error);
     }
   }

@@ -69,6 +69,29 @@ describe('asignación de pedidos', () => {
     expect(s.entrega).toEqual({ calle: 'Av. Corrientes 1234', ...OBELISCO });
   });
 
+  it('la asignación queda en el log JSON con el número de guía del evento (docs/adr/005)', async () => {
+    const traceId = '89abcdef0123456789abcdef01234567';
+    await ubicar(randomUUID(), A_300_M);
+    const evento = { ...eventoPedidoConfirmado(OBELISCO), trace_id: traceId };
+    const lineas: string[] = [];
+    const original = process.stdout.write.bind(process.stdout);
+    const espia = vi.spyOn(process.stdout, 'write').mockImplementation((texto: string | Uint8Array, ...resto: unknown[]) => {
+      lineas.push(String(texto));
+      return original(texto as string, ...(resto as []));
+    });
+    const asignado = () =>
+      lineas.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).find((l) => l.mensaje?.includes(`Pedido ${evento.payload.pedido_id} asignado`));
+    try {
+      await publicar(rabbit.canal, evento, evento.event_id, { traceparent: `00-${traceId}-5555555555555555-01` });
+      await esperarHasta(async () => asignado());
+    } finally {
+      espia.mockRestore();
+    }
+
+    expect(asignado()).toMatchObject({ servicio: 'despacho', nivel: 'log', trace_id: traceId });
+    expect(asignado().span_id).not.toBe('5555555555555555');
+  });
+
   it('un pedido sin pagar (pedido.creado.v1) ni siquiera se registra: solo se escucha pedido.confirmado.v1', async () => {
     const evento = { ...eventoPedidoConfirmado(OBELISCO), event_type: 'pedido.creado.v1' };
 

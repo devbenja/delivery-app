@@ -86,6 +86,23 @@ services:
     volumes:
       - ./osrm/data:/data:ro
 
+  # -------------------------------------------------------------
+  # Jaeger: visor de recorridos (trazas de OpenTelemetry), perfil "observabilidad"
+  # No arranca con `docker compose up`: es opcional (docs/adr/005-observabilidad.md).
+  #   docker compose --profile observabilidad up -d jaeger
+  # y arranca los servicios con OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+  # Sin Jaeger, `pnpm traza <trace_id>` muestra el recorrido desde los logs.
+  # -------------------------------------------------------------
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: delivery_jaeger
+    profiles: ["observabilidad"]
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:16686:16686"   # Interfaz web (solo esta máquina)
+      - "127.0.0.1:4318:4318"     # OTLP por HTTP: acá mandan los spans los servicios
+
 volumes:
   postgres_data:
     driver: local

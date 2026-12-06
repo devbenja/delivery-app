@@ -116,7 +116,7 @@ describe('API Gateway', () => {
       expect(usuarios.recibidas[0].headers.authorization).toBe(`Bearer ${token}`);
     });
 
-    it('POST /api/pedidos → pedidos POST /pedidos, reenvía traceparent y reescribe Location con /api', async () => {
+    it('POST /api/pedidos → pedidos POST /pedidos, continúa el traceparent y reescribe Location con /api', async () => {
       const { token, sub } = await tokenDe('CLIENTE');
       const traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
       pedidos.responder({ status: 201, headers: { location: '/pedidos/p-123' }, body: { id: 'p-123', estado: 'CREADO' } });
@@ -131,7 +131,9 @@ describe('API Gateway', () => {
       expect(res.body).toEqual({ id: 'p-123', estado: 'CREADO' });
       expect(res.headers.location).toBe('/api/pedidos/p-123');
       expect(pedidos.recibidas[0]).toMatchObject({ method: 'POST', url: '/pedidos', body: expect.objectContaining({ cliente_id: sub }) });
-      expect(pedidos.recibidas[0].headers.traceparent).toBe(traceparent);
+      // Mismo recorrido (trace id), pero el tramo gateway → pedidos es un span nuevo del gateway.
+      expect(pedidos.recibidas[0].headers.traceparent).toMatch(/^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+      expect(pedidos.recibidas[0].headers.traceparent).not.toBe(traceparent);
       expect(usuarios.recibidas).toHaveLength(0);
     });
 
@@ -399,6 +401,66 @@ describe('API Gateway', () => {
     it('sin token → 401, sin llegar a pagos', async () => {
       esperarProblema(await http().post('/api/pagos').set('Idempotency-Key', randomUUID()).send(cobro()), 401);
       expect(pagos.recibidas).toHaveLength(0);
+    });
+  });
+
+  describe('rastreo (docs/adr/005-observabilidad.md)', () => {
+    const TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const TRACEPARENT = `00-${TRACE}-00f067aa0ba902b7-01`;
+    const traceIdDe = (traceparent: unknown) => String(traceparent).split('-')[1];
+
+    it('toda respuesta trae X-Trace-Id, y el servicio recibe un traceparent con ese mismo número', async () => {
+      const { token } = await tokenDe('CLIENTE');
+      usuarios.responder({ status: 200, body: {} });
+
+      const res = await http().get('/api/usuarios/me').set('Authorization', `Bearer ${token}`);
+
+      expect(res.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
+      expect(usuarios.recibidas[0].headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+      expect(traceIdDe(usuarios.recibidas[0].headers.traceparent)).toBe(res.headers['x-trace-id']);
+    });
+
+    it('si la app manda traceparent, el recorrido continúa con su trace id', async () => {
+      const res = await http().get(`/api/comercios`).set('traceparent', TRACEPARENT);
+
+      expect(res.headers['x-trace-id']).toBe(TRACE);
+      expect(traceIdDe(usuarios.recibidas[0].headers.traceparent)).toBe(TRACE);
+    });
+
+    it('un traceparent inválido no se reenvía: empieza un recorrido nuevo', async () => {
+      const res = await http().get('/api/comercios').set('traceparent', 'no-es-un-traceparent');
+
+      expect(res.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
+      expect(usuarios.recibidas[0].headers.traceparent).not.toBe('no-es-un-traceparent');
+      expect(traceIdDe(usuarios.recibidas[0].headers.traceparent)).toBe(res.headers['x-trace-id']);
+    });
+
+    it('cada solicitud es un recorrido distinto', async () => {
+      const a = await http().get('/api/comercios');
+      const b = await http().get('/api/comercios');
+      expect(a.headers['x-trace-id']).not.toBe(b.headers['x-trace-id']);
+    });
+
+    it('los errores también traen X-Trace-Id (401 sin token, 404 ruta desconocida)', async () => {
+      const sinToken = await http().get('/api/usuarios/me').set('traceparent', TRACEPARENT);
+      const noExiste = await http().get('/api/no-existe');
+
+      expect(sinToken.status).toBe(401);
+      expect(sinToken.headers['x-trace-id']).toBe(TRACE);
+      expect(noExiste.status).toBe(404);
+      expect(noExiste.headers['x-trace-id']).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it('CORS: el navegador puede mandar traceparent y leer X-Trace-Id', async () => {
+      const preflight = await http()
+        .options('/api/pedidos')
+        .set('Origin', 'http://localhost:8081')
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'authorization,content-type,traceparent');
+      const res = await http().get('/api/comercios').set('Origin', 'http://localhost:8081');
+
+      expect(preflight.headers['access-control-allow-headers']).toMatch(/traceparent/i);
+      expect(res.headers['access-control-expose-headers']).toMatch(/x-trace-id/i);
     });
   });
 

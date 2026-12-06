@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { filaOutbox, type Sobre, ValidacionFallida } from '@delivery/shared';
+import { filaOutbox, type Sobre, ValidacionFallida, traceparentActual } from '@delivery/shared';
 import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
@@ -101,9 +101,13 @@ export class PedidosService {
           eventType: PEDIDO_CREADO_V1,
           occurredAt: pedido.creadoEn,
           payload: sobrePedidoCreado(eventId, traceId, respuesta),
+          // De qué span cuelga la publicación (docs/adr/005-observabilidad.md).
+          traceparent: traceparentActual() ?? null,
         },
       });
 
+      // Con el id en el log, `pnpm traza <pedido_id>` encuentra el recorrido desde el primer paso.
+      this.logger.log(`Pedido ${pedido.id} creado: esperando la reserva de stock`);
       return respuesta;
     });
   }

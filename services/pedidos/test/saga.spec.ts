@@ -50,6 +50,25 @@ describe('Saga del pedido', () => {
   const cancelar = (id: string, clienteId: string, rol: 'CLIENTE' | 'COMERCIO' = 'CLIENTE') =>
     request(app.getHttpServer()).post(`/pedidos/${id}/cancelar`).set('Authorization', bearer(clienteId, rol));
 
+  it('el recorrido sigue por RabbitMQ: el traceparent del mensaje que llega es el padre del que sale (docs/adr/005)', async () => {
+    const pedido = await nuevoPedido();
+    const traceId = 'c0ffee00c0ffee00c0ffee00c0ffee00';
+    const entrante = `00-${traceId}-1111111111111111-01`;
+
+    await bus.publicar(
+      'stock.rechazado.v1',
+      { pedido_id: pedido.id, comercio_id: pedido.comercio_id, motivo: 'SIN_STOCK', producto_id: randomUUID() },
+      { trace_id: traceId },
+      { traceparent: entrante },
+    );
+
+    const cancelado = await bus.esperar((e) => e.event_type === 'pedido.cancelado.v1' && e.payload.pedido_id === pedido.id);
+    expect(cancelado.trace_id).toBe(traceId);
+    const saliente = String(bus.headersDe(cancelado).traceparent);
+    expect(saliente).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+    expect(saliente).not.toBe(entrante);
+  });
+
   it('un pedido nuevo nace CREADO, con plazo de pago, y la respuesta cumple el contrato v0.3.0', async () => {
     const pedido = await nuevoPedido();
 

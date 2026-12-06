@@ -4,7 +4,6 @@ import {
   Controller,
   ForbiddenException,
   Get,
-  Headers,
   HttpCode,
   NotFoundException,
   Param,
@@ -15,7 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { contratoApi, JwtAuthGuard, RequestAutenticado, ValidacionFallida } from '@delivery/shared';
-import { traceIdDesde } from '../common/trace';
+import { traceIdActual } from '../common/trace';
 import { PedidosService } from './pedidos.service';
 import { CrearPedidoDto, PedidoDto } from './pedidos.types';
 
@@ -37,7 +36,6 @@ export class PedidosController {
   async crear(
     @Req() req: RequestAutenticado,
     @Body() body: unknown,
-    @Headers('traceparent') traceparent: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<PedidoDto> {
     const { sub, rol } = req.usuario;
@@ -49,7 +47,7 @@ export class PedidosController {
     const dto = body as CrearPedidoDto;
     if (dto.cliente_id !== sub) throw new ForbiddenException('No puedes crear pedidos a nombre de otro cliente');
 
-    const pedido = await this.pedidos.crear(dto, traceIdDesde(traceparent));
+    const pedido = await this.pedidos.crear(dto, traceIdActual());
     res.location(`/pedidos/${pedido.id}`);
     return pedido;
   }
@@ -77,7 +75,6 @@ export class PedidosController {
   async cancelar(
     @Req() req: RequestAutenticado,
     @Param('pedidoId') pedidoId: string,
-    @Headers('traceparent') traceparent: string | undefined,
   ): Promise<PedidoDto> {
     const { sub, rol } = req.usuario;
     if (rol !== 'CLIENTE') throw new ForbiddenException('Solo el cliente puede cancelar su pedido');
@@ -85,7 +82,7 @@ export class PedidosController {
     const validacion = this.contrato.validarValor(UUID, pedidoId, 'pedidoId');
     if (!validacion.ok) throw new ValidacionFallida(validacion.errores);
 
-    const resultado = await this.pedidos.cancelarPorCliente(sub, pedidoId, traceIdDesde(traceparent));
+    const resultado = await this.pedidos.cancelarPorCliente(sub, pedidoId, traceIdActual());
     if (resultado.tipo === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
     if (resultado.tipo === 'no-cancelable') {
       throw new ConflictException(`El pedido ${pedidoId} no se puede cancelar: está ${resultado.estado}`);

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos que consume el Servicio de Notificaciones
-  version: 0.2.0
+  version: 0.3.0
   description: |
     El microservicio `notificaciones` escucha `pedido.confirmado.v1` (el pedido tiene stock y está pagado)
     y avisa a las dos partes:
@@ -144,7 +144,7 @@ components:
   messages:
     PedidoConfirmadoReintento:
       name: pedido.confirmado.v1
-      title: Pedido creado (reintento)
+      title: Pedido confirmado (reintento)
       summary: El mismo cuerpo original, intacto, con el contador de intentos en un header.
       contentType: application/json
       headers:
@@ -156,5 +156,8 @@ components:
             minimum: 1
             maximum: 2
             description: Intentos fallidos hasta ahora. Al fallar el 3.er intento el mensaje va a la DLQ.
+          traceparent:
+            type: string
+            description: El del mensaje original, sin cambios (docs/adr/005-observabilidad.md).
       payload:
         $ref: './pedidos.asyncapi.yaml#/components/schemas/PedidoConfirmadoEvento'

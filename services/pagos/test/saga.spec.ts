@@ -61,6 +61,25 @@ describe('Saga del pedido: cobrar y reembolsar', () => {
       expect(evento.payload).toEqual({ pago_id: res.body.id, pedido_id: pedido.id, cliente_id: cliente, monto_centavos: 145050, moneda: 'NIO' });
     });
 
+    it('pago.aprobado.v1 sigue el recorrido de la solicitud de pago: mismo trace id en el sobre y en el header (docs/adr/005)', async () => {
+      const cliente = nuevoCliente();
+      const pedido = pedidos.nuevo(cliente);
+      const traceId = 'abcdef0123456789abcdef0123456789';
+
+      const res = await pagar(app, cliente, nuevaClave(), { pedido_id: pedido.id, token_tarjeta: 'tok_visa_aprobada' })
+        .set('traceparent', `00-${traceId}-3333333333333333-01`)
+        .expect(201);
+
+      expect(res.headers['x-trace-id']).toBe(traceId);
+      const evento = await bus.esperar((e) => e.payload.pedido_id === pedido.id);
+      expect(evento.trace_id).toBe(traceId);
+      expect(String(bus.headersDe(evento).traceparent)).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+      // La consulta a pedidos también lleva el número de guía (un tramo hijo de la solicitud de pago).
+      const consulta = pedidos.llamadas.find((l) => l.url === `/pedidos/${pedido.id}`);
+      expect(consulta?.traceparent).toMatch(new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+      expect(consulta?.traceparent).not.toContain('3333333333333333');
+    });
+
     it('un pago rechazado no publica nada: el pedido sigue esperando otra tarjeta', async () => {
       const cliente = nuevoCliente();
       const pedido = pedidos.nuevo(cliente);

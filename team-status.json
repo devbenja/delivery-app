@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 8,
-  "phase_title": "Fase 8 — Orquestación de la Saga y App del Cliente",
-  "last_updated": "2026-12-06T04:21:56Z",
+  "current_phase": 9,
+  "phase_title": "Fase 9 — Observabilidad (Rastrear un pedido con lupa)",
+  "last_updated": "2026-12-06T05:46:41Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Probar la compra completa en la app del cliente (pnpm dev)",
-      "status_label": "Fase 8 lista",
-      "dialog_bubble": "Sin pago, no hay cocina."
+      "current_task": "Seguir un pedido con pnpm traza <número de pedido>",
+      "status_label": "Fase 9 lista",
+      "dialog_bubble": "Con el número de guía, nada se pierde."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 8 verificada: 7/7 mutaciones de la saga detectadas; prueba real en el navegador",
-      "status_label": "Fase 8 verificada",
-      "dialog_bubble": "Cada paso tiene su deshacer."
+      "current_task": "Fase 9 verificada: 13/13 mutaciones y prueba real con pnpm traza",
+      "status_label": "Fase 9 verificada",
+      "dialog_bubble": "Cada servicio escanea la etiqueta."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Saga orquestada y app del cliente: comercios, carrito, pago y cancelación",
-      "status_label": "Fase 8 lista",
-      "dialog_bubble": "Si no hay saldo, el stock vuelve."
+      "current_task": "OpenTelemetry, logs JSON y pnpm traza en todos los servicios",
+      "status_label": "Fase 9 lista",
+      "dialog_bubble": "Un log, una línea JSON."
     }
   },
   "tasks": [
@@ -524,13 +524,62 @@
       "title": "Checkpoint: explicar la Fase 8 y decidir si pasar a la Fase 9",
       "phase": 8,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-071",
+      "title": "ADR-005 y contratos: traceparent en mensajes AMQP y X-Trace-Id en el gateway",
+      "phase": 9,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-072",
+      "title": "@delivery/shared: OpenTelemetry (spans en las 4 fronteras), LoggerJson y middleware HTTP",
+      "phase": 9,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-073",
+      "title": "Los 7 servicios con logs JSON y spans; outbox guarda el traceparent (migración en pedidos, catálogo y pagos)",
+      "phase": 9,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-074",
+      "title": "Tests de rastreo de punta a punta (HTTP y RabbitMQ) y 13/13 mutaciones detectadas",
+      "phase": 9,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-075",
+      "title": "pnpm traza y Jaeger opcional (perfil observabilidad en docker-compose)",
+      "phase": 9,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-076",
+      "title": "Prueba real: pedido y pago de demo seguidos con un solo número de guía por 5 servicios",
+      "phase": 9,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-077",
+      "title": "Checkpoint: explicar la Fase 9 y decidir si pasar a la Fase 10",
+      "phase": 9,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests de pagos (idempotencia, concurrencia, respuesta perdida) y del gateway en verde; prueba real sin cobros dobles.",
-    "condition_pedagogic": "Fase sin preguntas intermedias (por tiempo): la explicación va al final y solo se pregunta si pasar a la Fase 8.",
+    "condition_technical": "Todas las suites en verde; un pedido real se sigue de punta a punta con pnpm traza; X-Trace-Id en todas las respuestas.",
+    "condition_pedagogic": "Fase sin preguntas intermedias: la explicación va al final y solo se pregunta si pasar a la siguiente fase.",
     "passed": false,
-    "phase": 7
+    "phase": 9
   }
 }

@@ -103,9 +103,9 @@ export async function conectarRabbit(): Promise<{ conexion: ChannelModel; canal:
 }
 
 /** Publica como lo hace el OutboxWorker de pedidos. `contenido` puede ser un objeto o bytes crudos. */
-export async function publicar(canal: ConfirmChannel, contenido: object | Buffer, messageId: string = randomUUID()) {
+export async function publicar(canal: ConfirmChannel, contenido: object | Buffer, messageId: string = randomUUID(), headers: Record<string, string> = {}) {
   const cuerpo = Buffer.isBuffer(contenido) ? contenido : Buffer.from(JSON.stringify(contenido));
-  canal.publish(EXCHANGE, ROUTING_KEY, cuerpo, { persistent: true, contentType: 'application/json', messageId, type: ROUTING_KEY });
+  canal.publish(EXCHANGE, ROUTING_KEY, cuerpo, { persistent: true, contentType: 'application/json', messageId, type: ROUTING_KEY, headers });
   await canal.waitForConfirms();
   return messageId;
 }

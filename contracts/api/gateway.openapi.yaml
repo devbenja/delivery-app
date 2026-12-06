@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -35,7 +35,8 @@ info:
 
     **CORS:** un navegador solo puede llamar a esta API desde los orígenes permitidos en `CORS_ORIGENES`
     (por defecto las apps Expo web, `http://localhost:8081` y `http://localhost:8082`). Se exponen las
-    cabeceras `Location`, `Retry-After`, `X-Cache` e `Idempotent-Replayed`, y se acepta enviar `Idempotency-Key`.
+    cabeceras `Location`, `Retry-After`, `X-Cache`, `Idempotent-Replayed` y `X-Trace-Id`, y se acepta enviar `Idempotency-Key`
+    y `traceparent`.
 
     Reglas de la puerta:
     - **Token:** en las rutas protegidas el gateway verifica el JWT (firma RS256 con la clave pública del servicio
@@ -50,10 +51,21 @@ info:
     - **Límite de intentos:** `POST /api/auth/login` y `POST /api/auth/registro` comparten un límite por IP
       (por defecto 10 solicitudes por minuto, ventana fija). Pasado el límite → 429 con `Retry-After` (segundos),
       y la solicitud no llega a usuarios. Frena a quien prueba contraseñas por fuerza bruta.
-    - **Reenvío:** el cuerpo, el `Authorization`, el `traceparent` y el `Idempotency-Key` se reenvían tal cual
+    - **Reenvío:** el cuerpo, el `Authorization` y el `Idempotency-Key` se reenvían tal cual
       (sin la clave de idempotencia, pagos no podría reconocer un reintento); la respuesta del servicio
       vuelve sin cambios (código, cuerpo y headers), salvo `Location`, que se reescribe con el prefijo `/api`.
     - **Fallas:** si el servicio está caído → 502; si no responde a tiempo (10 s) → 504.
+
+    ## Rastreo (docs/adr/005-observabilidad.md)
+
+    Cada solicitud es un **recorrido** con su número de guía, el `trace_id` (32 caracteres hex):
+
+    - **`traceparent` (opcional, entrada):** si la app lo manda (W3C Trace Context), el recorrido continúa
+      con ese trace id. Si falta o es inválido, el gateway empieza uno nuevo.
+    - **`traceparent` (hacia el servicio):** el gateway no lo reenvía tal cual: manda el **suyo**, con el mismo
+      trace id y el span id del tramo gateway → servicio. Así el visor arma el árbol completo.
+    - **`X-Trace-Id` (salida, siempre):** todas las respuestas lo traen, también los errores (401, 403, 404,
+      429, 502…). Es el número que un cliente le pasa a soporte para encontrar todo lo que pasó.
 
     Los esquemas de datos se toman de los contratos de cada servicio (no se duplican aquí).
 
@@ -756,6 +768,14 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: El `access_token` que devuelve `POST /api/auth/login`.
+
+  headers:
+    XTraceId:
+      description: El trace id del recorrido de esta solicitud (32 caracteres hex). Viene en todas las respuestas.
+      schema:
+        type: string
+        pattern: '^[0-9a-f]{32}$'
+        example: 4bf92f3577b34da6a3ce929d0e0e4736
 
   responses:
     ErrorValidacion:

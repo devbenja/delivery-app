@@ -65,6 +65,7 @@ model OutboxEvent {
   publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
   attempts      Int       @default(0)
   lastError     String?   @map("last_error")
+  traceparent   String? // W3C del span que guardó el evento: de ahí cuelga la publicación (docs/adr/005)
 
   @@index([publishedAt, seq])
   @@index([aggregateId])

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -161,12 +161,7 @@ components:
       title: Pedido creado
       contentType: application/json
       headers:
-        type: object
-        properties:
-          message_id:
-            type: string
-            format: uuid
-            description: Igual a `event_id` (propiedad AMQP `message_id`).
+        $ref: '#/components/schemas/CabecerasAmqp'
       payload:
         $ref: '#/components/schemas/PedidoCreadoEvento'
       examples:
@@ -197,6 +192,8 @@ components:
       name: pedido.confirmado.v1
       title: Pedido confirmado (stock reservado y pagado)
       contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CabecerasAmqp'
       payload:
         $ref: '#/components/schemas/PedidoConfirmadoEvento'
 
@@ -204,10 +201,30 @@ components:
       name: pedido.cancelado.v1
       title: Pedido cancelado
       contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CabecerasAmqp'
       payload:
         $ref: '#/components/schemas/PedidoCanceladoEvento'
 
   schemas:
+    CabecerasAmqp:
+      type: object
+      description: |
+        Propiedades y headers AMQP del mensaje (docs/adr/005-observabilidad.md).
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          description: Igual a `event_id` (propiedad AMQP `message_id`).
+        traceparent:
+          type: string
+          pattern: '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'
+          description: |
+            Header W3C Trace Context del span que publicó el mensaje. Su trace id es igual al `trace_id`
+            del sobre. El consumidor continúa el recorrido desde acá; si falta (mensajes viejos), usa el
+            `trace_id` del sobre.
+          example: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+
     PedidoCreadoEvento:
       type: object
       description: Sobre estándar de eventos (ver contracts/events/README.md) con el payload del pedido.

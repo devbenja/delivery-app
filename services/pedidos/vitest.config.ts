@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: 'es6' } })],
   test: {
     globals: true,
+    // Los logs JSON de cada solicitud ensucian la salida de los tests: solo avisos y errores.
+    env: { LOG_LEVEL: 'warn' },
     include: ['test/**/*.spec.ts'],
     // Levanta Postgres y RabbitMQ desechables una sola vez para todos los archivos de test.
     globalSetup: ['test/support/global-setup.ts'],

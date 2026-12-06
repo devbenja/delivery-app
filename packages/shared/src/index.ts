@@ -9,3 +9,19 @@ export type { ManejadorEvento, OpcionesConsumidor } from './eventos/consumidor';
 export { filaOutbox, PublicadorEventos, TrabajadorOutbox } from './eventos/outbox';
 export type { PrismaParaOutbox, Sobre } from './eventos/outbox';
 export { BusDePrueba, esperarQue } from './eventos/bus-de-prueba';
+export {
+  agregarExportador,
+  capturarSpans,
+  contextoDesde,
+  enSpan,
+  iniciarTelemetria,
+  marcarError,
+  marcarErrorActual,
+  traceparentActual,
+  trazaActual,
+} from './observabilidad/telemetria';
+export type { OpcionesSpan } from './observabilidad/telemetria';
+export { LoggerJson } from './observabilidad/logger';
+export type { OpcionesLogger } from './observabilidad/logger';
+export { middlewareTraza } from './observabilidad/http';
+export { consumirConTraza, publicarConTraza } from './observabilidad/amqp';

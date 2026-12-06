@@ -9,6 +9,7 @@ interface FilaOutbox {
   id: string;
   event_type: string;
   payload: unknown;
+  traceparent: string | null;
 }
 
 /**
@@ -69,7 +70,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
         async (tx) => {
           // FOR UPDATE SKIP LOCKED: si hay varias instancias del servicio, cada una toma filas distintas.
           const filas = await tx.$queryRaw<FilaOutbox[]>`
-            SELECT id, event_type, payload
+            SELECT id, event_type, payload, traceparent
             FROM outbox_events
             WHERE published_at IS NULL
             ORDER BY seq
@@ -79,7 +80,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
           for (const fila of filas) {
             intentados.push(fila.id);
-            await this.publisher.publicar(fila.event_type, fila.payload, fila.id);
+            await this.publisher.publicar(fila.event_type, fila.payload, fila.id, fila.traceparent);
           }
 
           await tx.$executeRaw`

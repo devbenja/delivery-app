@@ -108,6 +108,34 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
       expect(await db.notificacion.count({ where: { eventId: evento.event_id } })).toBe(0);
     });
 
+    it('el aviso queda en el log JSON con el número de guía del mensaje (docs/adr/005)', async () => {
+      const traceId = '0123456789abcdef0123456789abcdef';
+      const evento = { ...eventoPedidoConfirmado(), trace_id: traceId };
+      const lineas: string[] = [];
+      const original = process.stdout.write.bind(process.stdout);
+      const espia = vi.spyOn(process.stdout, 'write').mockImplementation((texto: string | Uint8Array, ...resto: unknown[]) => {
+        lineas.push(String(texto));
+        return original(texto as string, ...(resto as []));
+      });
+      const delRecorrido = () =>
+        lineas.filter((l) => l.startsWith('{') && l.includes('[simulado]')).map((l) => JSON.parse(l)).filter((l) => l.trace_id === traceId);
+      try {
+        await publicar(canal, evento, evento.event_id, { traceparent: `00-${traceId}-4444444444444444-01` });
+        await esperarHasta(() => (delRecorrido().length >= 2 ? true : undefined));
+      } finally {
+        espia.mockRestore();
+      }
+
+      // Uno para el cliente y otro para el comercio, los dos con el número de guía y su propio span.
+      const avisos = delRecorrido();
+      expect(avisos).toHaveLength(2);
+      for (const l of avisos) {
+        expect(l).toMatchObject({ servicio: 'notificaciones', nivel: 'log' });
+        expect(l.span_id).toMatch(/^[0-9a-f]{16}$/);
+        expect(l.span_id).not.toBe('4444444444444444');
+      }
+    });
+
     it('un evento repetido (mismo event_id) no avisa dos veces', async () => {
       const evento = eventoPedidoConfirmado();
 

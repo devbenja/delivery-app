@@ -98,6 +98,34 @@ Tarjetas de prueba (`pnpm demo:pagar <token>`):
 
 En la app del cliente estas tarjetas aparecen para elegir al pagar.
 
+## 4. Seguir un pedido por todos los servicios
+
+Cada solicitud recibe un **número de guía** (trace id), igual que un paquete. Todos los servicios lo escriben en sus logs, y los logs están en `.logs/`. Para ver el viaje completo de un pedido en orden:
+
+```powershell
+pnpm traza 1c9316c8-51c6-4e1d-8c6d-3ac17da01912
+```
+
+Con el número de pedido se ven los recorridos que lo cambiaron: crear, reservar el stock, pagar, avisar al comercio. Las consultas de la app que solo leen el pedido se cuentan en una línea al final. También se puede buscar por el número de guía, que el gateway devuelve en el header `X-Trace-Id` de cada respuesta (pestaña Network del navegador):
+
+```powershell
+pnpm traza 284ec5aa03364c24ba18d4768886dbb4
+```
+
+Sin argumentos, `pnpm traza` lista los últimos 10 recorridos.
+
+**Con Jaeger (opcional, una pantalla con el árbol de spans):** necesita la imagen `jaegertracing/jaeger:2.23.0`.
+
+```powershell
+docker compose -f infra/docker-compose.yml --profile observabilidad up -d jaeger
+```
+
+```powershell
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318"; pnpm dev
+```
+
+Después abre http://localhost:16686. Sin esa variable, no se exporta nada.
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.
