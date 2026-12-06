@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 7,
   "phase_title": "Fase 7 — Pagos Seguros e Idempotencia",
-  "last_updated": "2026-12-06T01:43:52Z",
+  "last_updated": "2026-12-06T02:25:11Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,7 +10,7 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar la Fase 7 y decidir si pasar a la Fase 8",
+      "current_task": "Probar las interfaces en el navegador (docs/guia-probar-en-navegador.md)",
       "status_label": "Fase 7 lista",
       "dialog_bubble": "Primera versión: Managua, en córdobas."
     },
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Servicio de pagos con claves de idempotencia y pasarela simulada listo",
+      "current_task": "pnpm dev levanta todo; pnpm demo:preparar / demo:pedido / demo:pagar crean datos de prueba",
       "status_label": "Fase 7 lista",
-      "dialog_bubble": "Misma clave, mismo ticket: no se cobra dos veces."
+      "dialog_bubble": "Un comando y a probar en el navegador."
     }
   },
   "tasks": [
@@ -433,6 +433,13 @@
       "title": "Prueba real: 0 cobros dobles a través del gateway",
       "phase": 7,
       "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-059",
+      "title": "Herramientas para probar en el navegador: pnpm dev y datos demo de Managua",
+      "phase": 7,
+      "assignee": "agente_2",
       "status": "done"
     },
     {

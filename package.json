@@ -4,6 +4,10 @@
   "private": true,
   "description": "Marketplace de Delivery Escalable (Tipo PedidosYa) - Monorepo Híbrido",
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "demo:preparar": "node scripts/demo.mjs preparar",
+    "demo:pedido": "node scripts/demo.mjs pedido",
+    "demo:pagar": "node scripts/demo.mjs pagar",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

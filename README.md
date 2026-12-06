@@ -30,6 +30,8 @@
 Si ya tienes las herramientas instaladas (**Node 20+**, **pnpm** y un motor Docker: **OrbStack** en Mac o **Docker Desktop** en Windows), sigue estos sencillos pasos:
 
 > 🪟 **¿Estás en Windows?** Mira [docs/guia-windows-setup.md](docs/guia-windows-setup.md).
+>
+> 🖥️ **¿Quieres probar las interfaces en el navegador?** `pnpm dev` y luego `pnpm demo:preparar`. Detalle en [docs/guia-probar-en-navegador.md](docs/guia-probar-en-navegador.md).
 
 ### 1. Clonar el repositorio e instalar dependencias
 ```bash
