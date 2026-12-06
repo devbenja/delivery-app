@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 6,
-  "phase_title": "Fase 6 — Despacho y Tracking en Tiempo Real",
-  "last_updated": "2026-12-06T00:58:31Z",
+  "current_phase": 7,
+  "phase_title": "Fase 7 — Pagos Seguros e Idempotencia",
+  "last_updated": "2026-12-06T01:43:52Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar la Fase 6 y decidir si pasar a la Fase 7",
-      "status_label": "Fase 6 lista",
-      "dialog_bubble": "¡La motito se mueve sola por Buenos Aires!"
+      "current_task": "Revisar la Fase 7 y decidir si pasar a la Fase 8",
+      "status_label": "Fase 7 lista",
+      "dialog_bubble": "Primera versión: Managua, en córdobas."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "Fase 6 verificada: despacho 35, gateway 66, apps 14 + 12 tests; flujo real en el navegador OK",
-      "status_label": "Fase 6 verificada",
-      "dialog_bubble": "La prueba real encontró un bug que los tests no veían: ya tiene su test."
+      "current_task": "Fase 7 verificada: pagos 29, gateway 74 tests; 4 mutaciones detectadas; prueba real sin cobros dobles",
+      "status_label": "Fase 7 verificada",
+      "dialog_bubble": "5 toques al mismo tiempo, 1 solo cobro."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Despacho, WebSocket de seguimiento y apps del repartidor y del cliente listos",
-      "status_label": "Fase 6 lista",
-      "dialog_bubble": "SET NX: dos pedidos, una moto, gana uno solo."
+      "current_task": "Servicio de pagos con claves de idempotencia y pasarela simulada listo",
+      "status_label": "Fase 7 lista",
+      "dialog_bubble": "Misma clave, mismo ticket: no se cobra dos veces."
     }
   },
   "tasks": [
@@ -391,13 +391,62 @@
       "title": "Checkpoint: explicar la Fase 6 y decidir si pasar a la Fase 7",
       "phase": 6,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-052",
+      "title": "Adaptar la app a Managua: mapa, OSRM Nicaragua y córdobas (NIO)",
+      "phase": 7,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-053",
+      "title": "Contrato de pagos (OpenAPI) con Idempotency-Key y gateway v0.6.0",
+      "phase": 7,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-054",
+      "title": "Tests de idempotencia: repeticiones, ráfagas simultáneas y respuesta perdida de la pasarela",
+      "phase": 7,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-055",
+      "title": "Servicio pagos: registro de claves de idempotencia y pasarela simulada con tokens",
+      "phase": 7,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-056",
+      "title": "Gateway: rutas de pagos y reenvío de Idempotency-Key",
+      "phase": 7,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-057",
+      "title": "Prueba real: 0 cobros dobles a través del gateway",
+      "phase": 7,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-058",
+      "title": "Checkpoint: explicar la Fase 7 y decidir si pasar a la Fase 8",
+      "phase": 7,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Tests de despacho, gateway (WebSocket + CORS) y de ambas apps en verde; flujo real repartidor → asignación → seguimiento en el mapa → entregado.",
-    "condition_pedagogic": "Fase sin preguntas intermedias (por tiempo): la explicación va al final y solo se pregunta si pasar a la Fase 7.",
+    "condition_technical": "Tests de pagos (idempotencia, concurrencia, respuesta perdida) y del gateway en verde; prueba real sin cobros dobles.",
+    "condition_pedagogic": "Fase sin preguntas intermedias (por tiempo): la explicación va al final y solo se pregunta si pasar a la Fase 8.",
     "passed": false,
-    "phase": 6
+    "phase": 7
   }
 }

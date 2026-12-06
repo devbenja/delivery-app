@@ -13,7 +13,7 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
                             3. ¿token válido? (protegidas)        no → 401
                             4. ¿su rol puede pasar?               no → 403
                             5. ¿actúa a su propio nombre?         no → 403
-                            ──► reenvía a usuarios (127.0.0.1:3002), pedidos (:3001), catálogo (:3003), notificaciones (:3004) o despacho (:3005)
+                            ──► reenvía a usuarios (127.0.0.1:3002), pedidos (:3001), catálogo (:3003), notificaciones (:3004), despacho (:3005) o pagos (:3006)
                             ◄── devuelve la respuesta tal cual (Location con /api)
                                 servicio caído → 502 · servicio lento (10 s) → 504
 ```
@@ -25,6 +25,7 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
 - **Los avisos** (`GET /api/notificaciones`, `PUT /api/notificaciones/{id}/leida`) son para cualquier rol con token. El query string (`?estado=todas&limite=5`) viaja tal cual al servicio, que lo valida contra su contrato.
 - **Despacho:** el repartidor informa su ubicación y consulta su pedido; el comercio carga su ubicación; el cliente consulta el seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
 - **Seguimiento en vivo (WebSocket `/api/seguimiento`):** la app abre el socket, manda `{"tipo":"autenticar","token":"..."}` (tiene 5 s; si no, se cierra con código 4401) y después `{"tipo":"seguir","pedido_id":"..."}`. El gateway le pregunta a despacho con el token de la persona, responde `siguiendo` y reenvía cada posición que despacho publica en Redis Pub/Sub. Contrato: [`contracts/events/seguimiento.asyncapi.yaml`](../../contracts/events/seguimiento.asyncapi.yaml). El token va en un mensaje y no en la URL para que no quede escrito en logs; la conexión se corta cuando el token vence.
+- **Pagos:** solo un `CLIENTE` puede pagar (`POST /api/pagos`). El gateway reenvía el header `Idempotency-Key` (sin él, pagos no reconocería un reintento) y devuelve `Idempotent-Replayed` tal cual.
 - **CORS:** solo los orígenes de `CORS_ORIGENES` (por defecto Expo web: `http://localhost:8081` y `http://localhost:8082`) pueden llamar a la API desde un navegador. El panel del comercio no lo necesita porque Vite le hace de proxy.
 - **Límite de intentos:** login y registro comparten un contador por IP (`AUTH_LIMITE_MAXIMO` solicitudes cada `AUTH_LIMITE_VENTANA_MS`; por defecto 10 por minuto). Es en memoria: alcanza con una instancia del gateway; con varias, el contador tendría que vivir en Redis. Se usa la IP de la conexión y no `X-Forwarded-For`, que el cliente podría inventar.
 
@@ -38,6 +39,6 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
 | Tests de integración (los del WebSocket necesitan Docker para Redis) | `pnpm test` |
 | Compilar y ejecutar | `pnpm build` y `pnpm start` |
 
-Para usar el sistema completo levanta también `usuarios`, `pedidos`, `catalogo`, `notificaciones` y `despacho` (y Redis, para el seguimiento en vivo); después las apps solo hablan con `http://localhost:3000/api`.
+Para usar el sistema completo levanta también `usuarios`, `pedidos`, `catalogo`, `notificaciones`, `despacho` y `pagos` (y Redis, para el seguimiento en vivo); después las apps solo hablan con `http://localhost:3000/api`.
 
 Los tests reemplazan a los microservicios por **servidores falsos** (stubs) que registran lo que reciben: así se comprueba qué llega a cada servicio y que lo rechazado no llega.

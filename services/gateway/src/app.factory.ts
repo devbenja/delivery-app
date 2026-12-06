@@ -13,8 +13,8 @@ export async function buildApp(config: AppConfig): Promise<INestApplication> {
   app.enableCors({
     origin: config.corsOrigenes,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['authorization', 'content-type', 'traceparent'],
-    exposedHeaders: ['location', 'retry-after', 'x-cache'],
+    allowedHeaders: ['authorization', 'content-type', 'traceparent', 'idempotency-key'],
+    exposedHeaders: ['location', 'retry-after', 'x-cache', 'idempotent-replayed'],
     maxAge: 600,
   });
   app.enableShutdownHooks();

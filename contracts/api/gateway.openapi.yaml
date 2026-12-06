@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -25,13 +25,15 @@ info:
     | `PUT  /api/comercios/me/ubicacion` | despacho | `PUT /comercios/me/ubicacion` | Solo rol `COMERCIO` |
     | `GET  /api/pedidos/{id}/seguimiento` | despacho | `GET /pedidos/{id}/seguimiento` | Roles `CLIENTE`, `REPARTIDOR` y `ADMIN` (despacho decide si es suyo) |
     | `PUT  /api/pedidos/{id}/entregado` | despacho | `PUT /pedidos/{id}/entregado` | Solo rol `REPARTIDOR` (el asignado) |
+    | `POST /api/pagos`           | pagos            | `POST /pagos`           | Solo rol `CLIENTE` (con `Idempotency-Key`) |
+    | `GET  /api/pagos/{id}`      | pagos            | `GET  /pagos/{id}`      | Roles `CLIENTE` y `ADMIN` (pagos decide si es suyo) |
 
     Además, `ws://localhost:3000/api/seguimiento` es un **WebSocket** para ver moverse al repartidor de un pedido
     en tiempo real: su contrato está en `contracts/events/seguimiento.asyncapi.yaml`.
 
     **CORS:** un navegador solo puede llamar a esta API desde los orígenes permitidos en `CORS_ORIGENES`
     (por defecto las apps Expo web, `http://localhost:8081` y `http://localhost:8082`). Se exponen las
-    cabeceras `Location`, `Retry-After` y `X-Cache`.
+    cabeceras `Location`, `Retry-After`, `X-Cache` e `Idempotent-Replayed`, y se acepta enviar `Idempotency-Key`.
 
     Reglas de la puerta:
     - **Token:** en las rutas protegidas el gateway verifica el JWT (firma RS256 con la clave pública del servicio
@@ -46,7 +48,8 @@ info:
     - **Límite de intentos:** `POST /api/auth/login` y `POST /api/auth/registro` comparten un límite por IP
       (por defecto 10 solicitudes por minuto, ventana fija). Pasado el límite → 429 con `Retry-After` (segundos),
       y la solicitud no llega a usuarios. Frena a quien prueba contraseñas por fuerza bruta.
-    - **Reenvío:** el cuerpo, el `Authorization` y el `traceparent` se reenvían tal cual; la respuesta del servicio
+    - **Reenvío:** el cuerpo, el `Authorization`, el `traceparent` y el `Idempotency-Key` se reenvían tal cual
+      (sin la clave de idempotencia, pagos no podría reconocer un reintento); la respuesta del servicio
       vuelve sin cambios (código, cuerpo y headers), salvo `Location`, que se reescribe con el prefijo `/api`.
     - **Fallas:** si el servicio está caído → 502; si no responde a tiempo (10 s) → 504.
 
@@ -63,6 +66,7 @@ tags:
   - name: catalogo
   - name: notificaciones
   - name: despacho
+  - name: pagos
 
 paths:
   /api/auth/registro:
@@ -583,6 +587,95 @@ paths:
       responses:
         '204':
           description: Pedido entregado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pagos:
+    post:
+      operationId: gatewayPagarPedido
+      summary: Pagar un pedido con una tarjeta tokenizada, de forma idempotente (→ pagos)
+      tags: [pagos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE]
+      parameters:
+        - $ref: './pagos.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './pagos.openapi.yaml#/components/schemas/PagarRequest'
+      responses:
+        '201':
+          description: Intento de pago registrado (ver `estado`); `Location` llega como `/api/pagos/{id}`
+          headers:
+            Location:
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: './pagos.openapi.yaml#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Pago'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: Clave en proceso (con `Retry-After`), pedido ya pagado o en un estado que no se puede pagar
+          content:
+            application/problem+json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Problema'
+        '422':
+          description: La `Idempotency-Key` ya se usó con otra solicitud
+          content:
+            application/problem+json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Problema'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pagos/{pagoId}:
+    get:
+      operationId: gatewayObtenerPago
+      summary: Consultar un pago (→ pagos)
+      tags: [pagos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, ADMIN]
+      parameters:
+        - name: pagoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pago encontrado
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Pago'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
         '401':

@@ -1,0 +1,66 @@
+// Modelo de datos del servicio de pagos.
+// Vive en el schema `pagos` de Postgres (lo define el parámetro ?schema=pagos de DATABASE_URL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoPago {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+/// Un intento de cobro de un pedido. De la tarjeta solo se guarda la marca y los últimos 4 dígitos.
+/// La migración agrega un índice único PARCIAL: un pedido puede tener un solo pago PENDIENTE o APROBADO
+/// (los RECHAZADO no cuentan, para poder reintentar con otra tarjeta). Prisma no sabe expresarlo en el schema.
+model Pago {
+  id              String     @id @db.Uuid
+  pedidoId        String     @map("pedido_id") @db.Uuid
+  clienteId       String     @map("cliente_id") @db.Uuid
+  estado          EstadoPago
+  montoCentavos   Int        @map("monto_centavos")
+  moneda          String     @db.Char(3)
+  tarjetaMarca    String?    @map("tarjeta_marca")
+  tarjetaUltimos4 String?    @map("tarjeta_ultimos4") @db.Char(4)
+  autorizacion    String?
+  motivoRechazo   String?    @map("motivo_rechazo")
+  creadoEn        DateTime   @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn   DateTime   @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@index([pedidoId])
+  @@map("pagos")
+}
+
+enum EstadoClave {
+  EN_PROCESO
+  COMPLETADA
+}
+
+/// El "ticket" de cada Idempotency-Key: quién la usó, para qué solicitud (huella) y qué se respondió.
+model ClaveIdempotencia {
+  // La clave es por cliente: dos clientes con la misma clave son dos intentos distintos.
+  clienteId      String      @map("cliente_id") @db.Uuid
+  clave          String      @db.Uuid
+  /// SHA-256 del cuerpo de la solicitud: misma clave con otro cuerpo → 422.
+  huella         String      @db.Char(64)
+  estado         EstadoClave
+  pagoId         String?     @map("pago_id") @db.Uuid
+  codigoHttp     Int?        @map("codigo_http")
+  respuesta      Json?
+  /// Mientras está EN_PROCESO, nadie más la toma hasta esta hora (si el proceso se cae, se libera sola).
+  bloqueadaHasta DateTime    @map("bloqueada_hasta") @db.Timestamptz(3)
+  creadaEn       DateTime    @default(now()) @map("creada_en") @db.Timestamptz(3)
+  expiraEn       DateTime    @map("expira_en") @db.Timestamptz(3)
+
+  @@id([clienteId, clave])
+  @@index([expiraEn])
+  @@map("claves_idempotencia")
+}

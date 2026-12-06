@@ -1,0 +1,324 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Pagos
+  version: 0.1.0
+  description: |
+    API REST del microservicio `pagos`: cobra un pedido con una tarjeta **tokenizada** y garantiza que
+    un mismo intento de pago nunca se cobre dos veces.
+
+    Convenciones (iguales al resto de los servicios):
+    - Los montos son **enteros en centavos** (`145050` = C$1,450.50). La moneda de la v1 es `NIO`.
+    - Las fechas van en ISO 8601 UTC.
+    - Los errores siguen el formato Problem Details (RFC 9457).
+
+    ## Nunca se recibe el número de tarjeta
+
+    La app le entrega la tarjeta directamente a la pasarela de pagos y recibe a cambio un **token**
+    (`tok_...`). A este servicio solo llega el token: el número, el vencimiento y el CVV nunca pasan por
+    nuestros servidores. El cuerpo rechaza cualquier campo extra (`additionalProperties: false`).
+
+    El **monto no viaja en la solicitud**: se lee del pedido (servicio de pedidos), así nadie puede pagar
+    "lo que quiera" por un pedido.
+
+    En esta versión la pasarela es **simulada** y entiende estos tokens de prueba:
+
+    | Token | Resultado |
+    |---|---|
+    | `tok_visa_aprobada` | `APROBADO` (VISA terminada en 4242) |
+    | `tok_mastercard_aprobada` | `APROBADO` (MASTERCARD terminada en 4444) |
+    | `tok_fondos_insuficientes` | `RECHAZADO`, motivo `FONDOS_INSUFICIENTES` |
+    | `tok_tarjeta_vencida` | `RECHAZADO`, motivo `TARJETA_VENCIDA` |
+    | `tok_error_pasarela` | La pasarela falla **antes** de cobrar → `502` |
+    | `tok_timeout_tras_cobrar` | La pasarela **cobra** pero la respuesta se pierde la primera vez → `502`; al reintentar con la misma clave devuelve el cobro ya hecho |
+    | cualquier otro `tok_...` | `RECHAZADO`, motivo `TARJETA_RECHAZADA` |
+
+    ## Idempotencia (header `Idempotency-Key`)
+
+    Cada intento de pago lleva una **clave de idempotencia**: un UUID que la app genera **una vez por
+    intento** (al tocar "Pagar") y repite en cada reintento de ese mismo intento (mala señal, doble toque,
+    timeout). El servidor guarda la clave junto con la respuesta durante **24 horas**:
+
+    | Situación | Respuesta |
+    |---|---|
+    | Clave nueva | Se procesa el pago → `201` |
+    | Misma clave, misma solicitud, ya terminada | **La misma respuesta guardada** (`201`, mismo cuerpo) con `Idempotent-Replayed: true`. No se vuelve a cobrar |
+    | Misma clave mientras el primer intento sigue en curso | `409` con `Retry-After: 1` |
+    | Misma clave con **otra** solicitud (otro pedido u otro token) | `422`: una clave identifica un único intento |
+    | Falla de la pasarela o de pedidos (`502`) | No se guarda como resultado final: reintentar **con la misma clave** retoma el mismo pago |
+
+    La clave es **por cliente**: la misma clave usada por dos clientes son dos intentos distintos, y nadie
+    puede ver la respuesta guardada de otro.
+
+    Además de la clave, cada pedido admite **un solo pago en curso o aprobado**: un segundo intento con otra
+    clave para un pedido ya pagado responde `409`. Los rechazos no cuentan: se puede reintentar con otra tarjeta
+    (con una clave nueva, porque es un intento nuevo).
+
+    Hacia la pasarela también se cobra de forma idempotente: se le manda el `id` del pago como referencia,
+    así un reintento después de un timeout no genera un segundo cargo.
+
+    Quién puede qué:
+
+    | Operación | Sin token | CLIENTE | ADMIN | COMERCIO / REPARTIDOR |
+    |---|---|---|---|---|
+    | `POST /pagos` | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 |
+    | `GET /pagos/{pagoId}` | 401 | ✅ solo los suyos (ajeno → 404) | ✅ | 403 |
+
+servers:
+  - url: http://localhost:3006
+    description: Desarrollo local
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: pagos
+    description: Cobro de pedidos con idempotencia
+
+paths:
+  /pagos:
+    post:
+      operationId: pagarPedido
+      summary: Pagar un pedido con una tarjeta tokenizada
+      tags: [pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PagarRequest'
+      responses:
+        '201':
+          description: |
+            Intento de pago registrado. El resultado está en `estado` (`APROBADO` o `RECHAZADO`):
+            una tarjeta rechazada también es un intento terminado, y su respuesta queda guardada con la clave.
+          headers:
+            Location:
+              description: URL del pago, `/pagos/{id}`
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pago'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: |
+            La misma clave todavía se está procesando (con `Retry-After`), el pedido ya tiene un pago en curso o
+            aprobado, o el pedido no está en un estado que se pueda pagar.
+          headers:
+            Retry-After:
+              description: Segundos a esperar antes de reintentar (solo si la clave está en proceso)
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+        '422':
+          description: La `Idempotency-Key` ya se usó con otra solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+        '502':
+          description: La pasarela o el servicio de pedidos fallaron. Reintentar con la **misma** clave.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /pagos/{pagoId}:
+    get:
+      operationId: obtenerPago
+      summary: Consultar un pago
+      tags: [pagos]
+      parameters:
+        - name: pagoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Pago encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pago'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT RS256 emitido por el servicio de usuarios (`iss` delivery-app/usuarios, `aud` delivery-app).
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID generado por la app una vez por intento de pago y repetido en cada reintento.
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    IdempotentReplayed:
+      description: '`true` si la respuesta es la guardada de una solicitud anterior con la misma clave (no se volvió a cobrar).'
+      schema:
+        type: string
+        enum: ['true']
+
+  schemas:
+    PagarRequest:
+      type: object
+      additionalProperties: false
+      required: [pedido_id, token_tarjeta]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        token_tarjeta:
+          type: string
+          description: Token que entregó la pasarela a cambio de la tarjeta. Nunca el número de tarjeta.
+          pattern: '^tok_[a-z0-9_]{3,60}$'
+          example: tok_visa_aprobada
+
+    Pago:
+      type: object
+      additionalProperties: false
+      required: [id, pedido_id, cliente_id, estado, monto_centavos, moneda, tarjeta, autorizacion, motivo_rechazo, creado_en, actualizado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        pedido_id:
+          type: string
+          format: uuid
+        cliente_id:
+          type: string
+          format: uuid
+        estado:
+          $ref: '#/components/schemas/EstadoPago'
+        monto_centavos:
+          type: integer
+          minimum: 1
+          description: Total del pedido según el servicio de pedidos.
+          example: 145050
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          example: NIO
+        tarjeta:
+          description: Marca y últimos 4 dígitos (lo único que se guarda de la tarjeta). `null` si la pasarela no respondió.
+          oneOf:
+            - $ref: '#/components/schemas/TarjetaResumen'
+            - type: 'null'
+        autorizacion:
+          type: [string, 'null']
+          description: Código de autorización de la pasarela (solo si fue aprobado).
+        motivo_rechazo:
+          oneOf:
+            - $ref: '#/components/schemas/MotivoRechazo'
+            - type: 'null'
+        creado_en:
+          type: string
+          format: date-time
+        actualizado_en:
+          type: string
+          format: date-time
+
+    EstadoPago:
+      type: string
+      description: |
+        `PENDIENTE` = se le pidió el cobro a la pasarela y todavía no hay respuesta (por ejemplo, después de un
+        timeout); `APROBADO` y `RECHAZADO` son finales.
+      enum: [PENDIENTE, APROBADO, RECHAZADO]
+
+    MotivoRechazo:
+      type: string
+      enum: [FONDOS_INSUFICIENTES, TARJETA_VENCIDA, TARJETA_RECHAZADA]
+
+    TarjetaResumen:
+      type: object
+      additionalProperties: false
+      required: [marca, ultimos4]
+      properties:
+        marca:
+          type: string
+          enum: [VISA, MASTERCARD]
+        ultimos4:
+          type: string
+          pattern: '^\d{4}$'
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457).
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errores:
+          type: array
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+              mensaje:
+                type: string
+
+  responses:
+    ErrorValidacion:
+      description: La solicitud no cumple el contrato (cuerpo, `Idempotency-Key` o parámetros)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Falta el token o no es válido
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    Prohibido:
+      description: El rol del token no puede hacer esta operación
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: No existe, o no es de quien pregunta (no se distingue a propósito)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

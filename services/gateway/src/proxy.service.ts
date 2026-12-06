@@ -4,7 +4,8 @@ import { APP_CONFIG, AppConfig } from './config';
 import type { Servicio } from './rutas';
 
 /** Headers de la app que sí viajan al servicio. El resto (cookies, etc.) se queda en la puerta. */
-const HEADERS_REENVIADOS = ['authorization', 'accept', 'accept-language', 'traceparent'];
+// idempotency-key: sin ella, pagos no podría reconocer que un reintento es el mismo intento de pago.
+const HEADERS_REENVIADOS = ['authorization', 'accept', 'accept-language', 'traceparent', 'idempotency-key'];
 
 /** Headers de la respuesta que no se copian: los maneja cada conexión por su cuenta. */
 const HEADERS_DE_CONEXION = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding']);
@@ -26,6 +27,7 @@ export class ProxyService {
       catalogo: this.config.catalogoUrl,
       notificaciones: this.config.notificacionesUrl,
       despacho: this.config.despachoUrl,
+      pagos: this.config.pagosUrl,
     };
     const base = urls[servicio];
     // La ruta se arma con lo capturado por la tabla; el query string (?estado=todas) se copia tal cual.

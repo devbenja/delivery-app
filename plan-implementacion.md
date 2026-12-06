@@ -194,9 +194,9 @@
 
 **Objetivo:** Cobrar de forma segura sin peligro de cobrar dos veces si el usuario aprieta el botón repetidamente con mala señal.
 
-- [ ] Concepto explicado: *¿Qué es una Idempotency Key y por qué evita cobros dobles?*
-- [ ] Servicio `pagos` con integración simulada de tarjeta / tokens.
-- [ ] Registro de claves de idempotencia para transacciones únicas.
+- [x] Concepto explicado: *¿Qué es una Idempotency Key y por qué evita cobros dobles?*
+- [x] Servicio `pagos` con integración simulada de tarjeta / tokens.
+- [x] Registro de claves de idempotencia para transacciones únicas.
 
 > **¿Qué aprenderás en esta fase?**
 > Seguridad en transacciones financieras y cumplimiento básico de estándares de pago.

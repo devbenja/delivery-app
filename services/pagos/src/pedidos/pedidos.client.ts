@@ -1,0 +1,33 @@
+// Pregunta al servicio de pedidos por un pedido, CON EL TOKEN DE LA PERSONA:
+// así es pedidos quien decide si el pedido es suyo (ajeno → 404), igual que si lo pidiera la app.
+import { BadGatewayException, Inject, Injectable } from '@nestjs/common';
+import { APP_CONFIG, AppConfig } from '../config';
+
+export interface PedidoParaCobrar {
+  id: string;
+  cliente_id: string;
+  estado: string;
+  total_centavos: number;
+  moneda: string;
+}
+
+@Injectable()
+export class PedidosClient {
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  /** El pedido, o `null` si no existe o no es de quien pregunta. */
+  async obtener(pedidoId: string, authorization: string): Promise<PedidoParaCobrar | null> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.config.pedidosUrl}/pedidos/${encodeURIComponent(pedidoId)}`, {
+        headers: { authorization, accept: 'application/json' },
+        signal: AbortSignal.timeout(this.config.pedidosTimeoutMs),
+      });
+    } catch {
+      throw new BadGatewayException('El servicio de pedidos no responde. Reintenta con la misma Idempotency-Key.');
+    }
+    if (res.status === 404 || res.status === 403) return null;
+    if (!res.ok) throw new BadGatewayException(`El servicio de pedidos respondió ${res.status}`);
+    return (await res.json()) as PedidoParaCobrar;
+  }
+}

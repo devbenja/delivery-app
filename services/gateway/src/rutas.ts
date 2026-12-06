@@ -2,7 +2,7 @@
 // Debe coincidir con la tabla de contracts/api/gateway.openapi.yaml.
 import { ROLES, type Rol } from '@delivery/shared';
 
-export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones' | 'despacho';
+export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones' | 'despacho' | 'pagos';
 
 const TODOS: Rol[] = [...ROLES];
 
@@ -94,6 +94,15 @@ export const RUTAS: Ruta[] = [
     servicio: 'despacho',
     destino: (m) => `/pedidos/${m[1]}/entregado`,
     acceso: ['REPARTIDOR'],
+  },
+  // Pagos: solo el cliente paga (con Idempotency-Key, que el proxy reenvía). De quién es cada pago lo decide pagos.
+  { metodo: 'POST', patron: /^\/api\/pagos$/, servicio: 'pagos', destino: () => '/pagos', acceso: ['CLIENTE'] },
+  {
+    metodo: 'GET',
+    patron: /^\/api\/pagos\/([A-Za-z0-9-]+)$/,
+    servicio: 'pagos',
+    destino: (m) => `/pagos/${m[1]}`,
+    acceso: ['CLIENTE', 'ADMIN'],
   },
 ];
 

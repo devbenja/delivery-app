@@ -15,6 +15,7 @@ describe('API Gateway', () => {
   let catalogo: StubUpstream;
   let notificaciones: StubUpstream;
   let despacho: StubUpstream;
+  let pagos: StubUpstream;
   let app: INestApplication;
 
   async function crearGateway(overrides: Partial<AppConfig> = {}) {
@@ -25,6 +26,7 @@ describe('API Gateway', () => {
       catalogoUrl: catalogo.url,
       notificacionesUrl: notificaciones.url,
       despachoUrl: despacho.url,
+      pagosUrl: pagos.url,
       // Sin Redis en esta suite: el WebSocket se prueba aparte (seguimiento.ws.spec.ts).
       redisUrl: 'redis://127.0.0.1:9',
       wsAutenticacionMs: 5_000,
@@ -45,12 +47,13 @@ describe('API Gateway', () => {
     catalogo = await new StubUpstream().iniciar();
     notificaciones = await new StubUpstream().iniciar();
     despacho = await new StubUpstream().iniciar();
+    pagos = await new StubUpstream().iniciar();
     app = await crearGateway();
   });
 
   afterAll(async () => {
     await app?.close();
-    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener(), despacho?.detener()]);
+    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener(), despacho?.detener(), pagos?.detener()]);
   });
 
   beforeEach(() => {
@@ -59,6 +62,7 @@ describe('API Gateway', () => {
     catalogo.reiniciar();
     notificaciones.reiniciar();
     despacho.reiniciar();
+    pagos.reiniciar();
   });
 
   const http = () => request(app.getHttpServer());
@@ -327,7 +331,68 @@ describe('API Gateway', () => {
     });
   });
 
+  describe('pagos', () => {
+    const cobro = () => ({ pedido_id: randomUUID(), token_tarjeta: 'tok_visa_aprobada' });
+
+    it('POST /api/pagos → pagos POST /pagos, reenviando la Idempotency-Key (sin ella no se reconocería un reintento)', async () => {
+      const { token } = await tokenDe('CLIENTE');
+      const clave = randomUUID();
+      const pagoId = randomUUID();
+      const body = cobro();
+      pagos.responder({ status: 201, headers: { location: `/pagos/${pagoId}`, 'idempotent-replayed': 'true' }, body: { id: pagoId } });
+
+      const res = await http().post('/api/pagos').set('Authorization', `Bearer ${token}`).set('Idempotency-Key', clave).send(body);
+
+      expect(res.status).toBe(201);
+      expect(pagos.recibidas[0]).toMatchObject({ method: 'POST', url: '/pagos', body });
+      expect(pagos.recibidas[0].headers['idempotency-key']).toBe(clave);
+      expect(res.headers.location).toBe(`/api/pagos/${pagoId}`);
+      expect(res.headers['idempotent-replayed']).toBe('true');
+    });
+
+    it.each(['CLIENTE', 'ADMIN'])('GET /api/pagos/{id} → pagos para %s', async (rol) => {
+      const { token } = await tokenDe(rol);
+      const id = randomUUID();
+
+      const res = await http().get(`/api/pagos/${id}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pagos.recibidas[0]).toMatchObject({ method: 'GET', url: `/pagos/${id}` });
+    });
+
+    it.each(['COMERCIO', 'REPARTIDOR', 'ADMIN'])('POST /api/pagos con rol %s → 403, sin llegar a pagos', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().post('/api/pagos').set('Authorization', `Bearer ${token}`).set('Idempotency-Key', randomUUID()).send(cobro()), 403);
+      expect(pagos.recibidas).toHaveLength(0);
+    });
+
+    it('sin token → 401, sin llegar a pagos', async () => {
+      esperarProblema(await http().post('/api/pagos').set('Idempotency-Key', randomUUID()).send(cobro()), 401);
+      expect(pagos.recibidas).toHaveLength(0);
+    });
+  });
+
   describe('CORS (apps web en otro origen, p. ej. Expo web en :8081)', () => {
+    it('permite mandar Idempotency-Key y deja leer Idempotent-Replayed', async () => {
+      const preflight = await http()
+        .options('/api/pagos')
+        .set('Origin', 'http://localhost:8081')
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'authorization,content-type,idempotency-key');
+      const { token } = await tokenDe('CLIENTE');
+      pagos.responder({ status: 201, headers: { 'idempotent-replayed': 'true' }, body: {} });
+      const respuesta = await http()
+        .post('/api/pagos')
+        .set('Origin', 'http://localhost:8081')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ pedido_id: randomUUID(), token_tarjeta: 'tok_visa_aprobada' });
+
+      expect(preflight.headers['access-control-allow-headers']).toMatch(/idempotency-key/i);
+      expect(respuesta.headers['access-control-expose-headers']).toMatch(/idempotent-replayed/i);
+    });
+
     it('un origen permitido recibe los headers CORS en el preflight', async () => {
       const res = await http()
         .options('/api/repartidores/me/ubicacion')
