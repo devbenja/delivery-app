@@ -4,7 +4,7 @@ App de React Native (Expo) para repartidores: con el interruptor **Conectado** m
 `PUT /api/repartidores/me/ubicacion`, consulta su pedido asignado y lo marca como entregado.
 
 - **GPS real** con `expo-location` (pide permiso al activar "Conectado").
-- **Ubicación simulada** para probar sin GPS: una moto que arranca cerca del Obelisco y avanza 150 m por vuelta, primero al comercio (si cargó su ubicación) y después a la entrega.
+- **Ubicación simulada** para probar sin GPS: una moto que arranca cerca del centro de Managua y avanza 150 m por vuelta, primero al comercio (si cargó su ubicación) y después a la entrega.
 - La lógica sin pantallas (`src/api.ts`, `src/emisor.ts`, `src/simulador.ts`) tiene tests en `test/` que corren en Node.
 
 ## Comandos (desde esta carpeta)

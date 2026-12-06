@@ -81,8 +81,8 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
   );
 }
 
-/** Punto de partida de la moto simulada: unos 1 km al norte del Obelisco (Buenos Aires). */
-const INICIO_SIMULADO: Punto = { lat: -34.595, lng: -58.3816 };
+/** Punto de partida de la moto simulada: unos 1 km al norte del centro de Managua. */
+const INICIO_SIMULADO: Punto = { lat: 12.1454, lng: -86.2514 };
 const PASO_SIMULADO_M = 150;
 
 function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => void; alVencer: () => void }) {

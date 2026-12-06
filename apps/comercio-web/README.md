@@ -8,7 +8,7 @@ Habla **solo con el API Gateway** (`/api/...`), nunca con un microservicio direc
 | Sección | Cómo funciona | Rutas del gateway |
 | :--- | :--- | :--- |
 | Login | Solo entran cuentas `COMERCIO`. La sesión se guarda en `sessionStorage` (dura lo que la pestaña). Un 401 en cualquier llamada vuelve al login con "Tu sesión venció". | `POST /api/auth/login` |
-| Mis productos | Lista el menú propio; `+`/`−` de stock, cambio de precio (acepta `12,50`), agregar y quitar (con confirmación). | `GET /api/comercios/{id}/productos`, `POST`/`PATCH`/`DELETE /api/productos` |
+| Mis productos | Lista el menú propio; `+`/`−` de stock, cambio de precio (en córdobas: acepta `12.50` y `1,250.50`), agregar y quitar (con confirmación). | `GET /api/comercios/{id}/productos`, `POST`/`PATCH`/`DELETE /api/productos` |
 | Pedidos nuevos | Pregunta cada **5 s** por avisos no leídos (*polling*); suena si aparece uno que no estaba; "Entendido" lo marca como leído. | `GET /api/notificaciones?estado=no_leidas`, `PUT /api/notificaciones/{id}/leida` |
 
 - **Sin CORS:** en desarrollo Vite reenvía `/api` al gateway (`vite.config.ts`), así que para el navegador todo es el mismo origen.

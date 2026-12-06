@@ -21,7 +21,7 @@ function iniciar() {
 describe('Pedidos nuevos', () => {
   it('muestra los avisos no leídos con su contador, pidiendo GET /api/notificaciones?estado=no_leidas', async () => {
     const gw = iniciar();
-    gw.estado.avisos.push(aviso('2 productos por $ 25,00. Entrega en Av. Corrientes 1234.'));
+    gw.estado.avisos.push(aviso('2 productos por C$25.00. Entrega en Av. Corrientes 1234.'));
     render(<App />);
 
     expect(await seccion().findByText(/Entrega en Av. Corrientes 1234/)).toBeInTheDocument();
@@ -43,7 +43,7 @@ describe('Pedidos nuevos', () => {
     await seccion().findByText('No hay pedidos nuevos');
     const antes = gw.llamadasA('GET', '/api/notificaciones').length;
 
-    gw.estado.avisos.push(aviso('1 producto por $ 12,50. Entrega en Calle Falsa 123.'));
+    gw.estado.avisos.push(aviso('1 producto por C$12.50. Entrega en Calle Falsa 123.'));
     await esperar5s();
 
     expect(await seccion().findByText(/Calle Falsa 123/)).toBeInTheDocument();

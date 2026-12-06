@@ -35,7 +35,7 @@ describe('API de notificaciones', () => {
         tipo,
         pedidoId: randomUUID(),
         titulo: tipo === 'PEDIDO_NUEVO' ? 'Tienes un pedido nuevo' : 'Recibimos tu pedido',
-        mensaje: '3 productos por $ 33,00. Entrega en Av. Corrientes 1234.',
+        mensaje: '3 productos por C$33.00. Entrega en Av. Corrientes 1234.',
         creadoEn: new Date(Date.now() - minutosAtras * 60_000),
         leidaEn: leida ? new Date() : null,
       },

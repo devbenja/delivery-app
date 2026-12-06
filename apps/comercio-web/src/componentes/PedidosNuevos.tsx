@@ -10,7 +10,7 @@ interface Props {
   alVencer: () => void;
 }
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' });
 
 export function PedidosNuevos({ api, alVencer }: Props) {
   const [avisos, setAvisos] = useState<Aviso[] | null>(null);

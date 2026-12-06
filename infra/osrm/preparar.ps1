@@ -1,10 +1,10 @@
 # Prepara el mapa para OSRM: descarga un recorte de OpenStreetMap (.osm.pbf) y lo preprocesa.
 # Uso (desde la raíz del repo):
 #   powershell -File infra/osrm/preparar.ps1
-#   powershell -File infra/osrm/preparar.ps1 -Url https://download.geofabrik.de/south-america/uruguay-latest.osm.pbf
+#   powershell -File infra/osrm/preparar.ps1 -Url https://download.geofabrik.de/central-america/costa-rica-latest.osm.pbf
 # Después:  docker compose -f infra/docker-compose.yml --profile ruteo up -d osrm
 param(
-  [string]$Url = 'https://download.geofabrik.de/south-america/argentina-latest.osm.pbf',
+  [string]$Url = 'https://download.geofabrik.de/central-america/nicaragua-latest.osm.pbf',
   [string]$Imagen = 'ghcr.io/project-osrm/osrm-backend:v5.27.1'
 )
 $ErrorActionPreference = 'Stop'

@@ -5,7 +5,7 @@ import { PedidoCreadoEvento } from './eventos';
 
 function formatearMonto(centavos: number, moneda: string): string {
   try {
-    return new Intl.NumberFormat('es-AR', { style: 'currency', currency: moneda }).format(centavos / 100);
+    return new Intl.NumberFormat('es-NI', { style: 'currency', currency: moneda }).format(centavos / 100);
   } catch {
     // Código de moneda que Intl no conoce: mejor un formato simple que fallar el aviso.
     return `${moneda} ${(centavos / 100).toFixed(2)}`;

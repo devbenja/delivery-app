@@ -57,7 +57,7 @@ export function mapaHtml(): string {
       },
       layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
     },
-    center: [-58.3816, -34.6037],
+    center: [-86.2514, 12.1364], // Managua
     zoom: 13,
   });
 

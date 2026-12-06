@@ -86,7 +86,7 @@ describe('Notificaciones: consumidor de pedido.creado.v1', () => {
         eventId: evento.event_id,
         traceId: evento.trace_id,
       });
-      expect(cliente.mensaje).toMatch(/33,00/);
+      expect(cliente.mensaje).toContain('C$33.00');
       expect(comercio).toMatchObject({
         destinatarioTipo: 'COMERCIO',
         destinatarioId: evento.payload.comercio_id,

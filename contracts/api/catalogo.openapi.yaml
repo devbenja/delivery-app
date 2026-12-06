@@ -294,7 +294,7 @@ components:
       type: string
       description: Código ISO 4217
       pattern: '^[A-Z]{3}$'
-      example: ARS
+      example: NIO
 
     Problema:
       type: object

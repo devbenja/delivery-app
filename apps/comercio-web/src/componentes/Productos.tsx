@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { SesionVencida, type Api, type Producto } from '../api';
-import { formatearPrecio, parsearPrecio, precioEditable } from '../dinero';
+import { formatearPrecio, MONEDA, parsearPrecio, precioEditable } from '../dinero';
 
 interface Props {
   api: Api;
@@ -52,7 +52,7 @@ export function Productos({ api, comercioId, alVencer }: Props) {
   const cambiarPrecio = (p: Producto, texto: string) =>
     intentar(async () => {
       const precio_centavos = parsearPrecio(texto);
-      if (precio_centavos === undefined) throw new Error(`Precio inválido para ${p.nombre}: usa un número como 12,50.`);
+      if (precio_centavos === undefined) throw new Error(`Precio inválido para ${p.nombre}: usa un número como 12.50.`);
       reemplazar(await api.actualizarProducto(p.id, { precio_centavos }));
     });
 
@@ -66,7 +66,7 @@ export function Productos({ api, comercioId, alVencer }: Props) {
 
   const agregar = (nuevo: { nombre: string; precio_centavos: number; stock: number }) =>
     intentar(async () => {
-      const creado = await api.crearProducto({ ...nuevo, moneda: 'ARS' });
+      const creado = await api.crearProducto({ ...nuevo, moneda: MONEDA });
       setProductos((lista) => [...(lista ?? []), creado].sort(porNombre));
     });
 
@@ -184,7 +184,7 @@ function FormularioNuevo({ alAgregar, alError }: FormularioProps) {
     e.preventDefault();
     const precio_centavos = parsearPrecio(precio);
     const unidades = Number(stock);
-    if (precio_centavos === undefined) return alError('Precio inválido: usa un número como 12,50.');
+    if (precio_centavos === undefined) return alError('Precio inválido: usa un número como 12.50.');
     if (!Number.isInteger(unidades) || unidades < 0) return alError('El stock debe ser un número entero, 0 o más.');
     if (!(await alAgregar({ nombre: nombre.trim(), precio_centavos, stock: unidades }))) return;
     setNombre('');

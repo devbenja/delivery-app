@@ -83,7 +83,7 @@ export function eventoPedidoCreado() {
         { producto_id: randomUUID(), nombre: 'Gaseosa 1.5L', cantidad: 1, precio_unitario_centavos: 800 },
       ],
       total_centavos: 3300,
-      moneda: 'ARS',
+      moneda: 'NIO',
       direccion_entrega: { calle: 'Av. Siempre Viva 742', lat: -34.6037, lng: -58.3816 },
       creado_en: new Date().toISOString(),
     },

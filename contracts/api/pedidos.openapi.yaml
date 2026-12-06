@@ -213,18 +213,18 @@ components:
           type: number
           minimum: -90
           maximum: 90
-          example: -34.6037
+          example: 12.1364
         lng:
           type: number
           minimum: -180
           maximum: 180
-          example: -58.3816
+          example: -86.2514
 
     Moneda:
       type: string
       description: Código ISO 4217
       pattern: '^[A-Z]{3}$'
-      example: ARS
+      example: NIO
 
     EstadoPedido:
       type: string

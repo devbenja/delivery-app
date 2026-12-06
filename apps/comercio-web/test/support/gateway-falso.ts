@@ -50,7 +50,7 @@ export function producto(nombre: string, precio_centavos: number, stock: number)
     nombre,
     descripcion: null,
     precio_centavos,
-    moneda: 'ARS',
+    moneda: 'NIO',
     stock,
     disponible: stock > 0,
     creado_en: '2026-12-01T10:00:00.000Z',

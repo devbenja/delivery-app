@@ -21,7 +21,7 @@ describe('Mis productos', () => {
     const { gw } = iniciar();
 
     const pizza = await fila('Pizza muzzarella');
-    expect(pizza.getByText('$ 12,50')).toBeInTheDocument();
+    expect(pizza.getByText('C$12.50')).toBeInTheDocument();
     expect(pizza.getByLabelText('Stock de Pizza muzzarella')).toHaveTextContent('3');
     expect((await fila('Empanada')).getByText('Sin stock')).toBeInTheDocument();
     expect(gw.llamadasA('GET', `/api/comercios/${COMERCIO.id}/productos`)).toHaveLength(1);
@@ -49,16 +49,16 @@ describe('Mis productos', () => {
     expect(gw.llamadasA('PATCH', '/api/productos/')[0].body).toEqual({ stock: 2 });
   });
 
-  it('cambiar el precio manda precio_centavos (acepta coma decimal)', async () => {
+  it('cambiar el precio manda precio_centavos (punto decimal, como en Nicaragua)', async () => {
     const { gw, user } = iniciar();
     const pizza = await fila('Pizza muzzarella');
     const precio = pizza.getByLabelText('Precio de Pizza muzzarella');
 
     await user.clear(precio);
-    await user.type(precio, '13,75');
+    await user.type(precio, '13.75');
     await user.click(pizza.getByRole('button', { name: 'Guardar precio de Pizza muzzarella' }));
 
-    expect(await pizza.findByText('$ 13,75')).toBeInTheDocument();
+    expect(await pizza.findByText('C$13.75')).toBeInTheDocument();
     expect(gw.llamadasA('PATCH', '/api/productos/')[0].body).toEqual({ precio_centavos: 1375 });
   });
 
@@ -79,13 +79,13 @@ describe('Mis productos', () => {
     const { gw, user } = iniciar();
     await fila('Pizza muzzarella');
 
-    await user.type(screen.getByLabelText('Nombre'), 'Fainá');
-    await user.type(screen.getByLabelText('Precio'), '2,5');
+    await user.type(screen.getByLabelText('Nombre'), 'Quesillo');
+    await user.type(screen.getByLabelText('Precio'), '2.5');
     await user.type(screen.getByLabelText('Stock inicial'), '8');
     await user.click(screen.getByRole('button', { name: 'Agregar' }));
 
-    expect(await fila('Fainá')).toBeTruthy();
-    expect(gw.llamadasA('POST', '/api/productos')[0].body).toEqual({ nombre: 'Fainá', precio_centavos: 250, moneda: 'ARS', stock: 8 });
+    expect(await fila('Quesillo')).toBeTruthy();
+    expect(gw.llamadasA('POST', '/api/productos')[0].body).toEqual({ nombre: 'Quesillo', precio_centavos: 250, moneda: 'NIO', stock: 8 });
   });
 
   it('quitar un producto pide confirmación y manda DELETE', async () => {
