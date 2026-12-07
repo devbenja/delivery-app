@@ -1,6 +1,7 @@
 // Las llamadas HTTP de la app del cliente. Solo habla con el API Gateway.
 import { API_URL } from './config';
 import type { ProductoMenu } from './carrito';
+import type { Semana } from './envio';
 import type { EstadoPedido, MotivoCancelacion, MotivoRechazo } from './pedido-flujo';
 import type { SeguimientoInicial } from './seguimiento-socket';
 
@@ -17,6 +18,8 @@ export class ErrorApi extends Error {
   constructor(
     readonly status: number,
     mensaje: string,
+    /** El `title` del Problem Details (p. ej. "Cotización vencida"): para decidir qué hacer, no para mostrar. */
+    readonly titulo?: string,
   ) {
     super(mensaje);
   }
@@ -24,7 +27,7 @@ export class ErrorApi extends Error {
 
 async function errorDe(res: Response): Promise<ErrorApi> {
   const problema = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
-  return new ErrorApi(res.status, problema.detail ?? problema.title ?? `Error ${res.status}`);
+  return new ErrorApi(res.status, problema.detail ?? problema.title ?? `Error ${res.status}`, problema.title);
 }
 
 export async function login(email: string, password: string, base = API_URL): Promise<{ token: string; usuario: Usuario }> {
@@ -57,6 +60,24 @@ export interface CrearPedido {
   items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
   direccion_entrega: Direccion;
   notas?: string;
+  /** (Fase 14) La cotización firmada de despacho, tal cual. */
+  cotizacion_envio: string;
+}
+
+/** Lo que responde POST /cotizaciones/envio (despacho v0.4.0). */
+export interface CotizacionEnvio {
+  costo_envio_centavos: number;
+  distancia_m: number;
+  fuente: 'OSRM' | 'ESTIMADA';
+  vence_en: string;
+  cotizacion: string;
+}
+
+/** Un comercio con horario cargado (GET /comercios/horarios, catálogo v0.2.0). */
+export interface HorarioDeComercio {
+  comercio_id: string;
+  abierto_ahora: boolean;
+  semana: Semana;
 }
 
 export interface ItemPedido {
@@ -71,6 +92,9 @@ export interface Pedido {
   comercio_id: string;
   estado: EstadoPedido;
   items: ItemPedido[];
+  /** (Fase 14) Los productos; los pedidos anteriores tienen el total. */
+  subtotal_centavos: number;
+  costo_envio_centavos: number;
   total_centavos: number;
   moneda: string;
   motivo_cancelacion: MotivoCancelacion | null;
@@ -115,6 +139,9 @@ export function crearApi(token: string, base = API_URL) {
     seguimiento: (pedidoId: string) => pedir<SeguimientoInicial>(`/pedidos/${id(pedidoId)}/seguimiento`),
     comercios: async () => (await pedir<{ comercios: Comercio[] }>('/comercios')).comercios,
     menu: async (comercioId: string) => (await pedir<{ productos: ProductoMenu[] }>(`/comercios/${id(comercioId)}/productos`)).productos,
+    horarios: async () => (await pedir<{ comercios: HorarioDeComercio[] }>('/comercios/horarios')).comercios,
+    cotizarEnvio: (comercioId: string, destino: { lat: number; lng: number }) =>
+      pedir<CotizacionEnvio>('/cotizaciones/envio', { method: 'POST', body: { comercio_id: comercioId, destino } }),
     crearPedido: (cuerpo: CrearPedido) => pedir<Pedido>('/pedidos', { method: 'POST', body: cuerpo }),
     pedido: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}`),
     misPedidos: (cursor?: string | null) =>

@@ -3,6 +3,7 @@ import { crearApi, type PedidoEnCurso, type Producto } from '../api';
 import type { Sesion } from '../sesion';
 import { iniciales, resumenMenu, tonoDe } from '../visual';
 import { Historial } from './Historial';
+import { Horario } from './Horario';
 import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoReloj, IconoResumen, IconoSalir, Logo } from './Iconos';
 import { PedidosEnCurso } from './PedidosEnCurso';
 import { PedidosNuevos } from './PedidosNuevos';
@@ -20,6 +21,7 @@ const SECCIONES = [
   { id: 'pedidos', nombre: 'Pedidos', icono: IconoCampana },
   { id: 'historial', nombre: 'Historial', icono: IconoReloj },
   { id: 'menu', nombre: 'Menú', icono: IconoMenu },
+  { id: 'horario', nombre: 'Horario', icono: IconoReloj },
 ];
 
 const fecha = () => new Date().toLocaleDateString('es-NI', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -144,6 +146,10 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
           <div id="avisos" className="order-1 scroll-mt-24 xl:sticky xl:top-24 xl:order-2">
             <PedidosNuevos api={api} alVencer={alVencer} />
           </div>
+        </div>
+
+        <div id="horario" className="mt-8 scroll-mt-24">
+          <Horario api={api} alVencer={alVencer} />
         </div>
       </main>
     </div>

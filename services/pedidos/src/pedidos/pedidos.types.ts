@@ -22,6 +22,8 @@ export type CrearPedidoDto = {
   items: ItemPedidoDto[];
   direccion_entrega: DireccionDto;
   notas?: string;
+  /** (v0.6.0) La cotización de envío firmada por despacho. */
+  cotizacion_envio: string;
 };
 
 export type PedidoDto = {
@@ -30,6 +32,8 @@ export type PedidoDto = {
   comercio_id: string;
   estado: string;
   items: ItemPedidoDto[];
+  subtotal_centavos: number;
+  costo_envio_centavos: number;
   total_centavos: number;
   moneda: string;
   direccion_entrega: DireccionDto;
@@ -57,7 +61,7 @@ export interface ResumenDelDiaDto {
   rechazados: number;
 }
 
-export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
+export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'COMERCIO_CERRADO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
 
 export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';
 export const PEDIDO_CONFIRMADO_V1 = 'pedido.confirmado.v1';

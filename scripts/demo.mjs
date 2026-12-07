@@ -147,6 +147,15 @@ async function preparar() {
 
   esperado(await llamar('PUT', '/comercios/me/ubicacion', { token: comercio.token, body: COMERCIO_UBICACION }), 204, 'Ubicación del comercio');
 
+  // Sin horario, un comercio está cerrado (Fase 14). La demo abre las 24 horas para probar a cualquier hora;
+  // si el horario ya está cargado (por ejemplo, desde el panel), no se toca.
+  const horario = esperado(await llamar('GET', '/comercios/me/horario', { token: comercio.token }), 200, 'Horario del comercio');
+  if (!horario.configurado) {
+    const todoElDia = [{ abre: '00:00', cierra: '24:00' }];
+    const semana = Object.fromEntries(['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'].map((d) => [d, todoElDia]));
+    esperado(await llamar('PUT', '/comercios/me/horario', { token: comercio.token, body: { semana } }), 200, 'Horario del comercio');
+  }
+
   const menu = esperado(await llamar('GET', `/comercios/${comercio.id}/productos`), 200, 'Menú del comercio');
   const existentes = new Set(menu.productos.map((p) => p.nombre));
   for (const producto of MENU.filter((p) => !existentes.has(p.nombre))) {
@@ -175,6 +184,12 @@ async function pedido() {
   // Dos productos al azar del menú y una dirección de entrega al azar.
   const elegidos = [...disponibles].sort(() => Math.random() - 0.5).slice(0, 2);
   const entrega = ENTREGAS[Math.floor(Math.random() * ENTREGAS.length)];
+  // Primero se cotiza el envío (despacho lo firma y vence en 10 minutos); pedidos usa ese precio tal cual.
+  const cotizacion = esperado(
+    await llamar('POST', '/cotizaciones/envio', { token: cliente.token, body: { comercio_id: comercio.id, destino: { lat: entrega.lat, lng: entrega.lng } } }),
+    201,
+    'Cotizar el envío',
+  );
   const creado = esperado(
     await llamar('POST', '/pedidos', {
       token: cliente.token,
@@ -184,6 +199,7 @@ async function pedido() {
         moneda: 'NIO',
         items: elegidos.map((p, i) => ({ producto_id: p.id, nombre: p.nombre, cantidad: i + 1, precio_unitario_centavos: p.precio_centavos })),
         direccion_entrega: entrega,
+        cotizacion_envio: cotizacion.cotizacion,
       },
     }),
     201,
@@ -193,7 +209,7 @@ async function pedido() {
   guardarEstado(estado);
 
   console.log(`✓ Pedido nuevo de ${estado.cuentas.cliente.nombre}: ${creado.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(', ')}
-  Total: ${dinero(creado.total_centavos)} · Entrega en ${entrega.calle}
+  Productos: ${dinero(creado.subtotal_centavos)} + envío ${dinero(creado.costo_envio_centavos)} (${(cotizacion.distancia_m / 1000).toFixed(1)} km) = ${dinero(creado.total_centavos)} · Entrega en ${entrega.calle}
   Número de pedido: ${creado.id}`);
 
   // Paso 1 de la saga: el catálogo reserva el stock (o rechaza el pedido).

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Servicio de Catálogo
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    API REST del microservicio `catalogo`: los productos (menú) de cada comercio y su stock.
+    API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock y su horario (v0.2.0).
 
     Convenciones (iguales a pedidos):
     - Los montos son **enteros en centavos** (`1250` = 12,50).
@@ -17,6 +17,8 @@ info:
     | `GET /comercios/{comercioId}/productos` (menú) | ✅ | ✅ | ✅ |
     | `POST /productos` | 401 | 403 | ✅ siempre a su nombre (`comercio_id` = `sub` del token) |
     | `PATCH` / `DELETE /productos/{productoId}` | 401 | 403 | ✅ solo los suyos; uno ajeno → 404 |
+    | `GET /comercios/horarios` (v0.2.0) | ✅ | ✅ | ✅ |
+    | `GET` / `PUT /comercios/me/horario` (v0.2.0) | 401 | 403 | ✅ el suyo |
 
     El `comercio_id` de un producto **nunca viaja en el cuerpo**: sale del token. Así no hay forma de
     crear productos a nombre de otro comercio.
@@ -35,6 +37,22 @@ info:
 
     El header `X-Cache` (`HIT`, `MISS` o `BYPASS`) muestra qué camino tomó cada lectura.
 
+    ## Horario semanal (v0.2.0, docs/adr/010-cotizacion-de-envio.md)
+
+    Cada comercio carga a qué hora abre y cierra cada día de la semana, en la hora de **Managua**
+    (`America/Managua`, UTC−6 todo el año). Un día puede tener hasta 3 franjas (por ejemplo, almuerzo y cena)
+    o ninguna (cerrado ese día).
+
+    - Las horas van como `HH:MM` de 24 horas. `cierra` puede ser `24:00` (hasta la medianoche), y debe ser
+      posterior a `abre`: una franja no cruza la medianoche (de 20:00 a 02:00 se cargan dos: `20:00–24:00` un día
+      y `00:00–02:00` el siguiente).
+    - Las franjas de un mismo día no se pueden pisar → 400.
+    - Abre a las `abre` en punto y cierra a las `cierra` en punto: a las 22:00 un comercio de 08:00–22:00 ya está cerrado.
+    - **Sin horario cargado, el comercio está cerrado**: no recibe pedidos hasta que lo cargue.
+
+    Catálogo usa el horario en la saga: un `pedido.creado.v1` de un comercio cerrado se rechaza con
+    `COMERCIO_CERRADO` (contracts/events/catalogo.asyncapi.yaml).
+
 servers:
   - url: http://localhost:3003
     description: Desarrollo local
@@ -42,6 +60,7 @@ servers:
 tags:
   - name: menu
   - name: productos
+  - name: horario
 
 paths:
   /comercios/{comercioId}/productos:
@@ -67,6 +86,69 @@ paths:
                 $ref: '#/components/schemas/Menu'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+
+  /comercios/horarios:
+    get:
+      operationId: listarHorarios
+      summary: Si cada comercio está abierto ahora, y su horario (público)
+      description: |
+        Los comercios que cargaron su horario. Uno que no aparece no tiene horario: está cerrado.
+        `abierto_ahora` se calcula en el momento de responder (`ahora`).
+      tags: [horario]
+      security: []
+      responses:
+        '200':
+          description: Horarios
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaHorarios'
+
+  /comercios/me/horario:
+    get:
+      operationId: verMiHorario
+      summary: El horario del comercio autenticado
+      description: Si todavía no lo cargó, `configurado` es `false` y todos los días vienen sin franjas.
+      tags: [horario]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Horario del comercio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HorarioComercio'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+    put:
+      operationId: guardarMiHorario
+      summary: Cargar o reemplazar el horario semanal del comercio autenticado
+      description: Reemplaza la semana entera. El comercio sale del token, nunca del cuerpo.
+      tags: [horario]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardarHorarioRequest'
+      responses:
+        '200':
+          description: Horario guardado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HorarioComercio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
 
   /productos:
     post:
@@ -271,6 +353,111 @@ components:
         stock:
           $ref: '#/components/schemas/Stock'
 
+    Hora:
+      type: string
+      description: 'Hora de Managua, `HH:MM` de 24 horas. `24:00` solo vale como cierre.'
+      pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$'
+      example: '08:00'
+
+    Franja:
+      type: object
+      additionalProperties: false
+      required: [abre, cierra]
+      properties:
+        abre:
+          $ref: '#/components/schemas/Hora'
+        cierra:
+          $ref: '#/components/schemas/Hora'
+
+    FranjasDelDia:
+      type: array
+      maxItems: 3
+      description: Vacío = cerrado todo el día. Sin pisarse entre sí; se devuelven ordenadas por `abre`.
+      items:
+        $ref: '#/components/schemas/Franja'
+
+    Semana:
+      type: object
+      additionalProperties: false
+      required: [lunes, martes, miercoles, jueves, viernes, sabado, domingo]
+      properties:
+        lunes:
+          $ref: '#/components/schemas/FranjasDelDia'
+        martes:
+          $ref: '#/components/schemas/FranjasDelDia'
+        miercoles:
+          $ref: '#/components/schemas/FranjasDelDia'
+        jueves:
+          $ref: '#/components/schemas/FranjasDelDia'
+        viernes:
+          $ref: '#/components/schemas/FranjasDelDia'
+        sabado:
+          $ref: '#/components/schemas/FranjasDelDia'
+        domingo:
+          $ref: '#/components/schemas/FranjasDelDia'
+      example:
+        lunes: [{ abre: '11:00', cierra: '14:30' }, { abre: '17:00', cierra: '22:00' }]
+        martes: [{ abre: '11:00', cierra: '22:00' }]
+        miercoles: [{ abre: '11:00', cierra: '22:00' }]
+        jueves: [{ abre: '11:00', cierra: '22:00' }]
+        viernes: [{ abre: '11:00', cierra: '24:00' }]
+        sabado: [{ abre: '11:00', cierra: '24:00' }]
+        domingo: []
+
+    GuardarHorarioRequest:
+      type: object
+      additionalProperties: false
+      required: [semana]
+      properties:
+        semana:
+          $ref: '#/components/schemas/Semana'
+
+    HorarioComercio:
+      type: object
+      required: [comercio_id, zona_horaria, configurado, abierto_ahora, semana, actualizado_en]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        zona_horaria:
+          type: string
+          const: America/Managua
+        configurado:
+          type: boolean
+          description: '`false` si el comercio nunca cargó su horario (está cerrado).'
+        abierto_ahora:
+          type: boolean
+        semana:
+          $ref: '#/components/schemas/Semana'
+        actualizado_en:
+          type: [string, 'null']
+          format: date-time
+
+    ListaHorarios:
+      type: object
+      required: [zona_horaria, ahora, comercios]
+      properties:
+        zona_horaria:
+          type: string
+          const: America/Managua
+        ahora:
+          type: string
+          format: date-time
+          description: El momento para el que se calculó `abierto_ahora`.
+        comercios:
+          type: array
+          items:
+            type: object
+            required: [comercio_id, abierto_ahora, semana]
+            properties:
+              comercio_id:
+                type: string
+                format: uuid
+              abierto_ahora:
+                type: boolean
+              semana:
+                $ref: '#/components/schemas/Semana'
+
     Nombre:
       type: string
       minLength: 1
@@ -346,7 +533,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problema'
     Prohibido:
-      description: El token es válido, pero solo un comercio puede administrar productos
+      description: El token es válido, pero solo un comercio puede administrar productos y su horario
       content:
         application/problem+json:
           schema:

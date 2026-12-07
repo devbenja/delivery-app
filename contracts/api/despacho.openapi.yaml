@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Servicio de Despacho
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido
-    y cuánto falta para que llegue.
+    API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido,
+    cuánto falta para que llegue y cuánto cuesta el envío (v0.4.0).
 
     ## Cómo funciona
 
@@ -34,10 +34,30 @@ info:
     Los dos son idempotentes: repetirlos responde 204 sin publicar de nuevo. Si el comercio rechaza el
     pedido (`pedido.cancelado.v1`), despacho lo pasa a `CANCELADO` y libera al repartidor.
 
+    ## Cotización de envío (v0.4.0, docs/adr/010-cotizacion-de-envio.md)
+
+    Antes de pedir, la app del cliente pregunta cuánto cuesta el envío (`POST /cotizaciones/envio`).
+    Despacho mide la **distancia de ruta** entre el comercio (`PUT /comercios/me/ubicacion`) y el destino con
+    OSRM (si OSRM no responde: línea recta × 1,4, `fuente: ESTIMADA`) y aplica la tarifa en córdobas:
+
+    | Tramo | Precio |
+    |---|---|
+    | Hasta 2 km | C$30 |
+    | Cada km (o fracción) después de los 2 km | C$10 más |
+    | Más de 15 km | No se cotiza (fuera de cobertura → 422) |
+
+    Ejemplo: 4,3 km de ruta → C$30 + 3 × C$10 = **C$60** (`6000` centavos).
+
+    La respuesta trae la cotización **firmada** (`cotizacion`, un JWT RS256 con los claims `ClaimsCotizacion`,
+    firmado con la clave privada de despacho) que **vence a los 10 minutos**. La app la manda tal cual en
+    `POST /pedidos`; pedidos verifica la firma con la clave pública de despacho y usa ese costo sin volver a
+    calcularlo. Nadie puede cambiar el precio en el camino: cambiar un número rompe la firma.
+
     ## Quién puede qué
 
     | Operación | Quién |
     |---|---|
+    | `POST /cotizaciones/envio` (v0.4.0) | `CLIENTE` (la cotización queda a su nombre: `sub` del token) |
     | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `PUT /pedidos/{id}/retirado`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
     | `PUT /comercios/me/ubicacion` | `COMERCIO` |
     | `GET /repartidores/cercanos` | `ADMIN` |
@@ -54,6 +74,7 @@ tags:
   - name: repartidores
   - name: comercios
   - name: pedidos
+  - name: cotizaciones
 
 security:
   - bearerAuth: []
@@ -163,6 +184,36 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '403':
           $ref: '#/components/responses/Prohibido'
+
+  /cotizaciones/envio:
+    post:
+      operationId: cotizarEnvio
+      summary: Cuánto cuesta el envío desde un comercio hasta un punto (v0.4.0)
+      description: |
+        Devuelve el costo en córdobas y una cotización firmada que vence a los 10 minutos.
+        No guarda nada: pedir otra cotización es gratis y no invalida las anteriores (cada una vence sola).
+      tags: [cotizaciones]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CotizarEnvioRequest'
+      responses:
+        '201':
+          description: Cotización emitida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CotizacionEnvio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '422':
+          $ref: '#/components/responses/NoCotizable'
 
   /pedidos/{pedidoId}/seguimiento:
     get:
@@ -385,6 +436,99 @@ components:
             - type: 'null'
             - $ref: '#/components/schemas/Eta'
 
+    CotizarEnvioRequest:
+      type: object
+      additionalProperties: false
+      required: [comercio_id, destino]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        destino:
+          $ref: '#/components/schemas/Coordenadas'
+      example:
+        comercio_id: 1b8ef292-076d-479f-a038-7c3942fa6ec7
+        destino:
+          lat: 12.1328
+          lng: -86.2504
+
+    CotizacionEnvio:
+      type: object
+      required: [comercio_id, destino, distancia_m, fuente, costo_envio_centavos, moneda, emitida_en, vence_en, cotizacion]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        destino:
+          $ref: '#/components/schemas/Coordenadas'
+        distancia_m:
+          type: integer
+          minimum: 0
+          description: Distancia de ruta del comercio al destino, en metros.
+        fuente:
+          type: string
+          enum: [OSRM, ESTIMADA]
+          description: '`OSRM` = ruta real por calles; `ESTIMADA` = línea recta × 1,4 (OSRM no disponible).'
+        costo_envio_centavos:
+          type: integer
+          minimum: 0
+          example: 6000
+        moneda:
+          type: string
+          const: NIO
+        emitida_en:
+          type: string
+          format: date-time
+        vence_en:
+          type: string
+          format: date-time
+          description: Después de esta hora, pedidos rechaza la cotización (422) y hay que pedir otra.
+        cotizacion:
+          type: string
+          description: |
+            La cotización firmada (JWT RS256 con los claims `ClaimsCotizacion`). La app no la interpreta:
+            la reenvía tal cual en `POST /pedidos` (`cotizacion_envio`).
+
+    ClaimsCotizacion:
+      type: object
+      description: |
+        Lo que va dentro de la cotización firmada. `iss` = `delivery-app/despacho`, `aud` = `delivery-app/pedidos`.
+      required: [iss, aud, sub, jti, iat, exp, comercio_id, destino, distancia_m, costo_envio_centavos, moneda]
+      properties:
+        iss:
+          type: string
+          const: delivery-app/despacho
+        aud:
+          type: string
+          const: delivery-app/pedidos
+        sub:
+          type: string
+          format: uuid
+          description: El cliente que la pidió. Solo ese cliente puede usarla.
+        jti:
+          type: string
+          format: uuid
+          description: Id de la cotización (para los logs y para soporte).
+        iat:
+          type: integer
+        exp:
+          type: integer
+          description: '`iat` + 600 (10 minutos).'
+        comercio_id:
+          type: string
+          format: uuid
+        destino:
+          $ref: '#/components/schemas/Coordenadas'
+        distancia_m:
+          type: integer
+          minimum: 0
+        costo_envio_centavos:
+          type: integer
+          minimum: 0
+        moneda:
+          type: string
+          const: NIO
+
     Problema:
       type: object
       description: Problem Details (RFC 9457)
@@ -434,6 +578,14 @@ components:
             $ref: '#/components/schemas/Problema'
     PasoInvalido:
       description: El pedido no está en el paso que corresponde (sin marcar listo, sin retirar, o cancelado)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoCotizable:
+      description: |
+        No se puede cotizar: el comercio no cargó su ubicación (no se sabe de dónde sale el pedido), o el
+        destino está a más de 15 km de ruta (fuera de cobertura). El `detail` dice cuál de los dos.
       content:
         application/problem+json:
           schema:

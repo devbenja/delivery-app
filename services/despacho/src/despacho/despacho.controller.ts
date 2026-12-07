@@ -1,5 +1,6 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { contratoApi, ErrorDeCampo, JwtAuthGuard, RequestAutenticado, ValidacionFallida, type Rol } from '@delivery/shared';
+import { CotizacionEnvioDto, CotizacionService } from './cotizacion';
 import { DespachoService, ResultadoPaso } from './despacho.service';
 import type { Punto } from './ruteo.service';
 
@@ -18,7 +19,10 @@ const comoNumero = (texto: string | undefined) => (texto !== undefined && /^-?\d
 export class DespachoController {
   private readonly contrato = contratoApi('despacho.openapi.yaml');
 
-  constructor(private readonly despacho: DespachoService) {}
+  constructor(
+    private readonly despacho: DespachoService,
+    private readonly cotizaciones: CotizacionService,
+  ) {}
 
   @Put('repartidores/me/ubicacion')
   @HttpCode(204)
@@ -58,6 +62,17 @@ export class DespachoController {
   async ubicacionComercio(@Req() req: RequestAutenticado, @Body() cuerpo: unknown): Promise<void> {
     this.exigirRol(req, 'COMERCIO');
     await this.despacho.actualizarUbicacionComercio(req.usuario.sub, this.coordenadas(cuerpo));
+  }
+
+  /** Cuánto cuesta el envío (v0.4.0): la cotización queda a nombre del cliente del token. */
+  @Post('cotizaciones/envio')
+  @HttpCode(201)
+  async cotizarEnvio(@Req() req: RequestAutenticado, @Body() cuerpo: unknown): Promise<CotizacionEnvioDto> {
+    this.exigirRol(req, 'CLIENTE');
+    const v = this.contrato.validar('CotizarEnvioRequest', cuerpo);
+    if (!v.ok) throw new ValidacionFallida(v.errores);
+    const { comercio_id, destino } = cuerpo as { comercio_id: string; destino: Punto };
+    return this.cotizaciones.cotizar(req.usuario.sub, comercio_id, { lat: destino.lat, lng: destino.lng });
   }
 
   @Get('pedidos/:pedidoId/seguimiento')

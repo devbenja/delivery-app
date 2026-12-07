@@ -192,6 +192,12 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
     await this.r.hset(claveComercio(comercioId), { lat: punto.lat, lng: punto.lng });
   }
 
+  /** Dónde se retiran los pedidos del comercio, o `null` si nunca cargó su ubicación. */
+  async ubicacionComercio(comercioId: string): Promise<Punto | null> {
+    const h = await this.r.hgetall(claveComercio(comercioId));
+    return h.lat === undefined || h.lng === undefined ? null : { lat: Number(h.lat), lng: Number(h.lng) };
+  }
+
   /** Repartidores conectados dentro del radio, del más cercano al más lejano. */
   async cercanos(centro: Punto, radioM: number, limite: number): Promise<(Posicion & { distancia_m: number; ocupado: boolean })[]> {
     const conectados = await this.buscar(centro, radioM);

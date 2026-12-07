@@ -108,6 +108,13 @@ En la app del cliente estas tarjetas aparecen para elegir al pagar.
 - En el panel, la sección **Historial** muestra lo vendido, entregado y rechazado hoy (día de Managua) y la lista de pedidos terminados, con las pestañas Todos / Entregados / Rechazados y "Cargar más" cada 10 pedidos.
 - En la app del cliente, **🧾 Mis pedidos** lista todos los pedidos de la clienta. "↻ Volver a pedir" arma el carrito con el menú de hoy y avisa si algo se agotó o cambió de precio.
 
+**Envío y horarios (Fase 14).**
+
+- En el panel, la sección **Horario** define a qué hora abre el comercio cada día (hora de Managua). Un comercio sin horario cargado aparece **cerrado** y no recibe pedidos. "Copiar el lunes a todos los días" ahorra trabajo. Para abrir hasta la medianoche, pon 00:00 como hora de cierre.
+- En la app del cliente, cada comercio muestra "Abierto · cierra a las …" o "Cerrado · abre …". El carrito muestra la línea **Envío** con los km de ruta, y el total ya la incluye. La tarifa es C$30 hasta 2 km y C$10 por km adicional; más de 15 km queda fuera de cobertura.
+- El precio del envío vale 10 minutos. Si tardas más en pedir, la app pide otro precio sola.
+- En el panel, los pedidos muestran el **subtotal** (lo que cobra el comercio), sin el envío.
+
 ## 4. Seguir un pedido por todos los servicios
 
 Cada solicitud recibe un **número de guía** (trace id), igual que un paquete. Todos los servicios lo escriben en sus logs, y los logs están en `.logs/`. Para ver el viaje completo de un pedido en orden:

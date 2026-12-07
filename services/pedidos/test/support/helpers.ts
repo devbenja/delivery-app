@@ -3,7 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import request from 'supertest';
 import { inject } from 'vitest';
-import { JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
+import { firmarCotizacion, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/shared';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
 
@@ -19,6 +19,8 @@ function generarClaves() {
 const claves = generarClaves();
 /** Otro par: un token firmado con esta clave es una pulsera falsificada. */
 const clavesAjenas = generarClaves();
+/** Las claves "de despacho" para firmar cotizaciones de envío: pedidos solo recibe la pública. */
+const clavesDespacho = generarClaves();
 
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
@@ -31,6 +33,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     plazoPagoMs: 15 * 60 * 1000,
     barridoMs: 60_000,
     jwtPublicKeyPem: claves.publicKey,
+    cotizacionPublicKeyPem: clavesDespacho.publicKey,
     ...overrides,
   };
 }
@@ -62,12 +65,53 @@ export function bearer(sub: string, rol: Rol = 'CLIENTE', { falsificado = false 
   return `Bearer ${encabezado}.${carga}.${firma}`;
 }
 
-/** Un pedido válido según el contrato; por defecto, de un cliente nuevo para aislar los tests. */
-export function pedidoValido(clienteId: string = randomUUID()) {
-  return {
+/** Lo que cobra de envío la cotización de `pedidoValido` (C$60). */
+export const ENVIO_CENTAVOS = 6000;
+
+export interface OpcionesCotizacion {
+  /** Firmada en otro momento (ms): `Date.now() - 11 * 60_000` ya está vencida. */
+  emitidaEn?: number;
+  costo?: number;
+  clienteId?: string;
+  comercioId?: string;
+  destino?: { lat: number; lng: number };
+  moneda?: string;
+  /** Firmarla con otra clave: una cotización falsificada. */
+  falsificada?: boolean;
+}
+
+/**
+ * Una cotización de envío firmada como la firma despacho (contracts/api/despacho.openapi.yaml v0.4.0).
+ * Por defecto coincide con el pedido `p`: mismo cliente, comercio y destino.
+ */
+export async function cotizacionPara(
+  p: { cliente_id: string; comercio_id: string; direccion_entrega: { lat: number; lng: number } },
+  o: OpcionesCotizacion = {},
+): Promise<string> {
+  const { token } = await firmarCotizacion(
+    o.falsificada ? clavesAjenas.privateKey : clavesDespacho.privateKey,
+    {
+      sub: o.clienteId ?? p.cliente_id,
+      comercio_id: o.comercioId ?? p.comercio_id,
+      destino: o.destino ?? { lat: p.direccion_entrega.lat, lng: p.direccion_entrega.lng },
+      distancia_m: 4300,
+      costo_envio_centavos: o.costo ?? ENVIO_CENTAVOS,
+      moneda: (o.moneda ?? 'NIO') as 'NIO',
+    },
+    o.emitidaEn,
+  );
+  return token;
+}
+
+/**
+ * Un pedido válido según el contrato, con su cotización de envío; por defecto, de un cliente nuevo para aislar
+ * los tests. Si se cambia el cliente, el comercio o la dirección, hay que volver a cotizar (`cotizacionPara`).
+ */
+export async function pedidoValido(clienteId: string = randomUUID(), { comercioId = randomUUID() } = {}) {
+  const pedido = {
     cliente_id: clienteId,
-    comercio_id: randomUUID(),
-    moneda: 'ARS',
+    comercio_id: comercioId,
+    moneda: 'NIO',
     items: [
       { producto_id: randomUUID(), nombre: 'Pizza muzzarella', cantidad: 2, precio_unitario_centavos: 1250 },
       { producto_id: randomUUID(), nombre: 'Gaseosa 1.5L', cantidad: 1, precio_unitario_centavos: 800 },
@@ -75,14 +119,24 @@ export function pedidoValido(clienteId: string = randomUUID()) {
     direccion_entrega: { calle: 'Av. Siempre Viva 742', referencia: 'Portón verde', lat: -34.6037, lng: -58.3816 },
     notas: 'Sin cebolla',
   };
+  return { ...pedido, cotizacion_envio: await cotizacionPara(pedido) };
 }
 
 /** POST /pedidos autenticado como el propio cliente del pedido (el caso normal). */
-export function crearPedido(app: INestApplication, body: { cliente_id?: string } & object = pedidoValido()) {
+export async function crearPedido(app: INestApplication, body?: { cliente_id?: string } & object, headers: Record<string, string> = {}) {
+  const cuerpo = body ?? (await pedidoValido());
   return request(app.getHttpServer())
     .post('/pedidos')
-    .set('Authorization', bearer(body.cliente_id ?? randomUUID()))
-    .send(body);
+    .set('Authorization', bearer(cuerpo.cliente_id ?? randomUUID()))
+    .set(headers)
+    .send(cuerpo);
+}
+
+/** Como `crearPedido`, pero exige el 201 (falla con el cuerpo de la respuesta si no). */
+export async function crearPedidoOk(app: INestApplication, body?: { cliente_id?: string } & object) {
+  const res = await crearPedido(app, body);
+  if (res.status !== 201) throw new Error(`POST /pedidos respondió ${res.status}: ${JSON.stringify(res.body)}`);
+  return res;
 }
 
 /** Reintenta `fn` hasta que devuelva algo distinto de undefined o se agote el tiempo. */

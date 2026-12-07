@@ -30,6 +30,11 @@ model Pedido {
   clienteId           String       @map("cliente_id") @db.Uuid
   comercioId          String       @map("comercio_id") @db.Uuid
   estado              EstadoPedido @default(CREADO)
+  /// Los productos (cantidad × precio unitario).
+  subtotalCentavos    Int          @map("subtotal_centavos")
+  /// El envío tal como lo cotizó despacho al crear el pedido: no se recalcula (docs/adr/010).
+  costoEnvioCentavos  Int          @default(0) @map("costo_envio_centavos")
+  /// subtotal + envío: lo que se cobra.
   totalCentavos       Int          @map("total_centavos")
   moneda              String       @db.Char(3)
   direccionCalle      String       @map("direccion_calle")

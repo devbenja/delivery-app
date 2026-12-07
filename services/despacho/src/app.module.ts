@@ -2,6 +2,7 @@ import { DynamicModule, Module } from '@nestjs/common';
 import { ConsumidorEventos, JwtAuthGuard, PublicadorEventos, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
 import { consumidorPedidos } from './despacho/consumidor';
+import { CotizacionService } from './despacho/cotizacion';
 import { DespachoController } from './despacho/despacho.controller';
 import { DespachoService } from './despacho/despacho.service';
 import { OutboxRedis } from './despacho/outbox-redis';
@@ -19,6 +20,7 @@ export class AppModule {
         RedisService,
         RuteoService,
         DespachoService,
+        CotizacionService,
         consumidorPedidos,
         { provide: PublicadorEventos, useFactory: () => new PublicadorEventos(config.rabbitmqUrl, 'despacho') },
         OutboxRedis,

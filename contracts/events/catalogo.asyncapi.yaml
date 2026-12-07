@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Catálogo
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Paso 2 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **reservar el stock** y, si el pedido
     se cancela, **devolverlo** (la compensación).
@@ -13,6 +13,7 @@ info:
 
     | Evento | Qué hace catálogo |
     | :--- | :--- |
+    | `pedido.creado.v1` de un comercio cerrado (v0.3.0) | Si a la hora del pedido (`creado_en`, en America/Managua) el comercio estaba cerrado según su horario, o no tiene horario cargado, no resta nada: guarda la reserva `RECHAZADA` y registra `stock.rechazado.v1` con motivo `COMERCIO_CERRADO`. Se usa la hora del pedido y no la de procesar el evento: un reintento minutos después decide lo mismo. |
     | `pedido.creado.v1` | En **una** transacción: verifica que cada producto sea del comercio y tenga el mismo precio, y resta el stock de **todos** los ítems (o de ninguno). Guarda la reserva y registra `stock.reservado.v1` o `stock.rechazado.v1` en su outbox. |
     | `pedido.creado.v1` repetido | Ya hay reserva para ese pedido: no hace nada (el evento de respuesta ya está en la outbox). |
     | `pedido.cancelado.v1` con reserva `RESERVADA` | Devuelve el stock de cada ítem y marca la reserva `LIBERADA`. |
@@ -164,8 +165,9 @@ components:
                 - `SIN_STOCK`: no alcanza el stock de `producto_id`.
                 - `PRODUCTO_NO_ENCONTRADO`: `producto_id` no existe o no es de ese comercio.
                 - `PRECIO_DISTINTO`: el precio del pedido no es el del catálogo (o la moneda no coincide).
-              enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO]
+                - `COMERCIO_CERRADO` (v0.3.0): el comercio estaba cerrado a la hora del pedido.
+              enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, COMERCIO_CERRADO]
             producto_id:
-              type: string
+              type: [string, 'null']
               format: uuid
-              description: El primer producto que impidió la reserva.
+              description: El primer producto que impidió la reserva. `null` con `COMERCIO_CERRADO` (v0.3.0).

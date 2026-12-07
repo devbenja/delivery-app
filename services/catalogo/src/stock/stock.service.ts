@@ -3,6 +3,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { filaOutbox, type Sobre, type TrabajadorOutbox } from '@delivery/shared';
 import { MenuCache } from '../cache/menu-cache';
+import { HorarioService } from '../horario/horario.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface PedidoCreado {
@@ -10,6 +11,7 @@ export interface PedidoCreado {
   comercio_id: string;
   moneda: string;
   items: { producto_id: string; cantidad: number; precio_unitario_centavos: number }[];
+  creado_en: string;
 }
 
 export interface PedidoCancelado {
@@ -17,7 +19,7 @@ export interface PedidoCancelado {
   comercio_id: string;
 }
 
-type Motivo = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO';
+type Motivo = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'COMERCIO_CERRADO';
 type ItemReservado = { producto_id: string; cantidad: number };
 
 interface FilaProducto {
@@ -36,6 +38,7 @@ export class StockService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: MenuCache,
+    private readonly horarios: HorarioService,
   ) {}
 
   /** Lo conecta el módulo: para publicar enseguida en vez de esperar al próximo ciclo de la outbox. */
@@ -47,9 +50,11 @@ export class StockService {
    * Reserva todo o nada, en UNA transacción:
    * 1. Inserta la reserva primero (clave primaria = pedido): si ya existía, es un evento repetido o hay una
    *    lápida, y no se hace nada. Si dos copias llegan juntas, la segunda espera a la primera y choca.
-   * 2. Bloquea las filas de los productos (FOR UPDATE, siempre en el mismo orden para no trabarse con otra
+   * 2. Si el comercio estaba cerrado a la hora del PEDIDO (`creado_en`, no la de ahora: un reintento minutos
+   *    después decide lo mismo), rechaza con COMERCIO_CERRADO sin tocar el stock.
+   * 3. Bloquea las filas de los productos (FOR UPDATE, siempre en el mismo orden para no trabarse con otra
    *    reserva) y verifica dueño, precio, moneda y stock.
-   * 3. Resta el stock y guarda la respuesta en la outbox; o marca la reserva RECHAZADA con el motivo.
+   * 4. Resta el stock y guarda la respuesta en la outbox; o marca la reserva RECHAZADA con el motivo.
    */
   async reservar(evento: Sobre<PedidoCreado>): Promise<void> {
     const p = evento.payload;
@@ -64,7 +69,8 @@ export class StockService {
       });
       if (count === 0) return 'repetido' as const;
 
-      const ids = [...cantidades.keys()].sort();
+      const abierto = await this.horarios.abiertoEn(p.comercio_id, new Date(p.creado_en), tx);
+      const ids = abierto ? [...cantidades.keys()].sort() : [];
       const filas = await tx.$queryRaw<FilaProducto[]>`
         SELECT id, comercio_id, precio_centavos, moneda, stock
         FROM productos
@@ -72,7 +78,9 @@ export class StockService {
         ORDER BY id
         FOR UPDATE`;
       const productos = new Map(filas.map((f) => [f.id, f]));
-      const rechazo = this.verificar(p, productos, cantidades);
+      const rechazo: { motivo: Motivo; producto_id: string | null } | null = abierto
+        ? this.verificar(p, productos, cantidades)
+        : { motivo: 'COMERCIO_CERRADO', producto_id: null };
 
       if (rechazo) {
         await tx.reserva.update({ where: { pedidoId: p.pedido_id }, data: { estado: 'RECHAZADA', motivo: rechazo.motivo } });

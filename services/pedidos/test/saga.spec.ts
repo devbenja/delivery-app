@@ -5,7 +5,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { inject } from 'vitest';
 import { BusDePrueba, ConsumidorEventos, contratoApi, contratoEventos, esperarQue } from '@delivery/shared';
-import { bearer, crearPedido, pedidoValido, startApp } from './support/helpers';
+import { bearer, crearPedido, crearPedidoOk, pedidoValido, startApp } from './support/helpers';
 
 const eventos = contratoEventos('pedidos.asyncapi.yaml');
 const api = contratoApi('pedidos.openapi.yaml');
@@ -28,8 +28,8 @@ describe('Saga del pedido', () => {
   });
 
   async function nuevoPedido(clienteId = randomUUID()) {
-    const body = pedidoValido(clienteId);
-    const res = await crearPedido(app, body).expect(201);
+    const body = await pedidoValido(clienteId);
+    const res = await crearPedidoOk(app, body);
     return res.body as { id: string; cliente_id: string; comercio_id: string; total_centavos: number; moneda: string; vence_pago_en: string; creado_en: string };
   }
 
@@ -100,6 +100,17 @@ describe('Saga del pedido', () => {
     expect(await estadoDe(pedido.id, pedido.cliente_id)).toMatchObject({ estado: 'CANCELADO', motivo_cancelacion: 'PRECIO_DISTINTO' });
   });
 
+  it('v0.6.0: un comercio cerrado → CANCELADO con COMERCIO_CERRADO (catálogo no dice qué producto: producto_id null)', async () => {
+    const pedido = await nuevoPedido();
+
+    await bus.publicar('stock.rechazado.v1', { pedido_id: pedido.id, comercio_id: pedido.comercio_id, motivo: 'COMERCIO_CERRADO', producto_id: null });
+
+    const cancelado = await bus.esperar((e) => e.event_type === 'pedido.cancelado.v1' && e.payload.pedido_id === pedido.id);
+    expect(eventos.validar('PedidoCanceladoEvento', cancelado)).toEqual({ ok: true });
+    expect(cancelado.payload.motivo).toBe('COMERCIO_CERRADO');
+    expect(await estadoDe(pedido.id, pedido.cliente_id)).toMatchObject({ estado: 'CANCELADO', motivo_cancelacion: 'COMERCIO_CERRADO' });
+  });
+
   it('pago.aprobado.v1 sobre PENDIENTE_PAGO → CONFIRMADO, y publica pedido.confirmado.v1 con todos los datos del pedido', async () => {
     const pedido = await nuevoPedido();
     await stockReservado(pedido);
@@ -112,6 +123,8 @@ describe('Saga del pedido', () => {
     expect(confirmado.payload).toMatchObject({
       cliente_id: pedido.cliente_id,
       comercio_id: pedido.comercio_id,
+      subtotal_centavos: 3300,
+      costo_envio_centavos: 6000,
       total_centavos: pedido.total_centavos,
       direccion_entrega: { calle: 'Av. Siempre Viva 742' },
       creado_en: pedido.creado_en,
@@ -214,7 +227,7 @@ describe('Plazo de pago', () => {
     await bus.escuchar('pedido.cancelado.v1');
     try {
       const clienteId = randomUUID();
-      const { body: pedido } = await crearPedido(app, pedidoValido(clienteId)).expect(201);
+      const { body: pedido } = await crearPedidoOk(app, await pedidoValido(clienteId));
 
       const cancelado = await bus.esperar((e) => e.payload.pedido_id === pedido.id, 5_000);
 

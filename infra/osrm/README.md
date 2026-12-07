@@ -1,14 +1,16 @@
 # OSRM — rutas reales sobre OpenStreetMap
 
 OSRM (Open Source Routing Machine) calcula cuánto se tarda en auto de un punto a otro siguiendo las
-calles reales. El servicio de **despacho** lo usa para la ETA del seguimiento:
+calles reales. El servicio de **despacho** lo usa para la ETA del seguimiento y para la distancia
+de la cotización de envío (Fase 14, [ADR-010](../../docs/adr/010-cotizacion-de-envio.md)):
 
 ```
 GET http://127.0.0.1:5000/route/v1/driving/{lng},{lat};{lng},{lat}?overview=false
 ```
 
 Es **opcional**. Si OSRM no está, tarda más de 800 ms o falla, despacho estima la ETA con la
-distancia en línea recta (`fuente: ESTIMADA`) y deja de preguntarle a OSRM durante 30 s.
+distancia en línea recta (`fuente: ESTIMADA`) y deja de preguntarle a OSRM durante 30 s. Para cotizar
+el envío, esa línea recta se multiplica por 1,4 (las calles dan vueltas).
 
 ## Preparar el mapa (una sola vez)
 

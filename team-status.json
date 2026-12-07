@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 13,
-  "phase_title": "Fase 13 — Historial y listas de pedidos (Paginación por cursor)",
-  "last_updated": "2026-12-07T02:50:19Z",
+  "current_phase": 14,
+  "phase_title": "Fase 14 — Costo de envío y horarios de los comercios",
+  "last_updated": "2026-12-07T05:45:40.329Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,19 +10,19 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar la Fase 13 y decidir si pasar a la 14",
+      "current_task": "Checkpoint de la Fase 14: probar envío y horarios",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Cuánto vendimos hoy?"
+      "dialog_bubble": "C$30 hasta 2 km, y la fritanga abre a las 11."
     },
     "agente_1": {
       "id": "agente_1",
       "name": "Agente 1 (Arquitecto & QA)",
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
-      "status": "idle",
-      "current_task": "ADR-008: historial con cursor",
-      "status_label": "Listo",
-      "dialog_bubble": "Un marcapáginas no se pierde aunque peguen hojas adelante."
+      "status": "active",
+      "current_task": "ADR-010 y explicación de la Fase 14",
+      "status_label": "Explicando",
+      "dialog_bubble": "El sello lo pone despacho; pedidos solo lo revisa."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Reasignar pedidos de repartidores desconectados",
+      "current_task": "Envío, horarios y editor del panel listos",
       "status_label": "Listo",
-      "dialog_bubble": "Si no llegó a buscarlo, se lo pasamos al siguiente."
+      "dialog_bubble": "Cerrado a las 3 a.m.: el pedido se cancela solo."
     }
   },
   "tasks": [
@@ -748,13 +748,76 @@
       "title": "Checkpoint: explicación de la Fase 13 y decidir si pasar a la Fase 14",
       "phase": 13,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-103",
+      "title": "Concepto: cotización con vencimiento (el precio del pasaje que se respeta unos minutos)",
+      "phase": 14,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-104",
+      "title": "Contratos: cotización de envío (despacho), horario (catálogo), pedido con envío (pedidos v0.6.0)",
+      "phase": 14,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-105",
+      "title": "Tests en rojo: tarifa, firma y vencimiento de la cotización, horario y COMERCIO_CERRADO",
+      "phase": 14,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-106",
+      "title": "Despacho: tarifa por distancia de ruta OSRM y cotización firmada",
+      "phase": 14,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-107",
+      "title": "Pedidos: verifica la cotización y guarda el envío en el total",
+      "phase": 14,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-108",
+      "title": "Catálogo: horario semanal en America/Managua; rechaza pedidos a comercios cerrados",
+      "phase": 14,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-109",
+      "title": "Panel: editar horario · App cliente: envío en el carrito e insignia Abierto/Cerrado",
+      "phase": 14,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-110",
+      "title": "ADR-010 y prueba de punta a punta",
+      "phase": 14,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-111",
+      "title": "Checkpoint: explicación de la Fase 14 y decidir si pasar a la Fase 15",
+      "phase": 14,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Historial paginado por cursor estable, filtrado por rol, y resumen del día en hora de Managua.",
-    "condition_pedagogic": "Entender por qué un cursor es un marcapáginas y un offset es contar páginas desde la tapa.",
+    "condition_technical": "El total incluye un envío cotizado por distancia de ruta, firmado y con vencimiento; los comercios cerrados no reciben pedidos.",
+    "condition_pedagogic": "Entender por qué una cotización firmada con vencimiento es como el precio de un pasaje que se respeta solo unos minutos.",
     "passed": false,
-    "phase": 13
+    "phase": 14
   }
 }

@@ -71,6 +71,27 @@ describe('api del cliente: hacer un pedido (saga)', () => {
     expect(f.mock.calls[0][0]).toBe(`${BASE}/comercios/c/productos`);
   });
 
+  it('Fase 14: horarios es GET público; cotizarEnvio hace POST con comercio y destino', async () => {
+    let f = capturar(200, { zona_horaria: 'America/Managua', ahora: '2026-12-07T18:00:00Z', comercios: [] });
+    expect(await crearApi('t', BASE).horarios()).toEqual([]);
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/comercios/horarios`);
+
+    const cotizacion = { costo_envio_centavos: 6000, distancia_m: 4300, vence_en: '2026-12-07T18:10:00Z', cotizacion: 'x.y.z' };
+    f = capturar(201, cotizacion);
+    expect(await crearApi('t', BASE).cotizarEnvio('c', { lat: 12.12, lng: -86.25 })).toEqual(cotizacion);
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/cotizaciones/envio`);
+    expect(f.mock.calls[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ comercio_id: 'c', destino: { lat: 12.12, lng: -86.25 } }) });
+  });
+
+  it('un 422 trae el title del problema (así la app distingue "Cotización vencida")', async () => {
+    capturar(422, { title: 'Cotización vencida', status: 422, detail: 'La cotización de envío venció: pide una nueva' });
+
+    const error = await crearApi('t', BASE).seguimiento('p').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ErrorApi);
+    expect(error).toMatchObject({ status: 422, titulo: 'Cotización vencida', message: 'La cotización de envío venció: pide una nueva' });
+  });
+
   it('crearPedido hace POST con el cuerpo del contrato y el token', async () => {
     const f = capturar(201, { id: 'p', estado: 'CREADO' });
     const cuerpo = {
@@ -79,6 +100,7 @@ describe('api del cliente: hacer un pedido (saga)', () => {
       moneda: 'NIO',
       items: [{ producto_id: 'x', nombre: 'Quesillo', cantidad: 1, precio_unitario_centavos: 6050 }],
       direccion_entrega: { calle: 'Altamira, Managua', lat: 12.1205, lng: -86.256 },
+      cotizacion_envio: 'x.y.z',
     };
 
     expect(await crearApi('t', BASE).crearPedido(cuerpo)).toEqual({ id: 'p', estado: 'CREADO' });

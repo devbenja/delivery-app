@@ -292,11 +292,11 @@
 
 **Objetivo:** Que el total del pedido incluya el envío calculado por distancia real y que solo se pueda pedir a comercios abiertos.
 
-- [ ] Concepto explicado: *¿Qué es una cotización con vencimiento y por qué es como el precio de un pasaje que se respeta solo por unos minutos?*
-- [ ] Tarifa de envío en córdobas según la distancia de ruta de OSRM entre el comercio y la dirección del cliente.
-- [ ] Cotización firmada y con vencimiento: el pedido guarda el costo de envío cotizado y no se recalcula después.
-- [ ] Horario semanal de cada comercio (zona horaria `America/Managua`), editable en el panel; los cerrados no reciben pedidos.
-- [ ] La app del cliente muestra el envío en el carrito y la insignia "Abierto" / "Cerrado" con datos reales.
+- [x] Concepto explicado: *¿Qué es una cotización con vencimiento y por qué es como el precio de un pasaje que se respeta solo por unos minutos?*
+- [x] Tarifa de envío en córdobas según la distancia de ruta de OSRM entre el comercio y la dirección del cliente.
+- [x] Cotización firmada y con vencimiento: el pedido guarda el costo de envío cotizado y no se recalcula después.
+- [x] Horario semanal de cada comercio (zona horaria `America/Managua`), editable en el panel; los cerrados no reciben pedidos.
+- [x] La app del cliente muestra el envío en el carrito y la insignia "Abierto" / "Cerrado" con datos reales.
 
 > **¿Qué aprenderás en esta fase?**
 > Calcular precios de forma confiable entre servicios y manejar fechas y zonas horarias sin errores.

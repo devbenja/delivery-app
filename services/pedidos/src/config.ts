@@ -17,6 +17,8 @@ export interface AppConfig {
   barridoMs: number;
   /** Clave pública RS256 (PEM) del servicio de usuarios: pedidos verifica los tokens por su cuenta. */
   jwtPublicKeyPem: string;
+  /** Clave pública RS256 (PEM) de despacho: con ella pedidos verifica las cotizaciones de envío (v0.6.0). */
+  cotizacionPublicKeyPem: string;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -32,6 +34,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   } catch {
     throw new Error(`No se encontró la clave pública JWT en ${archivoClave}. Genérala con "pnpm keys:generate" en services/usuarios`);
   }
+  const archivoCotizacion = path.resolve(env.COTIZACION_PUBLIC_KEY_FILE ?? '../despacho/keys/cotizacion-public.pem');
+  let cotizacionPublicKeyPem: string;
+  try {
+    cotizacionPublicKeyPem = readFileSync(archivoCotizacion, 'utf8');
+  } catch {
+    throw new Error(`No se encontró la clave pública de cotizaciones en ${archivoCotizacion}. Genérala con "pnpm keys:generate" en services/despacho`);
+  }
   return {
     databaseUrl: env.DATABASE_URL,
     rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
@@ -42,5 +51,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     plazoPagoMs: Number(env.PLAZO_PAGO_MS ?? 15 * 60 * 1000),
     barridoMs: Number(env.BARRIDO_MS ?? 30_000),
     jwtPublicKeyPem,
+    cotizacionPublicKeyPem,
   };
 }

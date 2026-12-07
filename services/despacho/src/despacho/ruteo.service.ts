@@ -14,7 +14,7 @@ export interface Eta {
 
 /** Velocidad de una moto en ciudad (20 km/h) y cuánto más larga es la ruta por calles que la línea recta. */
 const VELOCIDAD_M_S = 20_000 / 3_600;
-const FACTOR_CALLES = 1.4;
+export const FACTOR_CALLES = 1.4;
 const RADIO_TIERRA_M = 6_371_000;
 
 /** Distancia en línea recta sobre la superficie de la Tierra (fórmula de haversine), en metros. */

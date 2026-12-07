@@ -1,5 +1,5 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos
-// (usuarios, catalogo, notificaciones, pedidos v0.5.0) y anota cada llamada para que el test la revise.
+// (usuarios, catalogo v0.2.0, notificaciones, pedidos v0.6.0) y anota cada llamada para que el test la revise.
 
 export interface Llamada {
   metodo: string;
@@ -39,6 +39,8 @@ export interface PedidoFalso {
   comercio_id: string;
   estado: EstadoPedido;
   items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
+  subtotal_centavos: number;
+  costo_envio_centavos: number;
   total_centavos: number;
   moneda: string;
   direccion_entrega: { calle: string; referencia?: string; lat: number; lng: number };
@@ -91,16 +93,26 @@ export function aviso(mensaje: string): AvisoFalso {
 /** Un pedido pagado (CONFIRMADO) del comercio, con ítems `[nombre, cantidad, precio]`. */
 export function pedido(
   items: [string, number, number][],
-  { calle = 'Altamira, de la Vicky 2c al lago', notas = null as string | null, haceMin = 3, estado = 'CONFIRMADO' as EstadoPedido, motivo = null as string | null } = {},
+  {
+    calle = 'Altamira, de la Vicky 2c al lago',
+    notas = null as string | null,
+    haceMin = 3,
+    estado = 'CONFIRMADO' as EstadoPedido,
+    motivo = null as string | null,
+    envio = 0,
+  } = {},
 ): PedidoFalso {
   const creado = new Date(Date.now() - haceMin * 60_000).toISOString();
+  const subtotal = items.reduce((s, [, c, p]) => s + c * p, 0);
   return {
     id: nuevoId(),
     cliente_id: nuevoId(),
     comercio_id: COMERCIO.id,
     estado,
     items: items.map(([nombre, cantidad, precio]) => ({ producto_id: nuevoId(), nombre, cantidad, precio_unitario_centavos: precio })),
-    total_centavos: items.reduce((s, [, c, p]) => s + c * p, 0),
+    subtotal_centavos: subtotal,
+    costo_envio_centavos: envio,
+    total_centavos: subtotal + envio,
     moneda: 'NIO',
     direccion_entrega: { calle, lat: 12.12, lng: -86.25 },
     notas,
@@ -136,6 +148,10 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
     productos: [] as ProductoFalso[],
     avisos: [] as AvisoFalso[],
     pedidos: [] as PedidoFalso[],
+    /** El horario semanal del comercio (catálogo v0.2.0); null = nunca lo cargó. */
+    horario: null as null | { semana: Record<string, { abre: string; cierra: string }[]>; actualizado_en: string },
+    /** Lo que responde `abierto_ahora` (el falso no calcula la hora de Managua). */
+    abiertoAhora: false,
     llamadas: [] as Llamada[],
     /** Si es true, todo lo que pide token responde 401 (sesión vencida). */
     tokenVencido: false,
@@ -200,7 +216,7 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
         zona_horaria: 'America/Managua',
         moneda: 'NIO',
         entregados: entregados.length,
-        total_vendido_centavos: entregados.reduce((s, p) => s + p.total_centavos, 0),
+        total_vendido_centavos: entregados.reduce((s, p) => s + p.subtotal_centavos, 0),
         en_curso: estado.pedidos.filter((p) => ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'].includes(p.estado)).length,
         rechazados: estado.pedidos.filter((p) => p.motivo_cancelacion === 'RECHAZADO_POR_COMERCIO').length,
       });
@@ -218,6 +234,25 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
       if (!yaEstaba && p.estado !== regla.desde) return problema(409, `El pedido está ${p.estado}`);
       Object.assign(p, { estado: regla.a, motivo_cancelacion: regla.motivo ?? p.motivo_cancelacion, actualizado_en: new Date().toISOString() });
       return json(200, p);
+    }
+    if (url === '/api/comercios/me/horario') {
+      const vacia = { lunes: [], martes: [], miercoles: [], jueves: [], viernes: [], sabado: [], domingo: [] };
+      if (metodo === 'PUT') {
+        // Lo que el esquema no expresa (catálogo v0.2.0): cierra después de abrir.
+        const errores = Object.entries(body.semana as Record<string, { abre: string; cierra: string }[]>).flatMap(([dia, franjas]) =>
+          franjas.flatMap((f, i) => (f.cierra <= f.abre ? [{ campo: `semana.${dia}[${i}]`, mensaje: 'cierra debe ser después de abre' }] : [])),
+        );
+        if (errores.length) return json(400, { type: 'about:blank', title: 'Datos inválidos', status: 400, detail: 'La solicitud no cumple el contrato', errores });
+        estado.horario = { semana: body.semana, actualizado_en: new Date().toISOString() };
+      }
+      return json(200, {
+        comercio_id: COMERCIO.id,
+        zona_horaria: 'America/Managua',
+        configurado: estado.horario !== null,
+        abierto_ahora: estado.horario !== null && estado.abiertoAhora,
+        semana: estado.horario?.semana ?? vacia,
+        actualizado_en: estado.horario?.actualizado_en ?? null,
+      });
     }
     if (metodo === 'GET' && url.startsWith('/api/notificaciones?')) {
       const noLeidas = estado.avisos.filter((a) => a.leida_en === null);

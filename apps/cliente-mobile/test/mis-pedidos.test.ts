@@ -17,6 +17,8 @@ const pedido = (items: [string, string, number, number][], extra: Partial<Pedido
   id: 'p-1',
   comercio_id: 'c-1',
   estado: 'ENTREGADO',
+  subtotal_centavos: 0,
+  costo_envio_centavos: 0,
   total_centavos: 0,
   moneda: 'NIO',
   motivo_cancelacion: null,

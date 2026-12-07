@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -389,10 +389,11 @@ components:
       type: string
       description: |
         - `SIN_STOCK`, `PRODUCTO_NO_ENCONTRADO`, `PRECIO_DISTINTO`: catálogo no pudo reservar.
+        - `COMERCIO_CERRADO` (v0.5.0): el comercio estaba cerrado a la hora en que se creó el pedido.
         - `CANCELADO_POR_CLIENTE`: el cliente lo canceló antes de pagar.
         - `PAGO_VENCIDO`: pasó el plazo de pago sin un pago aprobado.
         - `RECHAZADO_POR_COMERCIO` (v0.4.0): el comercio no aceptó el pedido ya pagado; pagos lo reembolsa.
-      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, COMERCIO_CERRADO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
 
     EventId:
       type: string
@@ -435,9 +436,18 @@ components:
               precio_unitario_centavos:
                 type: integer
                 minimum: 1
+        subtotal_centavos:
+          type: integer
+          minimum: 1
+          description: (v0.5.0) Los productos, sin el envío. Los eventos anteriores no lo traen.
+        costo_envio_centavos:
+          type: integer
+          minimum: 0
+          description: (v0.5.0) El envío cotizado por despacho. Los eventos anteriores no lo traen.
         total_centavos:
           type: integer
           minimum: 1
+          description: Lo que paga el cliente (desde v0.5.0, `subtotal_centavos` + `costo_envio_centavos`).
         moneda:
           type: string
           pattern: '^[A-Z]{3}$'

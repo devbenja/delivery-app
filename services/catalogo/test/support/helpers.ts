@@ -77,6 +77,24 @@ export function crearProducto(app: INestApplication, comercioId: string, body: o
   return request(app.getHttpServer()).post('/productos').set('Authorization', bearer(comercioId)).send(body);
 }
 
+/** Una semana con las mismas franjas todos los días (contracts/api/catalogo.openapi.yaml v0.2.0, `Semana`). */
+export const todaLaSemana = (franjas: { abre: string; cierra: string }[]) => ({
+  lunes: franjas,
+  martes: franjas,
+  miercoles: franjas,
+  jueves: franjas,
+  viernes: franjas,
+  sabado: franjas,
+  domingo: franjas,
+});
+export const SIEMPRE_ABIERTO = todaLaSemana([{ abre: '00:00', cierra: '24:00' }]);
+export const SIEMPRE_CERRADO = todaLaSemana([]);
+
+/** PUT /comercios/me/horario como el comercio `comercioId`. */
+export function guardarHorario(app: INestApplication, comercioId: string, semana: object, rol: Rol = 'COMERCIO') {
+  return request(app.getHttpServer()).put('/comercios/me/horario').set('Authorization', bearer(comercioId, rol)).send({ semana });
+}
+
 export const nuevoComercio = () => randomUUID();
 export const claveMenu = (comercioId: string) => `catalogo:menu:${comercioId}`;
 export const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));

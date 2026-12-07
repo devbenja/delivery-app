@@ -20,11 +20,15 @@ export interface Aviso {
   creado_en: string;
 }
 
-/** Un pedido en curso del comercio (esquema Pedido de contracts/api/pedidos.openapi.yaml v0.4.0). */
+/** Un pedido en curso del comercio (esquema Pedido de contracts/api/pedidos.openapi.yaml v0.6.0). */
 export interface PedidoEnCurso {
   id: string;
   estado: 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO_PARA_RETIRO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
   items: { producto_id: string; nombre: string; cantidad: number; precio_unitario_centavos: number }[];
+  /** Lo que cobra el comercio: la suma de los productos (el envío no es suyo). */
+  subtotal_centavos: number;
+  costo_envio_centavos: number;
+  /** Lo que pagó el cliente: subtotal + envío. */
   total_centavos: number;
   moneda: string;
   direccion_entrega: { calle: string; referencia?: string };
@@ -51,6 +55,25 @@ export interface ResumenDelDia {
   rechazados: number;
 }
 
+export const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'] as const;
+export type Dia = (typeof DIAS)[number];
+/** Una franja en hora de Managua, "HH:MM"; `cierra` puede ser "24:00" (medianoche). */
+export interface Franja {
+  abre: string;
+  cierra: string;
+}
+export type Semana = Record<Dia, Franja[]>;
+
+/** El horario del comercio (esquema HorarioComercio de contracts/api/catalogo.openapi.yaml v0.2.0). */
+export interface HorarioComercio {
+  comercio_id: string;
+  zona_horaria: 'America/Managua';
+  configurado: boolean;
+  abierto_ahora: boolean;
+  semana: Semana;
+  actualizado_en: string | null;
+}
+
 export interface LoginRespuesta {
   access_token: string;
   usuario: Usuario;
@@ -64,14 +87,16 @@ export class ErrorApi extends Error {
   constructor(
     readonly status: number,
     mensaje: string,
+    /** Qué campo está mal y por qué (los 400 de validación). */
+    readonly errores: { campo: string; mensaje: string }[] = [],
   ) {
     super(mensaje);
   }
 }
 
 async function errorDe(res: Response): Promise<ErrorApi> {
-  const problema = (await res.json().catch(() => ({}))) as { title?: string; detail?: string };
-  return new ErrorApi(res.status, problema.detail ?? problema.title ?? `Error ${res.status}`);
+  const problema = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; errores?: { campo: string; mensaje: string }[] };
+  return new ErrorApi(res.status, problema.detail ?? problema.title ?? `Error ${res.status}`, problema.errores ?? []);
 }
 
 export async function login(email: string, password: string): Promise<LoginRespuesta> {
@@ -116,6 +141,8 @@ export function crearApi(token: string) {
       return pedir<PaginaPedidos>('GET', `/api/pedidos?${q.toString()}`);
     },
     resumenDelDia: () => pedir<ResumenDelDia>('GET', '/api/pedidos/resumen'),
+    horario: () => pedir<HorarioComercio>('GET', '/api/comercios/me/horario'),
+    guardarHorario: (semana: Semana) => pedir<HorarioComercio>('PUT', '/api/comercios/me/horario', { semana }),
     accionPedido: (id: string, accion: AccionPedido) => pedir<PedidoEnCurso>('POST', `/api/pedidos/${encodeURIComponent(id)}/${accion}`),
   };
 }

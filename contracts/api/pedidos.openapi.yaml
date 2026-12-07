@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -66,6 +66,26 @@ info:
     - `precio_unitario_centavos` lo envía la app, pero **catálogo lo verifica** al reservar: si no es el
       precio del menú, el pedido se cancela (`PRECIO_DISTINTO`) antes de poder pagarse.
     - `cliente_id` sigue viajando en el cuerpo, pero debe coincidir con el `sub` del token (si no → 403).
+    - Si el comercio está cerrado a la hora en que se creó el pedido (horario en `catalogo`, v0.6.0), catálogo
+      no reserva y el pedido se cancela con motivo `COMERCIO_CERRADO`.
+
+    ## Costo de envío (v0.6.0, docs/adr/010-cotizacion-de-envio.md)
+
+    `POST /pedidos` exige `cotizacion_envio`: la cotización firmada que devuelve despacho
+    (`POST /cotizaciones/envio`, contracts/api/despacho.openapi.yaml). Pedidos verifica **sin llamar a despacho**,
+    con la clave pública de despacho:
+
+    | Se comprueba | Si falla |
+    |---|---|
+    | La firma (RS256), el emisor `delivery-app/despacho` y la audiencia `delivery-app/pedidos` | 422 |
+    | Que no esté vencida (`exp`, 10 minutos) | 422 |
+    | Que sea del mismo cliente (`sub` = `cliente_id`) y del mismo comercio | 422 |
+    | Que el destino cotizado sea el de `direccion_entrega` (`lat`/`lng` iguales) | 422 |
+    | Que la moneda coincida | 422 |
+
+    Con eso guarda `costo_envio_centavos` **tal como se cotizó**: no se recalcula después, aunque la tarifa
+    cambie o el repartidor tome otra ruta. `total_centavos` = `subtotal_centavos` (los productos) +
+    `costo_envio_centavos`, y es lo que cobra pagos.
 
 servers:
   - url: http://localhost:3001
@@ -181,6 +201,8 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '403':
           $ref: '#/components/responses/Prohibido'
+        '422':
+          $ref: '#/components/responses/CotizacionInvalida'
 
   /pedidos/{pedidoId}:
     get:
@@ -407,7 +429,7 @@ components:
     CrearPedidoRequest:
       type: object
       additionalProperties: false
-      required: [cliente_id, comercio_id, items, direccion_entrega, moneda]
+      required: [cliente_id, comercio_id, items, direccion_entrega, moneda, cotizacion_envio]
       properties:
         cliente_id:
           type: string
@@ -429,10 +451,17 @@ components:
           type: string
           maxLength: 500
           example: Sin cebolla, por favor
+        cotizacion_envio:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: |
+            (v0.6.0) La cotización firmada de despacho (`CotizacionEnvio.cotizacion`), tal cual. Debe ser del mismo
+            cliente, del mismo comercio y del mismo destino que `direccion_entrega`, y no estar vencida.
 
     Pedido:
       type: object
-      required: [id, cliente_id, comercio_id, estado, items, total_centavos, moneda, direccion_entrega, motivo_cancelacion, vence_pago_en, creado_en, actualizado_en]
+      required: [id, cliente_id, comercio_id, estado, items, subtotal_centavos, costo_envio_centavos, total_centavos, moneda, direccion_entrega, motivo_cancelacion, vence_pago_en, creado_en, actualizado_en]
       properties:
         id:
           type: string
@@ -449,11 +478,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ItemPedido'
+        subtotal_centavos:
+          type: integer
+          minimum: 1
+          description: (v0.6.0) Suma de `cantidad × precio_unitario_centavos`, calculada por el servidor.
+          example: 2500
+        costo_envio_centavos:
+          type: integer
+          minimum: 0
+          description: |
+            (v0.6.0) El envío tal como lo cotizó despacho al crear el pedido. Los pedidos anteriores a v0.6.0 tienen 0.
+          example: 6000
         total_centavos:
           type: integer
           minimum: 1
-          description: Suma de `cantidad × precio_unitario_centavos`, calculada por el servidor.
-          example: 2500
+          description: Desde v0.6.0, `subtotal_centavos` + `costo_envio_centavos`. Es lo que se cobra.
+          example: 8500
         moneda:
           $ref: '#/components/schemas/Moneda'
         direccion_entrega:
@@ -511,7 +551,9 @@ components:
         total_vendido_centavos:
           type: integer
           minimum: 0
-          description: Suma de `total_centavos` de los entregados.
+          description: |
+            Suma de `subtotal_centavos` de los entregados (desde v0.6.0): lo que vendió el comercio, sin el envío,
+            que no es suyo.
         en_curso:
           type: integer
           minimum: 0
@@ -585,8 +627,10 @@ components:
 
     MotivoCancelacion:
       type: string
-      description: Igual que en contracts/events/pedidos.asyncapi.yaml. `RECHAZADO_POR_COMERCIO` desde v0.4.0.
-      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
+      description: |
+        Igual que en contracts/events/pedidos.asyncapi.yaml. `RECHAZADO_POR_COMERCIO` desde v0.4.0;
+        `COMERCIO_CERRADO` desde v0.6.0.
+      enum: [SIN_STOCK, PRODUCTO_NO_ENCONTRADO, PRECIO_DISTINTO, COMERCIO_CERRADO, CANCELADO_POR_CLIENTE, PAGO_VENCIDO, RECHAZADO_POR_COMERCIO]
 
     Problema:
       type: object
@@ -619,6 +663,15 @@ components:
                 example: debe ser mayor o igual a 1
 
   responses:
+    CotizacionInvalida:
+      description: |
+        (v0.6.0) La cotización de envío no sirve: firma inválida, vencida, de otro cliente o comercio, o de otro
+        destino. El `title` es `Cotización vencida` si solo venció, y `Cotización inválida` en los demás casos.
+        La app pide una nueva (`POST /cotizaciones/envio` en despacho) y vuelve a intentar.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
     ErrorValidacion:
       description: El cuerpo o los parámetros no cumplen el contrato
       content:

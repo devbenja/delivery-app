@@ -4,7 +4,16 @@ export type { Hallazgo } from './revisar-contratos';
 export type { ErrorDeCampo, ResultadoValidacion } from './contract-validator';
 export { JWT_AUDIENCE, JWT_ISSUER, JwtAuthGuard, ROLES, VERIFICADOR_JWT, VerificadorJwt } from './jwt';
 export type { Identidad, RequestAutenticado, Rol } from './jwt';
-export { DemasiadosIntentos, NoAutenticado, ProblemDetailsFilter, ValidacionFallida } from './problem-details';
+export { DemasiadosIntentos, NoAutenticado, NoProcesable, ProblemDetailsFilter, ValidacionFallida } from './problem-details';
+export {
+  COTIZACION_AUDIENCE,
+  COTIZACION_ISSUER,
+  CotizacionRechazada,
+  firmarCotizacion,
+  VerificadorCotizacion,
+  VIGENCIA_COTIZACION_S,
+} from './cotizacion';
+export type { ClaimsCotizacion, DatosCotizacion } from './cotizacion';
 export type { Problema } from './problem-details';
 export { ConsumidorEventos, declararTopologia, EXCHANGE_EVENTOS } from './eventos/consumidor';
 export type { ManejadorEvento, OpcionesConsumidor } from './eventos/consumidor';

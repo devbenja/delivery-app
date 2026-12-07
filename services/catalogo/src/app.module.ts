@@ -10,6 +10,8 @@ import {
 } from '@delivery/shared';
 import { MenuCache } from './cache/menu-cache';
 import { APP_CONFIG, AppConfig } from './config';
+import { HorarioController } from './horario/horario.controller';
+import { HorarioService } from './horario/horario.service';
 import { PrismaService } from './prisma/prisma.service';
 import { ProductosController } from './productos/productos.controller';
 import { ProductosService } from './productos/productos.service';
@@ -22,12 +24,13 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [ProductosController],
+      controllers: [ProductosController, HorarioController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         PrismaService,
         MenuCache,
         ProductosService,
+        HorarioService,
         StockService,
         JwtAuthGuard,
         // Solo la clave pública: catálogo puede verificar pulseras, nunca fabricarlas.

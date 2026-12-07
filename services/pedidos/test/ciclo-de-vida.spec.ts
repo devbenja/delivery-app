@@ -6,7 +6,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { inject } from 'vitest';
 import { BusDePrueba, ConsumidorEventos, contratoApi, contratoEventos, esperarQue } from '@delivery/shared';
-import { bearer, crearPedido, pedidoValido, startApp } from './support/helpers';
+import { bearer, crearPedido, crearPedidoOk, pedidoValido, startApp } from './support/helpers';
 
 const eventos = contratoEventos('pedidos.asyncapi.yaml');
 const eventosDespacho = contratoEventos('despacho.asyncapi.yaml');
@@ -47,7 +47,7 @@ describe('Ciclo de vida del pedido', () => {
 
   /** Un pedido pagado: CREADO → PENDIENTE_PAGO → CONFIRMADO por la saga de siempre. */
   async function pedidoConfirmado(): Promise<Pedido> {
-    const { body } = await crearPedido(app, pedidoValido()).expect(201);
+    const { body } = await crearPedidoOk(app);
     const p = body as Pedido;
     await bus.publicar('stock.reservado.v1', { pedido_id: p.id, comercio_id: p.comercio_id });
     await esperarEstado(p, 'PENDIENTE_PAGO');
@@ -76,7 +76,7 @@ describe('Ciclo de vida del pedido', () => {
     });
 
     it('un pedido todavía sin pagar no se puede aceptar → 409 Problem Details', async () => {
-      const { body: p } = await crearPedido(app, pedidoValido()).expect(201);
+      const { body: p } = await crearPedidoOk(app);
 
       const res = await accion(p, 'aceptar').expect(409);
 
@@ -119,7 +119,7 @@ describe('Ciclo de vida del pedido', () => {
     });
 
     it('un pedido cancelado por el cliente no se "rechaza" encima → 409', async () => {
-      const { body: p } = await crearPedido(app, pedidoValido()).expect(201);
+      const { body: p } = await crearPedidoOk(app);
       await http().post(`/pedidos/${p.id}/cancelar`).set('Authorization', bearer(p.cliente_id)).expect(200);
 
       await accion(p, 'rechazar').expect(409);
@@ -169,8 +169,8 @@ describe('Ciclo de vida del pedido', () => {
     it('el comercio ve sus pedidos pagados y sin entregar, del más viejo al más nuevo; no los de otros', async () => {
       const comercioId = randomUUID();
       const crearDe = async () => {
-        const cuerpo = { ...pedidoValido(), comercio_id: comercioId };
-        const { body } = await crearPedido(app, cuerpo).expect(201);
+        const cuerpo = await pedidoValido(undefined, { comercioId });
+        const { body } = await crearPedidoOk(app, cuerpo);
         return body as Pedido;
       };
       const sinPagar = await crearDe();

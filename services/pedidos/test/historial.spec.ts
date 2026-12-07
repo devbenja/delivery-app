@@ -33,7 +33,7 @@ describe('Historial y resumen del día', () => {
 
   /** Inserta un pedido con el estado y la fecha dados. */
   async function insertar(
-    o: { cliente?: string; comercio?: string; estado?: Estado; creado: string; total?: number; motivo?: string; id?: string },
+    o: { cliente?: string; comercio?: string; estado?: Estado; creado: string; total?: number; envio?: number; motivo?: string; id?: string },
   ): Promise<string> {
     const id = o.id ?? randomUUID();
     await db.pedido.create({
@@ -43,7 +43,10 @@ describe('Historial y resumen del día', () => {
         comercioId: o.comercio ?? randomUUID(),
         estado: o.estado ?? 'ENTREGADO',
         motivoCancelacion: o.motivo ?? null,
-        totalCentavos: o.total ?? 10_000,
+        // `total` es lo de los productos; el envío (v0.6.0) se suma aparte.
+        subtotalCentavos: o.total ?? 10_000,
+        costoEnvioCentavos: o.envio ?? 0,
+        totalCentavos: (o.total ?? 10_000) + (o.envio ?? 0),
         moneda: 'NIO',
         direccionCalle: 'Altamira, Managua',
         direccionLat: 12.12,
@@ -189,7 +192,8 @@ describe('Historial y resumen del día', () => {
       const comercio = randomUUID();
       // 2026-12-06 en Managua = de 2026-12-06T06:00Z a 2026-12-07T06:00Z.
       await insertar({ comercio, estado: 'ENTREGADO', total: 18_000, creado: '2026-12-06T06:00:00Z' }); // 00:00 local
-      await insertar({ comercio, estado: 'ENTREGADO', total: 27_000, creado: '2026-12-07T05:59:00Z' }); // 23:59 local
+      // v0.6.0: el envío no es del comercio, no cuenta como vendido.
+      await insertar({ comercio, estado: 'ENTREGADO', total: 27_000, envio: 6_000, creado: '2026-12-07T05:59:00Z' }); // 23:59 local
       await insertar({ comercio, estado: 'EN_CAMINO', creado: '2026-12-06T18:00:00Z' });
       await insertar({ comercio, estado: 'CONFIRMADO', creado: '2026-12-06T19:00:00Z' });
       await insertar({ comercio, estado: 'CANCELADO', motivo: 'RECHAZADO_POR_COMERCIO', creado: '2026-12-06T20:00:00Z' });

@@ -21,11 +21,16 @@ export const A_300_M = { lat: -34.6064, lng: -58.3816 };
 export const A_1200_M = { lat: -34.6145, lng: -58.3816 };
 export const A_8_KM = { lat: -34.6757, lng: -58.3816 };
 
-const claves = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-  publicKeyEncoding: { type: 'spki', format: 'pem' },
-});
+const generarClaves = () =>
+  generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+/** Las claves "del servicio de usuarios": despacho solo recibe la pública. */
+const claves = generarClaves();
+/** Las claves con que despacho firma las cotizaciones de envío (los tests verifican con la pública). */
+export const clavesCotizacion = generarClaves();
 
 export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
@@ -34,6 +39,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     port: 0,
     host: '127.0.0.1',
     jwtPublicKeyPem: claves.publicKey,
+    cotizacionPrivateKeyPem: clavesCotizacion.privateKey,
     // Nadie escucha aquí: sin OSRM, la ETA se estima. Los tests de ETA pasan su OSRM falso.
     osrmUrl: 'http://127.0.0.1:9',
     osrmTimeoutMs: 300,

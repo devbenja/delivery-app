@@ -218,7 +218,7 @@ function Tarjeta({
         {pedido.direccion_entrega.calle}
       </p>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-tinta-200 pt-3">
-        <span className="text-sm font-extrabold tabular-nums text-tinta-900">{formatearPrecio(pedido.total_centavos)}</span>
+        <span className="text-sm font-extrabold tabular-nums text-tinta-900">{formatearPrecio(pedido.subtotal_centavos)}</span>
         {pedido.estado === 'LISTO_PARA_RETIRO' && <span className="text-xs font-semibold text-exito-500">Esperando al repartidor</span>}
         {pedido.estado === 'EN_CAMINO' && <span className="text-xs font-semibold text-tinta-500">En manos del repartidor</span>}
       </div>

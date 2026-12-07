@@ -31,6 +31,19 @@ export class DemasiadosIntentos extends Error {
   }
 }
 
+/**
+ * 422: la solicitud cumple el contrato, pero no se puede procesar (p. ej. una cotización vencida).
+ * El `titulo` llega tal cual a la app, que puede decidir qué hacer según él.
+ */
+export class NoProcesable extends Error {
+  constructor(
+    readonly titulo: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface Problema {
   type: string;
   title: string;
@@ -68,6 +81,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     }
     if (exception instanceof DemasiadosIntentos) {
       return { type: 'about:blank', title: 'Demasiados intentos', status: 429, detail: exception.message };
+    }
+    if (exception instanceof NoProcesable) {
+      return { type: 'about:blank', title: exception.titulo, status: 422, detail: exception.message };
     }
     if (esHttpException(exception)) {
       return { type: 'about:blank', title: exception.name, status: exception.getStatus(), detail: exception.message };

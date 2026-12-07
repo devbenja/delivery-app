@@ -29,6 +29,16 @@ model Producto {
   @@map("productos")
 }
 
+/// Horario semanal del comercio (Fase 14), en hora de Managua. La semana entera va en JSON
+/// ({ lunes: [{ abre, cierra }], ... }): siempre se lee y se reemplaza completa. Sin fila = cerrado.
+model Horario {
+  comercioId    String   @id @map("comercio_id") @db.Uuid
+  semana        Json
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("horarios")
+}
+
 enum EstadoReserva {
   RESERVADA
   RECHAZADA

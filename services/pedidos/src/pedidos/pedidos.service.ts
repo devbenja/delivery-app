@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { filaOutbox, type Sobre, ValidacionFallida, traceparentActual } from '@delivery/shared';
+import { CotizacionRechazada, filaOutbox, NoProcesable, type Sobre, ValidacionFallida, traceparentActual, VerificadorCotizacion } from '@delivery/shared';
 import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
@@ -77,7 +77,7 @@ export interface StockReservado {
 }
 export interface StockRechazado {
   pedido_id: string;
-  motivo: 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO';
+  motivo: 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'COMERCIO_CERRADO';
 }
 export interface PagoAprobado {
   pedido_id: string;
@@ -95,18 +95,46 @@ export interface PagoAprobado {
 @Injectable()
 export class PedidosService {
   private readonly logger = new Logger(PedidosService.name);
+  /** Solo la clave pública de despacho: pedidos puede leer cotizaciones, nunca fabricarlas. */
+  private readonly cotizaciones: VerificadorCotizacion;
 
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.cotizaciones = new VerificadorCotizacion(config.cotizacionPublicKeyPem);
+  }
+
+  /**
+   * El costo de envío sale de la cotización firmada por despacho, sin llamarlo (docs/adr/010-cotizacion-de-envio.md):
+   * la firma prueba que la hizo despacho y que nadie cambió el precio. Además debe ser de ESTE pedido.
+   */
+  private async costoDeEnvio(dto: CrearPedidoDto): Promise<number> {
+    let c;
+    try {
+      c = await this.cotizaciones.verificar(dto.cotizacion_envio);
+    } catch (e) {
+      if (e instanceof CotizacionRechazada) throw new NoProcesable(e.vencida ? 'Cotización vencida' : 'Cotización inválida', e.message);
+      throw e;
+    }
+    const distinto =
+      c.sub !== dto.cliente_id ? 'es de otro cliente'
+      : c.comercio_id !== dto.comercio_id ? 'es de otro comercio'
+      : c.destino.lat !== dto.direccion_entrega.lat || c.destino.lng !== dto.direccion_entrega.lng ? 'es de otro destino'
+      : c.moneda !== dto.moneda ? `está en ${c.moneda} y el pedido en ${dto.moneda}`
+      : null;
+    if (distinto) throw new NoProcesable('Cotización inválida', `La cotización de envío ${distinto}: pide una nueva`);
+    return c.costo_envio_centavos;
+  }
 
   /**
    * Guarda el pedido y su evento en la outbox dentro de UNA transacción:
    * o se guardan los dos, o no se guarda ninguno. Publicar en RabbitMQ es trabajo del OutboxWorker.
    */
   async crear(dto: CrearPedidoDto, traceId: string): Promise<PedidoDto> {
-    const totalCentavos = dto.items.reduce((suma, i) => suma + i.cantidad * i.precio_unitario_centavos, 0);
+    const subtotalCentavos = dto.items.reduce((suma, i) => suma + i.cantidad * i.precio_unitario_centavos, 0);
+    const costoEnvioCentavos = await this.costoDeEnvio(dto);
+    const totalCentavos = subtotalCentavos + costoEnvioCentavos;
     if (totalCentavos > MAX_INT_POSTGRES) {
       throw new ValidacionFallida([{ campo: 'items', mensaje: 'el total del pedido supera el máximo permitido' }]);
     }
@@ -118,6 +146,8 @@ export class PedidosService {
           id: randomUUID(),
           clienteId: dto.cliente_id,
           comercioId: dto.comercio_id,
+          subtotalCentavos,
+          costoEnvioCentavos,
           totalCentavos,
           moneda: dto.moneda,
           direccionCalle: dto.direccion_entrega.calle,
@@ -222,7 +252,8 @@ export class PedidosService {
       by: ['estado', 'motivoCancelacion', 'moneda'],
       where: { comercioId, creadoEn: { gte: inicio, lt: fin } },
       _count: { _all: true },
-      _sum: { totalCentavos: true },
+      // Lo vendido por el comercio son los productos: el envío no es suyo (v0.6.0).
+      _sum: { subtotalCentavos: true },
     });
 
     let entregados = 0;
@@ -233,7 +264,7 @@ export class PedidosService {
     for (const g of grupos) {
       if (g.estado === 'ENTREGADO') {
         entregados += g._count._all;
-        total += g._sum.totalCentavos ?? 0;
+        total += g._sum.subtotalCentavos ?? 0;
         moneda ??= g.moneda;
       } else if (ACTIVOS.includes(g.estado)) enCurso += g._count._all;
       else if (g.estado === 'CANCELADO' && g.motivoCancelacion === 'RECHAZADO_POR_COMERCIO') rechazados += g._count._all;

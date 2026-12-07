@@ -6,7 +6,7 @@ import request from 'supertest';
 import { inject } from 'vitest';
 import { BusDePrueba, capturarSpans, contratoEventos, esperarQue } from '@delivery/shared';
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { crearProducto, dormir, nuevoComercio, productoValido, startApp, testDb } from './support/helpers';
+import { crearProducto, dormir, guardarHorario, nuevoComercio, productoValido, SIEMPRE_ABIERTO, SIEMPRE_CERRADO, startApp, testDb, todaLaSemana } from './support/helpers';
 
 const contrato = contratoEventos('catalogo.asyncapi.yaml');
 
@@ -30,15 +30,21 @@ describe('Saga del pedido: reservar y devolver stock', () => {
     await db?.$disconnect();
   });
 
-  /** Un comercio con dos productos: vigorón (stock 5) y tiste (stock 3). */
-  async function comercioConMenu() {
+  /** Un comercio con dos productos: vigorón (stock 5) y tiste (stock 3). Abierto siempre, salvo que se diga otra cosa. */
+  async function comercioConMenu(semana: object | null = SIEMPRE_ABIERTO) {
     const comercioId = nuevoComercio();
+    if (semana) await guardarHorario(app, comercioId, semana).expect(200);
     const vigoron = (await crearProducto(app, comercioId, productoValido({ nombre: 'Vigorón', precio_centavos: 12000, moneda: 'NIO', stock: 5 })).expect(201)).body;
     const tiste = (await crearProducto(app, comercioId, productoValido({ nombre: 'Tiste', precio_centavos: 4000, moneda: 'NIO', stock: 3 })).expect(201)).body;
     return { comercioId, vigoron, tiste };
   }
 
-  function pedidoCreado(comercioId: string, items: { producto: { id: string; nombre: string; precio_centavos: number }; cantidad: number; precio?: number }[], moneda = 'NIO') {
+  function pedidoCreado(
+    comercioId: string,
+    items: { producto: { id: string; nombre: string; precio_centavos: number }; cantidad: number; precio?: number }[],
+    moneda = 'NIO',
+    creadoEn = new Date().toISOString(),
+  ) {
     const lineas = items.map(({ producto, cantidad, precio }) => ({
       producto_id: producto.id,
       nombre: producto.nombre,
@@ -53,7 +59,7 @@ describe('Saga del pedido: reservar y devolver stock', () => {
       total_centavos: lineas.reduce((s, l) => s + l.cantidad * l.precio_unitario_centavos, 0),
       moneda,
       direccion_entrega: { calle: 'Altamira, Managua', lat: 12.1205, lng: -86.256 },
-      creado_en: new Date().toISOString(),
+      creado_en: creadoEn,
     };
   }
 
@@ -270,5 +276,44 @@ describe('Saga del pedido: reservar y devolver stock', () => {
 
     expect(await stockDe(vigoron.id)).toBe(5);
     expect(bus.delPedido(pedido.pedido_id)).toHaveLength(0);
+  });
+
+  describe('v0.3.0: los comercios cerrados no reciben pedidos', () => {
+    /** Responde rechazado por COMERCIO_CERRADO, sin decir producto, y sin tocar el stock. */
+    async function rechazadoPorCerrado(comercioId: string, pedido: ReturnType<typeof pedidoCreado>, productoId: string) {
+      await bus.publicar('pedido.creado.v1', pedido);
+      const respuesta = await respuestaDe(pedido.pedido_id);
+
+      expect(respuesta.event_type).toBe('stock.rechazado.v1');
+      expect(contrato.validar('StockRechazadoEvento', respuesta)).toEqual({ ok: true });
+      expect(respuesta.payload).toEqual({ pedido_id: pedido.pedido_id, comercio_id: comercioId, motivo: 'COMERCIO_CERRADO', producto_id: null });
+      expect(await stockDe(productoId)).toBe(5);
+      expect(await db.reserva.findUnique({ where: { pedidoId: pedido.pedido_id } })).toMatchObject({ estado: 'RECHAZADA', motivo: 'COMERCIO_CERRADO' });
+    }
+
+    it('un comercio cerrado toda la semana rechaza con COMERCIO_CERRADO y no resta stock', async () => {
+      const { comercioId, vigoron } = await comercioConMenu(SIEMPRE_CERRADO);
+      await rechazadoPorCerrado(comercioId, pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1 }]), vigoron.id);
+    });
+
+    it('un comercio que nunca cargó su horario está cerrado', async () => {
+      const { comercioId, vigoron } = await comercioConMenu(null);
+      await rechazadoPorCerrado(comercioId, pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1 }]), vigoron.id);
+    });
+
+    it('decide con la hora del pedido (creado_en) en Managua, no con la hora en que llega el evento', async () => {
+      // De 08:00 a 22:00 todos los días, hora de Managua (UTC−6).
+      const { comercioId, vigoron } = await comercioConMenu(todaLaSemana([{ abre: '08:00', cierra: '22:00' }]));
+
+      // Lunes 7 de diciembre de 2026, 03:00 en Managua = 09:00 UTC: cerrado.
+      const deMadrugada = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1 }], 'NIO', '2026-12-07T09:00:00.000Z');
+      await rechazadoPorCerrado(comercioId, deMadrugada, vigoron.id);
+
+      // El mismo lunes a las 12:00 en Managua = 18:00 UTC: abierto.
+      const alMediodia = pedidoCreado(comercioId, [{ producto: vigoron, cantidad: 1 }], 'NIO', '2026-12-07T18:00:00.000Z');
+      await bus.publicar('pedido.creado.v1', alMediodia);
+      expect((await respuestaDe(alMediodia.pedido_id)).event_type).toBe('stock.reservado.v1');
+      expect(await stockDe(vigoron.id)).toBe(4);
+    });
   });
 });

@@ -150,7 +150,7 @@ export function Historial({ api, alVencer, version }: Props) {
                   <td className="py-3 pr-3 font-mono text-xs font-semibold text-tinta-500">#{p.id.slice(0, 8)}</td>
                   <td className="py-3 pr-3 font-semibold text-tinta-900">{p.items.map((i) => `${i.cantidad}× ${i.nombre}`).join(', ')}</td>
                   <td className="whitespace-nowrap py-3 pr-3 text-tinta-500">{fechaHora(p.creado_en)}</td>
-                  <td className="py-3 pr-3 text-right font-bold tabular-nums text-tinta-900">{formatearPrecio(p.total_centavos)}</td>
+                  <td className="py-3 pr-3 text-right font-bold tabular-nums text-tinta-900">{formatearPrecio(p.subtotal_centavos)}</td>
                   <td className="py-3">
                     {p.estado === 'ENTREGADO' ? (
                       <span className="rounded-full bg-exito-50 px-2.5 py-1 text-xs font-bold text-exito-500">Entregado</span>

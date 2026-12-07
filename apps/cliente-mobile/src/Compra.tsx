@@ -2,7 +2,8 @@
 // Cada paso de la saga lo decide el backend; la app solo mira el estado del pedido y muestra la pantalla que toca.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, ErrorApi, SesionVencida, type Comercio, type Pago, type Pedido, type Usuario } from './api';
+import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type Pago, type Pedido, type Usuario } from './api';
+import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
 import { carritoParaRepetir } from './mis-pedidos';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
 import {
@@ -51,6 +52,8 @@ export function Inicio({
   alSalir: () => void;
 }) {
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
+  /** Horario de cada comercio (Fase 14). `null` mientras carga o si no se pudo leer: entonces no se muestra la insignia. */
+  const [horarios, setHorarios] = useState<Map<string, Semana> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [numero, setNumero] = useState('');
@@ -61,6 +64,10 @@ export function Inicio({
       .comercios()
       .then(setComercios)
       .catch(() => setError('No se pudo cargar la lista de comercios.'));
+    api
+      .horarios()
+      .then((lista) => setHorarios(new Map(lista.map((h) => [h.comercio_id, h.semana]))))
+      .catch(() => setHorarios(null));
   }, [api]);
 
   const filtro = normalizar(busqueda.trim());
@@ -110,23 +117,31 @@ export function Inicio({
       {comercios?.length === 0 && <Text style={texto.pequeno}>Todavía no hay comercios.</Text>}
       {comercios && comercios.length > 0 && visibles.length === 0 && <Text style={texto.pequeno}>Ningún comercio coincide con “{busqueda}”.</Text>}
 
-      {visibles.map((c) => (
-        <Pressable
-          key={c.id}
-          onPress={() => alElegirComercio(c)}
-          accessibilityRole="button"
-          aria-label={`Ver el menú de ${c.nombre}`}
-          style={({ pressed }) => [s.comercio, pressed && { transform: [{ scale: 0.99 }], opacity: 0.95 }]}
-        >
-          <View style={[s.portada, { backgroundColor: tonoDe(c.nombre) }]}>
-            <Text style={{ fontSize: 56 }}>{iconoComercio(c.nombre)}</Text>
-          </View>
-          <View style={{ padding: espacio.lg, gap: 4 }}>
-            <Text style={texto.tituloMd}>{c.nombre}</Text>
-            <Text style={texto.pequeno}>🛵 Delivery en Managua · 💳 Pago con tarjeta</Text>
-          </View>
-        </Pressable>
-      ))}
+      {visibles.map((c) => {
+        const apertura = horarios ? estadoDeApertura(horarios.get(c.id)) : null;
+        return (
+          <Pressable
+            key={c.id}
+            onPress={() => alElegirComercio(c)}
+            accessibilityRole="button"
+            aria-label={`Ver el menú de ${c.nombre}${apertura ? ` (${apertura.texto})` : ''}`}
+            style={({ pressed }) => [s.comercio, apertura?.abierto === false && { opacity: 0.7 }, pressed && { transform: [{ scale: 0.99 }], opacity: 0.95 }]}
+          >
+            <View style={[s.portada, { backgroundColor: tonoDe(c.nombre) }]}>
+              <Text style={{ fontSize: 56 }}>{iconoComercio(c.nombre)}</Text>
+              {apertura && (
+                <View style={s.insigniaPortada}>
+                  <InsigniaApertura apertura={apertura} />
+                </View>
+              )}
+            </View>
+            <View style={{ padding: espacio.lg, gap: 4 }}>
+              <Text style={texto.tituloMd}>{c.nombre}</Text>
+              <Text style={texto.pequeno}>🛵 Delivery en Managua · 💳 Pago con tarjeta</Text>
+            </View>
+          </Pressable>
+        );
+      })}
 
       <Tarjeta estilo={{ marginTop: espacio.sm }}>
         <View style={e.fila}>
@@ -180,6 +195,43 @@ export function Menu({
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avisos, setAvisos] = useState<string[]>([]);
+  /** `undefined` mientras carga o si no se pudo leer (el backend igual rechaza los pedidos a un comercio cerrado). */
+  const [apertura, setApertura] = useState<Apertura | undefined>(undefined);
+  const [cotizacion, setCotizacion] = useState<{ estado: 'cargando' } | { estado: 'lista'; c: CotizacionEnvio } | { estado: 'error'; mensaje: string }>({ estado: 'cargando' });
+
+  useEffect(() => {
+    api
+      .horarios()
+      .then((lista) => setApertura(estadoDeApertura(lista.find((h) => h.comercio_id === comercio.id)?.semana)))
+      .catch(() => setApertura(undefined));
+  }, [api, comercio.id]);
+
+  /** Pide la cotización del envío al barrio elegido. Despacho la firma; vence en 10 minutos. */
+  async function cotizar(): Promise<CotizacionEnvio> {
+    const { lat, lng } = BARRIOS_MANAGUA[barrio];
+    const c = await api.cotizarEnvio(comercio.id, { lat, lng });
+    setCotizacion({ estado: 'lista', c });
+    return c;
+  }
+
+  // Cada vez que se abre el carrito o se cambia de barrio, se vuelve a cotizar.
+  useEffect(() => {
+    if (paso !== 'carrito') return;
+    let vigente = true;
+    setCotizacion({ estado: 'cargando' });
+    const { lat, lng } = BARRIOS_MANAGUA[barrio];
+    api
+      .cotizarEnvio(comercio.id, { lat, lng })
+      .then((c) => vigente && setCotizacion({ estado: 'lista', c }))
+      .catch((err) => {
+        if (!vigente) return;
+        if (err instanceof SesionVencida) return alVencer();
+        setCotizacion({ estado: 'error', mensaje: err instanceof ErrorApi ? err.message : 'No se pudo calcular el envío.' });
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [api, comercio.id, paso, barrio]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api
@@ -204,14 +256,26 @@ export function Menu({
     setEnviando(true);
     setError(null);
     const { calle, lat, lng } = BARRIOS_MANAGUA[barrio];
-    try {
-      const pedido = await api.crearPedido({
+    const crear = (c: CotizacionEnvio) =>
+      api.crearPedido({
         cliente_id: usuario.id,
         comercio_id: comercio.id,
         moneda: carrito.lineas[0].producto.moneda,
         items: itemsDelPedido(carrito),
         direccion_entrega: { calle, lat, lng, ...(referencia.trim() ? { referencia: referencia.trim() } : {}) },
+        cotizacion_envio: c.cotizacion,
       });
+    try {
+      // Una cotización vieja (más de ~10 min con el carrito abierto) se renueva antes de mandar el pedido.
+      const actual = cotizacion.estado === 'lista' && cotizacionVigente(cotizacion.c) ? cotizacion.c : await cotizar();
+      let pedido: Pedido;
+      try {
+        pedido = await crear(actual);
+      } catch (err) {
+        // Venció justo en el camino: se pide otra y se reintenta una sola vez.
+        if (!(err instanceof ErrorApi && err.titulo === 'Cotización vencida')) throw err;
+        pedido = await crear(await cotizar());
+      }
       alPedir(pedido.id);
     } catch (err) {
       if (err instanceof SesionVencida) return alVencer();
@@ -223,6 +287,9 @@ export function Menu({
   const sumar = (p: ProductoMenu) => setCarrito((c) => agregar(c, p));
   const restar = (p: ProductoMenu) => setCarrito((c) => quitar(c, p.id));
   const total = formatearPrecio(totalCentavos(carrito));
+  const envio = cotizacion.estado === 'lista' ? cotizacion.c : null;
+  const totalConEnvio = formatearPrecio(totalCentavos(carrito) + (envio?.costo_envio_centavos ?? 0));
+  const cerrado = apertura?.abierto === false;
 
   if (paso === 'carrito') {
     return (
@@ -236,6 +303,7 @@ export function Menu({
             </View>
           </View>
           {avisos.length > 0 && <Mensaje texto={`Ajustamos tu pedido al menú de hoy: ${avisos.join(' ')}`} tono="aviso" />}
+          {cerrado && <Mensaje texto={`${comercio.nombre} está cerrado ahora (${apertura.texto.replace(/^Cerrado · /, '')}). Tu carrito te espera.`} tono="aviso" />}
 
           <Tarjeta>
             {carrito.lineas.map(({ producto: p, cantidad }) => (
@@ -284,16 +352,27 @@ export function Menu({
               <Text style={texto.cuerpo}>Productos ({unidades(carrito)})</Text>
               <Text style={[texto.cuerpo, numeros]}>{total}</Text>
             </View>
+            <View style={e.entre}>
+              <Text style={texto.cuerpo}>Envío{envio ? ` · ${(envio.distancia_m / 1000).toFixed(1)} km` : ''}</Text>
+              <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>
+            </View>
             <View style={[e.entre, s.totalFila]}>
               <Text style={texto.tituloMd}>Total</Text>
-              <Text style={[texto.tituloMd, numeros]}>{total}</Text>
+              <Text style={[texto.tituloMd, numeros]}>{envio ? totalConEnvio : '…'}</Text>
             </View>
-            <Text style={texto.pequeno}>Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.</Text>
+            {cotizacion.estado === 'error' && <Mensaje texto={cotizacion.mensaje} />}
+            <Text style={texto.pequeno}>
+              El envío se calcula por la distancia de ruta y se respeta por 10 minutos. Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.
+            </Text>
           </Tarjeta>
           {error && <Mensaje texto={error} />}
         </ScrollView>
         <View style={s.barraInferior}>
-          <Boton texto={enviando ? 'Enviando…' : `Hacer pedido · ${total}`} alTocar={pedir} deshabilitado={enviando} />
+          <Boton
+            texto={enviando ? 'Enviando…' : cerrado ? 'Cerrado ahora' : envio ? `Hacer pedido · ${totalConEnvio}` : 'Calculando el envío…'}
+            alTocar={pedir}
+            deshabilitado={enviando || cerrado || !envio}
+          />
         </View>
       </View>
     );
@@ -314,10 +393,12 @@ export function Menu({
           <View style={s.tarjetaComercio}>
             <Text style={texto.tituloLg}>{comercio.nombre}</Text>
             <View style={[e.fila, { flexWrap: 'wrap', gap: espacio.sm }]}>
+              {apertura && <InsigniaApertura apertura={apertura} />}
               <Insignia texto="Delivery en Managua" />
               <Insignia texto="Pago con tarjeta" />
             </View>
           </View>
+          {cerrado && <Mensaje texto="Puedes ver el menú y armar tu pedido, pero ahora no recibe pedidos." tono="aviso" />}
 
           <Text style={texto.tituloMd}>Menú</Text>
           {avisos.length > 0 && unidades(carrito) === 0 && <Mensaje texto={`No pudimos repetir tu pedido: ${avisos.join(' ')}`} tono="aviso" />}
@@ -355,6 +436,11 @@ export function Menu({
       )}
     </View>
   );
+}
+
+/** "Abierto · cierra a las 22:00" en verde, o "Cerrado · abre mañana a las 08:00" en gris. */
+function InsigniaApertura({ apertura }: { apertura: Apertura }) {
+  return <Insignia texto={apertura.texto} tono={apertura.abierto ? 'exito' : 'neutro'} punto />;
 }
 
 /** "+" solo, o "− 2 +" cuando ya hay en el carrito. */
@@ -659,6 +745,7 @@ const s = StyleSheet.create({
   portada: { height: 128, alignItems: 'center', justifyContent: 'center' },
   iconoCirculo: { width: 44, height: 44, borderRadius: radio.full, backgroundColor: color.marca50, alignItems: 'center', justifyContent: 'center' },
   cabeceraMenu: { height: 180, alignItems: 'center', justifyContent: 'center' },
+  insigniaPortada: { position: 'absolute', left: espacio.md, top: espacio.md },
   volverFlotante: { position: 'absolute', top: espacio.lg, left: espacio.lg, zIndex: 1 },
   tarjetaComercio: {
     backgroundColor: color.blanco,

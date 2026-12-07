@@ -75,6 +75,10 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/comercios/${m[1]}/productos`,
     acceso: 'publica',
   },
+  // Horario semanal (Fase 14): quién está abierto es público; cada comercio carga el suyo.
+  { metodo: 'GET', patron: /^\/api\/comercios\/horarios$/, servicio: 'catalogo', destino: () => '/comercios/horarios', acceso: 'publica' },
+  { metodo: 'GET', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
+  { metodo: 'PUT', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
   { metodo: 'POST', patron: /^\/api\/productos$/, servicio: 'catalogo', destino: () => '/productos', acceso: ['COMERCIO'] },
   {
     metodo: 'PATCH',
@@ -105,6 +109,8 @@ export const RUTAS: Ruta[] = [
   { metodo: 'GET', patron: /^\/api\/repartidores\/me\/asignacion$/, servicio: 'despacho', destino: () => '/repartidores/me/asignacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/cercanos$/, servicio: 'despacho', destino: () => '/repartidores/cercanos', acceso: ['ADMIN'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/comercios/me/ubicacion', acceso: ['COMERCIO'] },
+  // Cotización de envío (Fase 14): firmada por despacho, vence en 10 minutos; pedidos la verifica.
+  { metodo: 'POST', patron: /^\/api\/cotizaciones\/envio$/, servicio: 'despacho', destino: () => '/cotizaciones/envio', acceso: ['CLIENTE'] },
   {
     metodo: 'GET',
     patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/seguimiento$/,

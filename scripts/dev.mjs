@@ -122,7 +122,7 @@ correr('docker compose -f infra/docker-compose.yml up -d --wait');
 console.log(verde('  ✓ Postgres, RabbitMQ y Redis listos'));
 
 // ── 2. Preparación ───────────────────────────────────────────────────────────
-paso('Preparando servicios (.env, claves JWT, migraciones)');
+paso('Preparando servicios (.env, claves, migraciones)');
 mkdirSync(LOGS, { recursive: true });
 for (const { nombre } of SERVICIOS) {
   const dir = path.join(ROOT, 'services', nombre);
@@ -134,6 +134,10 @@ for (const { nombre } of SERVICIOS) {
 if (!existsSync(path.join(ROOT, 'services/usuarios/keys/jwt-public.pem'))) {
   correr('pnpm keys:generate', path.join(ROOT, 'services/usuarios'));
   console.log('  + claves JWT generadas en services/usuarios/keys');
+}
+if (!existsSync(path.join(ROOT, 'services/despacho/keys/cotizacion-public.pem'))) {
+  correr('pnpm keys:generate', path.join(ROOT, 'services/despacho'));
+  console.log('  + claves de las cotizaciones de envío generadas en services/despacho/keys');
 }
 for (const { nombre, prisma } of SERVICIOS) {
   if (prisma) correr('pnpm exec prisma migrate deploy', path.join(ROOT, 'services', nombre));

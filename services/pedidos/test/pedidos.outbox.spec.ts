@@ -49,7 +49,7 @@ describe('Worker Outbox → RabbitMQ', () => {
     });
 
     it('publica pedido.creado.v1 cumpliendo el contrato AsyncAPI', async () => {
-      const body = pedidoValido();
+      const body = await pedidoValido();
       const res = await crearPedido(app, body);
       expect(res.status).toBe(201);
 
@@ -61,7 +61,9 @@ describe('Worker Outbox → RabbitMQ', () => {
       expect(evento.payload).toMatchObject({
         pedido_id: res.body.id,
         cliente_id: body.cliente_id,
-        total_centavos: 3300,
+        subtotal_centavos: 3300,
+        costo_envio_centavos: 6000,
+        total_centavos: 9300,
         items: body.items,
       });
       expect(evento.timestamp).toBe(res.body.creado_en);
@@ -93,7 +95,7 @@ describe('Worker Outbox → RabbitMQ', () => {
 
     it('propaga el trace_id recibido en el header W3C traceparent', async () => {
       const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
-      const res = await crearPedido(app).set('traceparent', `00-${traceId}-00f067aa0ba902b7-01`);
+      const res = await crearPedido(app, undefined, { traceparent: `00-${traceId}-00f067aa0ba902b7-01` });
 
       const msg = await mensajeDelPedido(res.body.id);
       expect(JSON.parse(msg.content.toString()).trace_id).toBe(traceId);
@@ -101,7 +103,7 @@ describe('Worker Outbox → RabbitMQ', () => {
 
     it('el número de guía viaja entero: respuesta, outbox y header traceparent del mensaje (docs/adr/005)', async () => {
       const traceId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
-      const res = await crearPedido(app).set('traceparent', `00-${traceId}-00f067aa0ba902b7-01`);
+      const res = await crearPedido(app, undefined, { traceparent: `00-${traceId}-00f067aa0ba902b7-01` });
 
       // La respuesta dice con qué número buscar el recorrido.
       expect(res.headers['x-trace-id']).toBe(traceId);
@@ -124,7 +126,7 @@ describe('Worker Outbox → RabbitMQ', () => {
       // El cuerpo se lee con eventos del socket que llegan DESPUÉS del middleware de trazas: sin atarlos
       // al span, el controlador correría sin recorrido y el evento saldría con otro número.
       const traceId = '5106d0e15106d0e15106d0e15106d0e1';
-      const body = pedidoValido();
+      const body = await pedidoValido();
       const json = JSON.stringify(body);
       const server = app.getHttpServer();
       if (!server.listening) await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));

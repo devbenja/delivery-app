@@ -9,6 +9,8 @@ export interface AppConfig {
   host: string;
   /** Clave pública RS256 (PEM) del servicio de usuarios: despacho verifica los tokens por su cuenta. */
   jwtPublicKeyPem: string;
+  /** Clave PRIVADA RS256 (PEM) con que despacho firma las cotizaciones de envío. Pedidos tiene la pública. */
+  cotizacionPrivateKeyPem: string;
   /** Motor de ruteo OSRM. Si no responde, la ETA se estima en línea recta. */
   osrmUrl: string;
   /** Espera máxima por OSRM antes de estimar (no se demora la respuesta por él). */
@@ -41,12 +43,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   } catch {
     throw new Error(`No se encontró la clave pública JWT en ${archivoClave}. Genérala con "pnpm keys:generate" en services/usuarios`);
   }
+  const archivoCotizacion = path.resolve(env.COTIZACION_PRIVATE_KEY_FILE ?? 'keys/cotizacion-private.pem');
+  let cotizacionPrivateKeyPem: string;
+  try {
+    cotizacionPrivateKeyPem = readFileSync(archivoCotizacion, 'utf8');
+  } catch {
+    throw new Error(`No se encontró la clave para firmar cotizaciones en ${archivoCotizacion}. Genérala con "pnpm keys:generate" en services/despacho`);
+  }
   return {
     redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
     rabbitmqUrl: env.RABBITMQ_URL ?? 'amqp://guest:guest@127.0.0.1:5672',
     port: Number(env.PORT ?? 3005),
     host: env.HOST ?? '127.0.0.1',
     jwtPublicKeyPem,
+    cotizacionPrivateKeyPem,
     osrmUrl: env.OSRM_URL ?? 'http://127.0.0.1:5000',
     osrmTimeoutMs: Number(env.OSRM_TIMEOUT_MS ?? 800),
     osrmPausaMs: Number(env.OSRM_PAUSA_MS ?? 30_000),

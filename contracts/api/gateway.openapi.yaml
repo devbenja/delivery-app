@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.10.0
+  version: 0.11.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -20,6 +20,8 @@ info:
     | `POST /api/pedidos/{id}/aceptar`, `/rechazar`, `/listo` | pedidos | `POST /pedidos/{id}/aceptar`, `/rechazar`, `/listo` | Solo rol `COMERCIO` (pedidos decide si es suyo) |
     | `GET  /api/comercios`       | usuarios         | `GET  /comercios`       | Pública (directorio de comercios) |
     | `GET  /api/comercios/{id}/productos` | catalogo | `GET  /comercios/{id}/productos` | Pública (menú) |
+    | `GET  /api/comercios/horarios` | catalogo | `GET  /comercios/horarios` | Pública: quién está abierto (v0.11.0) |
+    | `GET  /api/comercios/me/horario`, `PUT /api/comercios/me/horario` | catalogo | `GET`, `PUT /comercios/me/horario` | Solo rol `COMERCIO` (v0.11.0) |
     | `POST /api/productos`       | catalogo         | `POST /productos`       | Solo rol `COMERCIO`        |
     | `PATCH /api/productos/{id}` | catalogo         | `PATCH /productos/{id}` | Solo rol `COMERCIO`        |
     | `DELETE /api/productos/{id}`| catalogo         | `DELETE /productos/{id}`| Solo rol `COMERCIO`        |
@@ -29,6 +31,7 @@ info:
     | `GET  /api/repartidores/me/asignacion` | despacho | `GET /repartidores/me/asignacion` | Solo rol `REPARTIDOR` |
     | `GET  /api/repartidores/cercanos` | despacho | `GET /repartidores/cercanos` | Solo rol `ADMIN` |
     | `PUT  /api/comercios/me/ubicacion` | despacho | `PUT /comercios/me/ubicacion` | Solo rol `COMERCIO` |
+    | `POST /api/cotizaciones/envio` | despacho | `POST /cotizaciones/envio` | Solo rol `CLIENTE` (v0.11.0) |
     | `GET  /api/pedidos/{id}/seguimiento` | despacho | `GET /pedidos/{id}/seguimiento` | Roles `CLIENTE`, `REPARTIDOR` y `ADMIN` (despacho decide si es suyo) |
     | `PUT  /api/pedidos/{id}/retirado` | despacho | `PUT /pedidos/{id}/retirado` | Solo rol `REPARTIDOR` (el asignado) |
     | `PUT  /api/pedidos/{id}/entregado` | despacho | `PUT /pedidos/{id}/entregado` | Solo rol `REPARTIDOR` (el asignado) |
@@ -229,6 +232,8 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '403':
           $ref: '#/components/responses/Prohibido'
+        '422':
+          $ref: './pedidos.openapi.yaml#/components/responses/CotizacionInvalida'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':
@@ -413,6 +418,78 @@ paths:
                 $ref: './catalogo.openapi.yaml#/components/schemas/Menu'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/horarios:
+    get:
+      operationId: gatewayListarHorarios
+      summary: Qué comercios están abiertos ahora, y sus horarios (→ catalogo, público, v0.11.0)
+      tags: [catalogo]
+      security: []
+      responses:
+        '200':
+          description: Horarios
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/ListaHorarios'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/me/horario:
+    get:
+      operationId: gatewayVerMiHorario
+      summary: El horario del comercio (→ catalogo, v0.11.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      responses:
+        '200':
+          description: Horario del comercio
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/HorarioComercio'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+    put:
+      operationId: gatewayGuardarMiHorario
+      summary: Cargar o reemplazar el horario semanal (→ catalogo, v0.11.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './catalogo.openapi.yaml#/components/schemas/GuardarHorarioRequest'
+      responses:
+        '200':
+          description: Horario guardado
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/HorarioComercio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':
@@ -690,6 +767,40 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '403':
           $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/cotizaciones/envio:
+    post:
+      operationId: gatewayCotizarEnvio
+      summary: Cuánto cuesta el envío, con una cotización firmada que vence en 10 minutos (→ despacho, v0.11.0)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './despacho.openapi.yaml#/components/schemas/CotizarEnvioRequest'
+      responses:
+        '201':
+          description: Cotización emitida
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/CotizacionEnvio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '422':
+          $ref: './despacho.openapi.yaml#/components/responses/NoCotizable'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':
