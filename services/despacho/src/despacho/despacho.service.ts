@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import type { Rol } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 import { RedisService } from '../redis/redis.service';
@@ -14,7 +14,7 @@ export interface PedidoNuevo {
   creado_en: string;
 }
 
-/** El estado del pedido dentro de despacho (contracts/events/despacho.asyncapi.yaml v0.3.0, sección 2). */
+/** El estado del pedido dentro de despacho (contracts/events/despacho.asyncapi.yaml v0.4.0, sección 2). */
 type Estado = 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
 
 /** Resultado de un paso del repartidor: 'ok' y 'repetido' → 204; 'no-existe' → 404; el resto → 409. */
@@ -105,6 +105,19 @@ redis.call('HSET', KEYS[1], 'estado', 'ENTREGADO', 'entregado_en', ARGV[2])
 if redis.call('GET', KEYS[3]) == ARGV[4] then redis.call('DEL', KEYS[3]) end
 redis.call('RPUSH', KEYS[2], ARGV[3])
 return 'ok'`;
+// Repartidor desconectado (v0.4.0): si sigue sin conexión y el pedido sigue ASIGNADO a él (no lo retiró),
+// el pedido vuelve a la fila con su lugar de siempre y el repartidor queda sin pedido. Todo de una vez:
+// si justo volvió a conectarse, o retiró el pedido, no se toca nada.
+const LUA_SOLTAR = `
+if redis.call('GET', KEYS[3]) ~= ARGV[1] then return 0 end
+if redis.call('EXISTS', KEYS[4]) == 1 then return 0 end
+local p = redis.call('HMGET', KEYS[1], 'estado', 'repartidor_id')
+if p[1] ~= 'ASIGNADO' or p[2] ~= ARGV[2] then return 0 end
+redis.call('HSET', KEYS[1], 'estado', 'BUSCANDO_REPARTIDOR', 'repartidor_anterior', ARGV[2])
+redis.call('HDEL', KEYS[1], 'repartidor_id', 'asignado_en')
+redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
+redis.call('DEL', KEYS[3])
+return 1`;
 // pedido.cancelado.v1: si despacho no conoce el pedido deja una lápida (con vencimiento); si todavía no salió,
 // lo cancela y libera al repartidor; si ya va en camino o terminó, no hace nada.
 const LUA_CANCELAR = `
@@ -133,8 +146,10 @@ return 'liberado'`;
  * miro y después escribo": entre mirar y escribir otro pedido podría ganarle de mano.
  */
 @Injectable()
-export class DespachoService {
+export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DespachoService.name);
+  private revision?: NodeJS.Timeout;
+  private revisando = false;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -145,6 +160,15 @@ export class DespachoService {
 
   private get r() {
     return this.redis.cliente;
+  }
+
+  onApplicationBootstrap() {
+    this.revision = setInterval(() => void this.revisarAbandonos(), this.config.revisionAbandonosMs);
+    this.revision.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.revision);
   }
 
   // ───────────────────────── Ubicaciones ─────────────────────────
@@ -245,6 +269,43 @@ export class DespachoService {
     for (const pedidoId of await this.r.zrange(PENDIENTES, 0, PENDIENTES_POR_VUELTA - 1)) {
       await this.asignar(pedidoId);
     }
+  }
+
+  /**
+   * Pedidos abandonados: el repartidor tiene un pedido ASIGNADO (sin retirar) y dejó de mandar su ubicación.
+   * Se le quita y vuelve a la fila. Un pedido EN_CAMINO no se toca: la comida ya la tiene esa persona.
+   * Devuelve cuántos se soltaron.
+   */
+  async revisarAbandonos(): Promise<number> {
+    if (this.revisando) return 0;
+    this.revisando = true;
+    let soltados = 0;
+    try {
+      // Un repartidor ocupado = una clave "despacho:repartidor:<id>:pedido". Son pocas (una por moto con pedido).
+      for await (const claves of this.r.scanStream({ match: claveOcupado('*'), count: 200 })) {
+        for (const clave of claves as string[]) {
+          const repartidorId = clave.split(':')[2];
+          if (await this.r.exists(claveActivo(repartidorId))) continue;
+          const pedidoId = await this.r.get(clave);
+          if (!pedidoId) continue;
+          const creadoEn = await this.r.hget(clavePedido(pedidoId), 'creado_en');
+          const soltado = await this.r.eval(
+            LUA_SOLTAR, 4, clavePedido(pedidoId), PENDIENTES, clave, claveActivo(repartidorId),
+            pedidoId, repartidorId, Date.parse(creadoEn ?? '') || Date.now(),
+          );
+          if (soltado === 1) {
+            soltados++;
+            this.logger.warn(`Pedido ${pedidoId}: ${repartidorId} se desconectó sin retirarlo; vuelve a buscar repartidor`);
+          }
+        }
+      }
+      if (soltados > 0) await this.asignarPendientes();
+    } catch (err) {
+      this.logger.error(`No se pudieron revisar los pedidos abandonados: ${(err as Error).message}`);
+    } finally {
+      this.revisando = false;
+    }
+    return soltados;
   }
 
   // ───────────────────────── El viaje del pedido (v0.3.0) ─────────────────────────

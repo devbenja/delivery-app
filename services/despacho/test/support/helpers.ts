@@ -39,6 +39,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     osrmTimeoutMs: 300,
     osrmPausaMs: 30_000,
     actividadMs: 60_000,
+    revisionAbandonosMs: 15_000,
     radioAsignacionM: 5_000,
     prefetch: 10,
     reintentoMs: 400,

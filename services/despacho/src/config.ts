@@ -17,6 +17,8 @@ export interface AppConfig {
   osrmPausaMs: number;
   /** Si un repartidor no manda su ubicación en este tiempo, se lo considera desconectado. */
   actividadMs: number;
+  /** Cada cuánto se buscan pedidos ASIGNADO cuyo repartidor se desconectó, para reasignarlos. */
+  revisionAbandonosMs: number;
   /** Radio de búsqueda del repartidor libre más cercano, en metros. */
   radioAsignacionM: number;
   prefetch: number;
@@ -49,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     osrmTimeoutMs: Number(env.OSRM_TIMEOUT_MS ?? 800),
     osrmPausaMs: Number(env.OSRM_PAUSA_MS ?? 30_000),
     actividadMs: Number(env.ACTIVIDAD_MS ?? 60_000),
+    revisionAbandonosMs: Number(env.REVISION_ABANDONOS_MS ?? 15_000),
     radioAsignacionM: Number(env.RADIO_ASIGNACION_M ?? 5_000),
     prefetch: Number(env.PREFETCH ?? 10),
     reintentoMs: Number(env.REINTENTO_MS ?? 5_000),

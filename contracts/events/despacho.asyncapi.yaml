@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Despacho
-  version: 0.3.0
+  version: 0.4.0
   description: |
     El microservicio `despacho`:
     1. **Consume** de RabbitMQ, en su cola `despacho.pedidos`:
@@ -44,6 +44,13 @@ info:
             │                          │
             └──── pedido.cancelado.v1 ─┴──► CANCELADO (el repartidor queda libre)
     ```
+
+    **Repartidor que se desconecta (v0.4.0).** Si el repartidor de un pedido `ASIGNADO` deja de mandar su
+    ubicación (más de 60 s, ver `despacho.openapi.yaml`), despacho le quita el pedido: vuelve a
+    `BUSCANDO_REPARTIDOR` (conserva su lugar en la fila y la marca de "listo") y se asigna al siguiente
+    repartidor libre y conectado. Se revisa cada 15 s. Un pedido `EN_CAMINO` **no** se reasigna: la comida ya
+    la tiene esa persona. El cambio es interno de despacho y no publica eventos: para `pedidos` el pedido
+    sigue en el mismo estado.
 
     ## 3. La outbox en Redis (v0.3.0)
 

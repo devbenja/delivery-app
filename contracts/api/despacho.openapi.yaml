@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Despacho
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido
     y cuánto falta para que llegue.
@@ -10,7 +10,8 @@ info:
 
     - Cada repartidor manda su ubicación cada pocos segundos (`PUT /repartidores/me/ubicacion`). Se guarda en
       **Redis Geo** (`GEOADD`). Si deja de mandarla por más de **60 s**, se lo considera desconectado y no
-      recibe pedidos nuevos.
+      recibe pedidos nuevos. Si tenía un pedido asignado que todavía no retiró, se le quita y se reasigna
+      (v0.3.0): desde ese momento `GET /repartidores/me/asignacion` le responde sin pedido.
     - Cuando llega un pedido pagado (evento `pedido.confirmado.v1`, ver `contracts/events/despacho.asyncapi.yaml`) se busca
       al repartidor **libre y conectado más cercano** al punto de retiro (`GEOSEARCH`, radio de 5 km). El punto de
       retiro es la ubicación del comercio si la cargó (`PUT /comercios/me/ubicacion`); si no, la dirección de entrega.

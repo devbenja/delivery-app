@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 13,
   "phase_title": "Fase 13 — Historial y listas de pedidos (Paginación por cursor)",
-  "last_updated": "2026-12-07T01:36:19Z",
+  "last_updated": "2026-12-07T02:50:19Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Mis pedidos, historial y resumen del día",
+      "current_task": "Reasignar pedidos de repartidores desconectados",
       "status_label": "Listo",
-      "dialog_bubble": "Página 1 o página 500: el índice tarda lo mismo."
+      "dialog_bubble": "Si no llegó a buscarlo, se lo pasamos al siguiente."
     }
   },
   "tasks": [
@@ -734,6 +734,13 @@
       "title": "ADR-008 y prueba de punta a punta con el stack completo",
       "phase": 13,
       "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-102",
+      "title": "Bug: pedidos trabados con repartidores desconectados → despacho los reasigna (ADR-009)",
+      "phase": 13,
+      "assignee": "agente_2",
       "status": "done"
     },
     {
