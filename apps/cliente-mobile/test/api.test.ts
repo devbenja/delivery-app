@@ -65,6 +65,14 @@ describe('api del cliente: hacer un pedido (saga)', () => {
     expect(f.mock.calls[0][0]).toBe(`${BASE}/comercios/c/productos`);
   });
 
+  it('Fase 17: buscarProductos hace GET /productos/buscar con el texto codificado y devuelve la lista', async () => {
+    const encontrado = { id: 'p', comercio_id: 'c', nombre: 'Vigorón', relevancia: 1 };
+    const f = capturar(200, { q: 'vigorón & más', productos: [encontrado] });
+
+    expect(await crearApi('t', BASE).buscarProductos('vigorón & más')).toEqual([encontrado]);
+    expect(f.mock.calls[0][0]).toBe(`${BASE}/productos/buscar?q=vigor%C3%B3n%20%26%20m%C3%A1s&limite=20`);
+  });
+
   it('Fase 14: horarios es GET público; cotizarEnvio hace POST con comercio y destino', async () => {
     let f = capturar(200, { zona_horaria: 'America/Managua', ahora: '2026-12-07T18:00:00Z', comercios: [] });
     expect(await crearApi('t', BASE).horarios()).toEqual([]);

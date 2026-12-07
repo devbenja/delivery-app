@@ -6,6 +6,7 @@ App de React Native (Expo) donde el cliente **elige un comercio, arma el carrito
 
 ```text
 GET  /api/comercios                    → dónde se puede pedir
+GET  /api/productos/buscar?q=…         → (Fase 17) un plato en todos los comercios
 GET  /api/comercios/{id}/productos     → menú en córdobas (C$)
 POST /api/pedidos                      → CREADO: el catálogo reserva el stock
 GET  /api/pedidos/{id}  (cada 1 s)     → PENDIENTE_PAGO (a pagar) o CANCELADO (con el motivo)
@@ -13,6 +14,7 @@ POST /api/pagos  + Idempotency-Key     → APROBADO → el pedido pasa a CONFIRM
 POST /api/pedidos/{id}/cancelar        → antes de pagar; el stock vuelve al menú
 ```
 
+- **Buscador** (`src/busqueda.ts`, Fase 17): desde 2 letras busca productos en todos los comercios (300 ms después de la última tecla), tolerando tildes y errores. Agrupa los resultados por comercio y, al tocar uno, abre el menú con ese producto arriba ("Lo que buscaste").
 - **Carrito** (`src/carrito.ts`): lógica pura e inmutable; no deja pasar del stock ni de 99 unidades por producto. Los precios igual los verifica el catálogo al reservar.
 - **Pago** (`src/pedido-flujo.ts`, `IntentoDePago`): una Idempotency-Key por intento. Si no llega respuesta y se toca "Pagar" de nuevo, se manda la misma clave y no se cobra dos veces; con otra tarjeta, otra clave. Una tarjeta rechazada **no** cancela el pedido: se puede probar otra.
 - **Entrega**: por ahora se elige uno de los barrios de Managua de `BARRIOS_MANAGUA` y una referencia opcional.

@@ -173,6 +173,18 @@ Después entra a http://localhost:5174:
 - **Mensajes fallidos:** lo que ningún servicio pudo procesar, con el motivo. Para ver uno, publica un mensaje roto desde el panel de RabbitMQ (http://localhost:15672, usuario `guest`): *Queues* → `despacho.pedidos` → *Publish message* con un payload que no sea JSON. Aparece en el panel con el motivo **JSON inválido**. Descártalo con una nota.
 - **Auditoría:** cada reprocesar o descartar queda anotado con quién, cuándo y por qué. Ni siquiera la base deja borrarlo.
 
+## 6. Buscar un plato en todos los comercios
+
+En la app del cliente (http://localhost:8082), escribe en "Buscar comercio o comida":
+
+- `vigoron` (sin tilde) → encuentra "Vigorón".
+- `NACATMAL` (en mayúsculas y mal escrito) → encuentra "Nacatamal".
+- `gayo pinto` → encuentra "Gallo pinto con carne asada".
+
+Los resultados aparecen agrupados por comercio, con su estado abierto o cerrado. Toca un producto: se abre el menú de ese comercio con el producto arriba, en "Lo que buscaste", listo para sumarlo al carrito.
+
+También se puede probar directo contra el gateway: http://localhost:3000/api/productos/buscar?q=vigoron
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.

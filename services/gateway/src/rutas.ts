@@ -89,6 +89,8 @@ export const RUTAS: Ruta[] = [
   { metodo: 'GET', patron: /^\/api\/comercios\/horarios$/, servicio: 'catalogo', destino: () => '/comercios/horarios', acceso: 'publica' },
   { metodo: 'GET', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
+  // Búsqueda en todos los comercios (Fase 17): pública. El query string (?q=...&limite=...) viaja tal cual y lo valida catálogo.
+  { metodo: 'GET', patron: /^\/api\/productos\/buscar$/, servicio: 'catalogo', destino: () => '/productos/buscar', acceso: 'publica' },
   { metodo: 'POST', patron: /^\/api\/productos$/, servicio: 'catalogo', destino: () => '/productos', acceso: ['COMERCIO'] },
   {
     metodo: 'PATCH',

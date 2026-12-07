@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.13.0
+  version: 0.14.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -31,6 +31,7 @@ info:
     | `GET  /api/comercios/{id}/productos` | catalogo | `GET  /comercios/{id}/productos` | Pública (menú) |
     | `GET  /api/comercios/horarios` | catalogo | `GET  /comercios/horarios` | Pública: quién está abierto (v0.11.0) |
     | `GET  /api/comercios/me/horario`, `PUT /api/comercios/me/horario` | catalogo | `GET`, `PUT /comercios/me/horario` | Solo rol `COMERCIO` (v0.11.0) |
+    | `GET  /api/productos/buscar?q=…` | catalogo    | `GET  /productos/buscar` | Pública: busca en todos los comercios (v0.14.0) |
     | `POST /api/productos`       | catalogo         | `POST /productos`       | Solo rol `COMERCIO`        |
     | `PATCH /api/productos/{id}` | catalogo         | `PATCH /productos/{id}` | Solo rol `COMERCIO`        |
     | `DELETE /api/productos/{id}`| catalogo         | `DELETE /productos/{id}`| Solo rol `COMERCIO`        |
@@ -495,6 +496,45 @@ paths:
             application/json:
               schema:
                 $ref: './catalogo.openapi.yaml#/components/schemas/Menu'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/productos/buscar:
+    get:
+      operationId: gatewayBuscarProductos
+      summary: Buscar productos en todos los comercios (→ catalogo, público, v0.14.0)
+      description: |
+        Sin token. El query string (`q`, `limite`) viaja tal cual y lo valida catálogo. Tolera tildes, mayúsculas
+        y errores de tipeo; los resultados vienen ordenados por relevancia (catalogo v0.3.0).
+      tags: [catalogo]
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 80
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Resultados, del más relevante al menos relevante
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/ResultadoBusqueda'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
         '502':

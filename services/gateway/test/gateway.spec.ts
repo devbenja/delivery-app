@@ -333,6 +333,18 @@ describe('API Gateway', () => {
       expect(usuarios.recibidas).toHaveLength(0);
     });
 
+    it('GET /api/productos/buscar → catalogo GET /productos/buscar, sin token y con el query string intacto (Fase 17)', async () => {
+      catalogo.responder({ status: 200, body: { q: 'vigorón', productos: [] } });
+      const query = '?q=vigor%C3%B3n&limite=5';
+
+      const res = await http().get(`/api/productos/buscar${query}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ q: 'vigorón', productos: [] });
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'GET', url: `/productos/buscar${query}` });
+      expect(catalogo.recibidas[0].headers.authorization).toBeUndefined();
+    });
+
     it('POST /api/productos → catalogo POST /productos como COMERCIO, y Location con /api', async () => {
       const { token } = await tokenDe('COMERCIO');
       catalogo.responder({ status: 201, headers: { location: '/productos/pr-1' }, body: { id: 'pr-1' } });

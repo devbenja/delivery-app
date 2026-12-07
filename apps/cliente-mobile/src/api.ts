@@ -151,6 +151,17 @@ export interface CotizacionEnvio {
   cotizacion: string;
 }
 
+/** Un resultado de la búsqueda (GET /productos/buscar, catálogo v0.3.0): un producto de cualquier comercio. */
+export interface ProductoEncontrado extends ProductoMenu {
+  comercio_id: string;
+  descripcion: string | null;
+  /** De 0 a 1: cuánto se parece a lo buscado. Ya vienen ordenados de mayor a menor. */
+  relevancia: number;
+}
+
+/** Cuántos resultados trae la búsqueda. */
+export const RESULTADOS_BUSQUEDA = 20;
+
 /** Un comercio con horario cargado (GET /comercios/horarios, catálogo v0.2.0). */
 export interface HorarioDeComercio {
   comercio_id: string;
@@ -227,6 +238,9 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
     seguimiento: (pedidoId: string) => pedir<SeguimientoInicial>(`/pedidos/${id(pedidoId)}/seguimiento`),
     comercios: async () => (await pedir<{ comercios: Comercio[] }>('/comercios')).comercios,
     menu: async (comercioId: string) => (await pedir<{ productos: ProductoMenu[] }>(`/comercios/${id(comercioId)}/productos`)).productos,
+    /** Busca en los productos de todos los comercios (Fase 17): tolera tildes y errores de tipeo. */
+    buscarProductos: async (q: string) =>
+      (await pedir<{ productos: ProductoEncontrado[] }>(`/productos/buscar?q=${encodeURIComponent(q)}&limite=${RESULTADOS_BUSQUEDA}`)).productos,
     horarios: async () => (await pedir<{ comercios: HorarioDeComercio[] }>('/comercios/horarios')).comercios,
     cotizarEnvio: (comercioId: string, destino: { lat: number; lng: number }) =>
       pedir<CotizacionEnvio>('/cotizaciones/envio', { method: 'POST', body: { comercio_id: comercioId, destino } }),

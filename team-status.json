@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 16,
-  "phase_title": "Fase 16 — Panel de administración (La torre de control)",
-  "last_updated": "2026-12-07T07:30:08.427Z",
+  "current_phase": 17,
+  "phase_title": "Fase 17 — Búsqueda de productos en toda la plataforma",
+  "last_updated": "2026-12-07T09:20:07.689Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 16: probar la torre de control",
+      "current_task": "Checkpoint de la Fase 17: buscar vigoron sin tilde",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Quién reprocesó ese mensaje? Está en el acta."
+      "dialog_bubble": "¡Encontró el nacatamal mal escrito!"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "ADR-012 y explicación de la Fase 16",
+      "current_task": "ADR-013 y explicación de la Fase 17",
       "status_label": "Explicando",
-      "dialog_bubble": "Cada llave abre solo sus puertas."
+      "dialog_bubble": "Como el índice al final de un libro."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Torre de control lista",
+      "current_task": "Buscador listo",
       "status_label": "Listo",
-      "dialog_bubble": "Las cartas sin destino ya traen su nota."
+      "dialog_bubble": "Trigramas indexados."
     }
   },
   "tasks": [
@@ -923,13 +923,69 @@
       "title": "Checkpoint: explicación de la Fase 16 y decidir si pasar a la Fase 17",
       "phase": 16,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-128",
+      "title": "Concepto: el índice alfabético del final de un libro (índice de búsqueda de texto)",
+      "phase": 17,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-129",
+      "title": "Contratos: catalogo v0.3.0 (GET /productos/buscar) y gateway v0.14.0",
+      "phase": 17,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-130",
+      "title": "Tests de búsqueda: tildes, errores de tipeo, relevancia y validación",
+      "phase": 17,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-131",
+      "title": "catalogo: unaccent + pg_trgm, índices GIN y búsqueda por relevancia",
+      "phase": 17,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-132",
+      "title": "gateway: ruta pública /api/productos/buscar",
+      "phase": 17,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-133",
+      "title": "cliente-mobile: buscador con resultados agrupados por comercio",
+      "phase": 17,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-134",
+      "title": "ADR-013, guía y tablero",
+      "phase": 17,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-135",
+      "title": "Checkpoint: explicación de la Fase 17 y decidir si pasar a la Fase 18",
+      "phase": 17,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Primer ADMIN creado por comando local, panel admin-web con métricas, pedidos, mapa y comercios, DLQ con motivo que se reprocesan o descartan una sola vez, y auditoría que la base no deja modificar.",
-    "condition_pedagogic": "Entender por qué RBAC es como las llaves distintas de un edificio, y por qué las acciones de mayor privilegio se registran en un libro de actas.",
+    "condition_technical": "GET /productos/buscar tolera tildes, mayúsculas y errores de tipeo con unaccent + pg_trgm e índices GIN, ordena por relevancia, y la app del cliente muestra los resultados agrupados por comercio.",
+    "condition_pedagogic": "Entender por qué un índice de búsqueda es como el índice alfabético al final de un libro, y cuándo valdría la pena un motor externo.",
     "passed": false,
-    "phase": 16
+    "phase": 17
   }
 }

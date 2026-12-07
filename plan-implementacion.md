@@ -336,9 +336,9 @@
 
 **Objetivo:** Que el cliente encuentre "nacatamal" o "vigorón" en todos los comercios a la vez, aunque escriba sin tildes o con errores.
 
-- [ ] Concepto explicado: *¿Qué es un índice de búsqueda de texto y por qué es como el índice alfabético al final de un libro?*
-- [ ] Búsqueda en `catalogo` con PostgreSQL (`unaccent` y similitud con `pg_trgm`), ordenada por relevancia.
-- [ ] Resultados agrupados por comercio en la app del cliente, con acceso directo al producto.
+- [x] Concepto explicado: *¿Qué es un índice de búsqueda de texto y por qué es como el índice alfabético al final de un libro?*
+- [x] Búsqueda en `catalogo` con PostgreSQL (`unaccent` y similitud con `pg_trgm`), ordenada por relevancia.
+- [x] Resultados agrupados por comercio en la app del cliente, con acceso directo al producto.
 
 > **¿Qué aprenderás en esta fase?**
 > Búsqueda tolerante a errores sin sumar un motor externo, y cuándo sí valdría la pena uno.

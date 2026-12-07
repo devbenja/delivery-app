@@ -2,7 +2,8 @@
 // Cada paso de la saga lo decide el backend; la app solo mira el estado del pedido y muestra la pantalla que toca.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type ManejoDeSesion, type Pago, type Pedido, type Usuario } from './api';
+import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type ManejoDeSesion, type Pago, type Pedido, type ProductoEncontrado, type Usuario } from './api';
+import { agruparPorComercio, debeBuscar, ESPERA_BUSQUEDA_MS, separarDestacado, textoABuscar } from './busqueda';
 import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
 import { carritoParaRepetir } from './mis-pedidos';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
@@ -47,7 +48,8 @@ export function Inicio({
 }: {
   usuario: Usuario;
   api: Api;
-  alElegirComercio: (c: Comercio) => void;
+  /** `productoId`: el producto que se eligió en la búsqueda (Fase 17), para mostrarlo arriba del menú. */
+  alElegirComercio: (c: Comercio, productoId?: string) => void;
   alSeguir: (pedidoId: string) => void;
   alMisPedidos: () => void;
   alSalir: () => void;
@@ -60,7 +62,29 @@ export function Inicio({
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [numero, setNumero] = useState('');
+  /** Resultados de la búsqueda de productos (Fase 17): `null` si no se buscó; 'error' si falló. */
+  const [encontrados, setEncontrados] = useState<ProductoEncontrado[] | 'error' | null>(null);
   const valido = UUID.test(numero.trim());
+
+  // Se busca cuando el cliente deja de escribir (no en cada tecla). Si escribe otra cosa antes de que llegue la
+  // respuesta, la vieja se ignora: nunca se muestran resultados de un texto que ya no está en el campo.
+  useEffect(() => {
+    if (!debeBuscar(busqueda)) {
+      setEncontrados(null);
+      return;
+    }
+    let vigente = true;
+    const timer = setTimeout(() => {
+      api
+        .buscarProductos(textoABuscar(busqueda))
+        .then((lista) => vigente && setEncontrados(lista))
+        .catch(() => vigente && setEncontrados('error'));
+    }, ESPERA_BUSQUEDA_MS);
+    return () => {
+      vigente = false;
+      clearTimeout(timer);
+    };
+  }, [api, busqueda]);
 
   useEffect(() => {
     api
@@ -76,6 +100,8 @@ export function Inicio({
   const filtro = normalizar(busqueda.trim());
   const visibles = (comercios ?? []).filter((c) => !filtro || normalizar(c.nombre).includes(filtro));
   const nombre = usuario.nombre.split(' ')[0];
+  const grupos = Array.isArray(encontrados) && comercios ? agruparPorComercio(encontrados, comercios) : [];
+  const buscandoProductos = debeBuscar(busqueda);
 
   return (
     <ScrollView contentContainerStyle={e.pantalla}>
@@ -98,7 +124,52 @@ export function Inicio({
         <Text style={texto.tituloXl}>¿Qué se te antoja hoy?</Text>
       </View>
 
-      <Campo value={busqueda} onChangeText={setBusqueda} placeholder="🔍  Buscar comercio" accessibilityLabel="Buscar comercio" style={{ backgroundColor: color.tinta100, borderColor: color.tinta100 }} />
+      <Campo value={busqueda} onChangeText={setBusqueda} placeholder="🔍  Buscar comercio o comida" accessibilityLabel="Buscar comercio o comida" style={{ backgroundColor: color.tinta100, borderColor: color.tinta100 }} />
+
+      {buscandoProductos && (
+        <View style={{ gap: espacio.md }} aria-label="Productos encontrados">
+          <Text style={texto.tituloLg}>Productos</Text>
+          {encontrados === 'error' && <Mensaje texto="No se pudo buscar. Prueba de nuevo." />}
+          {encontrados === null && <View style={[s.esqueleto, { height: 84 }]} />}
+          {Array.isArray(encontrados) && grupos.length === 0 && <Text style={texto.pequeno}>Ningún producto coincide con “{busqueda.trim()}”.</Text>}
+          {grupos.map(({ comercio: c, productos }) => {
+            const apertura = horarios ? estadoDeApertura(horarios.get(c.id)) : null;
+            return (
+              <Tarjeta key={c.id}>
+                <View style={e.entre}>
+                  <View style={[e.fila, { flex: 1 }]}>
+                    <View style={[s.iconoCirculo, { backgroundColor: tonoDe(c.nombre) }]}>
+                      <Text style={{ fontSize: 20 }}>{iconoComercio(c.nombre)}</Text>
+                    </View>
+                    <Text style={[texto.tituloMd, { flex: 1 }]}>{c.nombre}</Text>
+                  </View>
+                  {apertura && <InsigniaApertura apertura={apertura} />}
+                </View>
+                {productos.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => alElegirComercio(c, p.id)}
+                    accessibilityRole="button"
+                    aria-label={`${p.nombre} en ${c.nombre}, ${formatearPrecio(p.precio_centavos)}${p.disponible ? '' : ' (agotado)'}`}
+                    style={({ pressed }) => [e.fila, s.encontrado, !p.disponible && { opacity: 0.55 }, pressed && { backgroundColor: color.tinta100 }]}
+                  >
+                    <Ficha nombre={p.nombre} tamano={44} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
+                      {p.descripcion && (
+                        <Text style={texto.pequeno} numberOfLines={1}>
+                          {p.descripcion}
+                        </Text>
+                      )}
+                    </View>
+                    {p.disponible ? <Text style={[texto.cuerpo, numeros, { color: color.tinta900 }]}>{formatearPrecio(p.precio_centavos)}</Text> : <Insignia texto="Agotado" />}
+                  </Pressable>
+                ))}
+              </Tarjeta>
+            );
+          })}
+        </View>
+      )}
 
       <View style={s.banner}>
         <View style={{ flex: 1, gap: 6 }}>
@@ -110,15 +181,18 @@ export function Inicio({
         </Text>
       </View>
 
-      <View style={e.entre}>
-        <Text style={texto.tituloLg}>Comercios en Managua</Text>
-        {comercios && <Text style={texto.pequeno}>{visibles.length}</Text>}
-      </View>
+      {/* Si se encontraron productos pero ningún comercio por su nombre, la lista vacía de comercios no aporta nada. */}
+      {!(buscandoProductos && grupos.length > 0 && visibles.length === 0) && (
+        <View style={e.entre}>
+          <Text style={texto.tituloLg}>Comercios en Managua</Text>
+          {comercios && <Text style={texto.pequeno}>{visibles.length}</Text>}
+        </View>
+      )}
 
       {error && <Mensaje texto={error} />}
       {comercios === null && !error && [0, 1].map((i) => <View key={i} style={s.esqueleto} />)}
       {comercios?.length === 0 && <Text style={texto.pequeno}>Todavía no hay comercios.</Text>}
-      {comercios && comercios.length > 0 && visibles.length === 0 && <Text style={texto.pequeno}>Ningún comercio coincide con “{busqueda}”.</Text>}
+      {comercios && comercios.length > 0 && visibles.length === 0 && !(buscandoProductos && grupos.length > 0) && <Text style={texto.pequeno}>Ningún comercio coincide con “{busqueda}”.</Text>}
 
       {visibles.map((c) => {
         const apertura = horarios ? estadoDeApertura(horarios.get(c.id)) : null;
@@ -179,6 +253,7 @@ export function Menu({
   api,
   comercio,
   repetir,
+  destacado,
   alPedir,
   alVolver,
   alVencer,
@@ -188,6 +263,8 @@ export function Menu({
   comercio: Comercio;
   /** "Volver a pedir" (Fase 13): el carrito arranca con lo de este pedido, ajustado al menú de hoy. */
   repetir?: Pedido;
+  /** (Fase 17) El producto que el cliente eligió en la búsqueda: se muestra arriba, resaltado. */
+  destacado?: string;
   alPedir: (pedidoId: string) => void;
   alVolver: () => void;
   alVencer: () => void;
@@ -295,6 +372,7 @@ export function Menu({
   const envio = cotizacion.estado === 'lista' ? cotizacion.c : null;
   const totalConEnvio = formatearPrecio(totalCentavos(carrito) + (envio?.costo_envio_centavos ?? 0));
   const cerrado = apertura?.abierto === false;
+  const lista = separarDestacado(productos ?? [], destacado);
 
   if (paso === 'carrito') {
     return (
@@ -410,20 +488,14 @@ export function Menu({
           {error && <Mensaje texto={error} />}
           {productos === null && !error && [0, 1, 2].map((i) => <View key={i} style={[s.esqueleto, { height: 84 }]} />)}
           {productos?.length === 0 && <Text style={texto.pequeno}>Este comercio todavía no cargó productos.</Text>}
-          {productos?.map((p) => (
-            <View key={p.id} style={[s.producto, !p.disponible && { opacity: 0.55 }]}>
-              <Ficha nombre={p.nombre} tamano={64} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
-                <Text style={[texto.cuerpo, numeros, { color: color.tinta900 }]}>{formatearPrecio(p.precio_centavos)}</Text>
-                {!p.disponible ? (
-                  <Insignia texto="Agotado" />
-                ) : p.stock <= 5 ? (
-                  <Text style={[texto.pequeno, { color: color.aviso500 }]}>¡Quedan {p.stock}!</Text>
-                ) : null}
-              </View>
-              <Contador producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
+          {lista.destacado && (
+            <View style={{ gap: espacio.sm }} aria-label="Lo que buscaste">
+              <Text style={[texto.micro, { color: color.marca600 }]}>LO QUE BUSCASTE</Text>
+              <ProductoDelMenu producto={lista.destacado} carrito={carrito} alSumar={sumar} alRestar={restar} resaltado />
             </View>
+          )}
+          {lista.resto.map((p) => (
+            <ProductoDelMenu key={p.id} producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
           ))}
         </View>
       </ScrollView>
@@ -439,6 +511,37 @@ export function Menu({
           </Pressable>
         </View>
       )}
+    </View>
+  );
+}
+
+/** Un producto del menú: nombre, precio, cuánto queda, y los botones para sumarlo o quitarlo del carrito. */
+function ProductoDelMenu({
+  producto: p,
+  carrito,
+  alSumar,
+  alRestar,
+  resaltado = false,
+}: {
+  producto: ProductoMenu;
+  carrito: Carrito;
+  alSumar: (p: ProductoMenu) => void;
+  alRestar: (p: ProductoMenu) => void;
+  resaltado?: boolean;
+}) {
+  return (
+    <View style={[s.producto, resaltado && s.productoResaltado, !p.disponible && { opacity: 0.55 }]}>
+      <Ficha nombre={p.nombre} tamano={64} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
+        <Text style={[texto.cuerpo, numeros, { color: color.tinta900 }]}>{formatearPrecio(p.precio_centavos)}</Text>
+        {!p.disponible ? (
+          <Insignia texto="Agotado" />
+        ) : p.stock <= 5 ? (
+          <Text style={[texto.pequeno, { color: color.aviso500 }]}>¡Quedan {p.stock}!</Text>
+        ) : null}
+      </View>
+      <Contador producto={p} carrito={carrito} alSumar={alSumar} alRestar={alRestar} />
     </View>
   );
 }
@@ -762,6 +865,9 @@ const s = StyleSheet.create({
     borderColor: color.tinta200,
     ...sombra.md,
   },
+  // Fase 17: el producto elegido en la búsqueda, arriba del menú.
+  productoResaltado: { borderColor: color.marca500, borderWidth: 2, backgroundColor: color.marca50 },
+  encontrado: { paddingVertical: espacio.sm, borderRadius: radio.md },
   producto: {
     flexDirection: 'row',
     alignItems: 'center',

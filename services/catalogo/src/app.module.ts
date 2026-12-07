@@ -9,6 +9,8 @@ import {
   VerificadorJwt,
 } from '@delivery/shared';
 import { MenuCache } from './cache/menu-cache';
+import { BusquedaController } from './busqueda/busqueda.controller';
+import { BusquedaService } from './busqueda/busqueda.service';
 import { APP_CONFIG, AppConfig } from './config';
 import { HorarioController } from './horario/horario.controller';
 import { HorarioService } from './horario/horario.service';
@@ -24,12 +26,13 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [ProductosController, HorarioController],
+      controllers: [ProductosController, BusquedaController, HorarioController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         PrismaService,
         MenuCache,
         ProductosService,
+        BusquedaService,
         HorarioService,
         StockService,
         JwtAuthGuard,

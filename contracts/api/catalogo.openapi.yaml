@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Servicio de Catálogo
-  version: 0.2.0
+  version: 0.3.0
   description: |
-    API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock y su horario (v0.2.0).
+    API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock, su horario (v0.2.0)
+    y la búsqueda de productos en toda la plataforma (v0.3.0).
 
     Convenciones (iguales a pedidos):
     - Los montos son **enteros en centavos** (`1250` = 12,50).
@@ -18,6 +19,7 @@ info:
     | `POST /productos` | 401 | 403 | ✅ siempre a su nombre (`comercio_id` = `sub` del token) |
     | `PATCH` / `DELETE /productos/{productoId}` | 401 | 403 | ✅ solo los suyos; uno ajeno → 404 |
     | `GET /comercios/horarios` (v0.2.0) | ✅ | ✅ | ✅ |
+    | `GET /productos/buscar` (v0.3.0) | ✅ | ✅ | ✅ |
     | `GET` / `PUT /comercios/me/horario` (v0.2.0) | 401 | 403 | ✅ el suyo |
 
     El `comercio_id` de un producto **nunca viaja en el cuerpo**: sale del token. Así no hay forma de
@@ -53,6 +55,19 @@ info:
     Catálogo usa el horario en la saga: un `pedido.creado.v1` de un comercio cerrado se rechaza con
     `COMERCIO_CERRADO` (contracts/events/catalogo.asyncapi.yaml).
 
+    ## Búsqueda en toda la plataforma (v0.3.0, docs/adr/013-busqueda-de-productos.md)
+
+    `GET /productos/buscar?q=…` busca en los productos de **todos** los comercios a la vez, y es tolerante:
+
+    - **Sin tildes ni mayúsculas:** compara el texto normalizado (`unaccent` + minúsculas). "vigoron" encuentra "Vigorón".
+    - **Con errores de tipeo:** compara por trigramas (`pg_trgm`). "nacatmal" encuentra "Nacatamal".
+    - **Por una parte de la palabra:** "catam" encuentra "Nacatamal".
+    - Busca en el nombre y en la descripción, y el nombre pesa más.
+
+    Los resultados vienen **ordenados por relevancia** (de 0 a 1; más alto es mejor) y sin agrupar: la app los
+    agrupa por comercio. Incluye los productos sin stock (`disponible: false`). La búsqueda no pasa por la caché
+    de Redis: cada texto buscado es distinto y una copia casi nunca se volvería a usar.
+
 servers:
   - url: http://localhost:3003
     description: Desarrollo local
@@ -61,6 +76,7 @@ tags:
   - name: menu
   - name: productos
   - name: horario
+  - name: busqueda
 
 paths:
   /comercios/{comercioId}/productos:
@@ -103,6 +119,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListaHorarios'
+
+  /productos/buscar:
+    get:
+      operationId: buscarProductos
+      summary: Buscar productos en todos los comercios (público, v0.3.0)
+      description: |
+        Busca `q` en el nombre y la descripción de los productos de todos los comercios, sin importar tildes,
+        mayúsculas ni pequeños errores de tipeo. Sin coincidencias → lista vacía.
+
+        Un producto coincide si:
+        - el texto normalizado de `q` aparece dentro de su nombre o su descripción normalizados, o
+        - alguna parte de su nombre o su descripción comparte al menos el 40 % de los trigramas de `q`
+          (`word_similarity` ≥ 0,4).
+
+        Orden: `relevancia` descendente; a igual relevancia, primero el nombre más parecido a `q` entero, y
+        después por nombre y por id (el orden es estable).
+      tags: [busqueda]
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Qué buscar. Se ignoran los espacios al principio y al final.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 80
+          example: vigoron
+        - name: limite
+          in: query
+          required: false
+          description: Cuántos resultados, como máximo.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Resultados, del más relevante al menos relevante
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoBusqueda'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
 
   /comercios/me/horario:
     get:
@@ -318,6 +380,36 @@ components:
         actualizado_en:
           type: string
           format: date-time
+
+    ResultadoBusqueda:
+      type: object
+      required: [q, productos]
+      properties:
+        q:
+          type: string
+          description: El texto buscado, sin los espacios de los extremos.
+          example: vigoron
+        productos:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ProductoEncontrado'
+
+    ProductoEncontrado:
+      description: Un producto, con cuánto se parece a lo buscado.
+      allOf:
+        - $ref: '#/components/schemas/Producto'
+        - type: object
+          required: [relevancia]
+          properties:
+            relevancia:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: |
+                1 = lo buscado aparece entero en el nombre. Una coincidencia en la descripción vale como
+                mucho 0,6. Redondeada a 3 decimales.
+              example: 1
 
     CrearProductoRequest:
       type: object

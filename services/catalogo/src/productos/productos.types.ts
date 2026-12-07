@@ -27,3 +27,13 @@ export interface CrearProductoDto {
 }
 
 export type ActualizarProductoDto = Partial<Omit<CrearProductoDto, 'descripcion'>> & { descripcion?: string | null };
+
+/** (v0.3.0) Un resultado de la búsqueda: el producto y cuánto se parece a lo buscado (0 a 1). */
+export interface ProductoEncontradoDto extends ProductoDto {
+  relevancia: number;
+}
+
+export interface ResultadoBusquedaDto {
+  q: string;
+  productos: ProductoEncontradoDto[];
+}

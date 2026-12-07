@@ -13,7 +13,7 @@ import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
 
 /** Dónde está el cliente: el inicio, sus pedidos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
-type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
+type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido; destacado?: string } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
 
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
@@ -145,7 +145,7 @@ function Cliente({
         <Inicio
           usuario={sesion.usuario}
           api={api}
-          alElegirComercio={(comercio) => irA({ tipo: 'menu', comercio })}
+          alElegirComercio={(comercio, destacado) => irA({ tipo: 'menu', comercio, destacado })}
           alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
           alMisPedidos={() => irA({ tipo: 'mis-pedidos' })}
           alSalir={alSalir}
@@ -163,7 +163,7 @@ function Cliente({
         />
       );
     case 'menu':
-      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
+      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} destacado={vista.destacado} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
     case 'pedido':
       return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId })} alVolver={inicio} alVencer={alVencer} />;
     case 'seguimiento':
