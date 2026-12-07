@@ -35,6 +35,22 @@ export interface PedidoEnCurso {
 /** Lo que el comercio puede hacer con un pedido: cada una es un paso de la máquina de estados. */
 export type AccionPedido = 'aceptar' | 'rechazar' | 'listo';
 
+/** Una página del historial: `siguiente_cursor` es el marcapáginas (opaco) para pedir la siguiente; null = no hay más. */
+export interface PaginaPedidos {
+  pedidos: PedidoEnCurso[];
+  siguiente_cursor: string | null;
+}
+
+/** El resumen del día del comercio (hora de Managua). */
+export interface ResumenDelDia {
+  fecha: string;
+  moneda: string;
+  entregados: number;
+  total_vendido_centavos: number;
+  en_curso: number;
+  rechazados: number;
+}
+
 export interface LoginRespuesta {
   access_token: string;
   usuario: Usuario;
@@ -92,6 +108,14 @@ export function crearApi(token: string) {
     avisosNoLeidos: () => pedir<{ notificaciones: Aviso[]; no_leidas: number }>('GET', '/api/notificaciones?estado=no_leidas'),
     marcarLeido: (id: string) => pedir<void>('PUT', `/api/notificaciones/${encodeURIComponent(id)}/leida`),
     pedidosActivos: () => pedir<{ pedidos: PedidoEnCurso[] }>('GET', '/api/pedidos/activos').then((r) => r.pedidos),
+    historial: ({ estado, cursor, limite }: { estado?: string[]; cursor?: string | null; limite?: number } = {}) => {
+      const q = new URLSearchParams();
+      if (estado?.length) q.set('estado', estado.join(','));
+      if (limite) q.set('limite', String(limite));
+      if (cursor) q.set('cursor', cursor);
+      return pedir<PaginaPedidos>('GET', `/api/pedidos?${q.toString()}`);
+    },
+    resumenDelDia: () => pedir<ResumenDelDia>('GET', '/api/pedidos/resumen'),
     accionPedido: (id: string, accion: AccionPedido) => pedir<PedidoEnCurso>('POST', `/api/pedidos/${encodeURIComponent(id)}/${accion}`),
   };
 }

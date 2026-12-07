@@ -5,6 +5,7 @@ import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { aPedidoDto, datosDelPedido, sobrePedidoCreado } from './pedidos.mapper';
+import { codificarCursor, type Marcapaginas } from './cursor';
 import { anterioresA, origenesDe, puedePasar } from './maquina-estados';
 import {
   CrearPedidoDto,
@@ -13,7 +14,9 @@ import {
   PEDIDO_CONFIRMADO_V1,
   PEDIDO_CREADO_V1,
   PEDIDO_LISTO_V1,
+  PaginaPedidosDto,
   PedidoDto,
+  ResumenDelDiaDto,
 } from './pedidos.types';
 
 const MAX_INT_POSTGRES = 2_147_483_647;
@@ -22,6 +25,28 @@ const CANCELABLE: EstadoPedido[] = ['CREADO', 'PENDIENTE_PAGO'];
 /** Pagados y todavía sin entregar: los que el comercio tiene "en la cocina" (GET /pedidos/activos). */
 const ACTIVOS: EstadoPedido[] = ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'];
 const MAX_ACTIVOS = 100;
+
+/**
+ * Managua está en UTC−6 todo el año (Nicaragua no usa horario de verano): el día local empieza a las 06:00 UTC.
+ * Ver docs/adr/003-mercado-inicial-managua.md.
+ */
+export const ZONA_HORARIA = 'America/Managua';
+const DESFASE_MANAGUA_MS = 6 * 3_600_000;
+const DIA_MS = 24 * 3_600_000;
+
+/** "Hoy" en Managua, como AAAA-MM-DD. */
+export const hoyEnManagua = (ahora = Date.now()): string => new Date(ahora - DESFASE_MANAGUA_MS).toISOString().slice(0, 10);
+
+/** Quién pide el historial: el cliente ve los suyos; el comercio, los de su negocio que se llegaron a pagar. */
+export type Solicitante = { rol: 'CLIENTE' | 'COMERCIO'; id: string };
+
+export interface FiltrosHistorial {
+  estados?: EstadoPedido[];
+  desde?: Date;
+  hasta?: Date;
+  limite: number;
+  cursor?: Marcapaginas;
+}
 
 /**
  * Lo que puede hacer el comercio con un pedido de su negocio. Es más estricto que la tabla de la máquina
@@ -150,6 +175,71 @@ export class PedidosService {
       include: { items: true },
     });
     return pedidos.map(aPedidoDto);
+  }
+
+  // ───────────────────────── Historial (Fase 13) ─────────────────────────
+
+  /**
+   * Una página del historial, del más nuevo al más viejo. Se pide un pedido de más (`limite + 1`) para saber si
+   * hay otra página sin contar todo: si vino, la página termina en el anterior y ese es el marcapáginas.
+   */
+  async historial(quien: Solicitante, f: FiltrosHistorial): Promise<PaginaPedidosDto> {
+    const condiciones: Prisma.PedidoWhereInput[] = [];
+    if (quien.rol === 'CLIENTE') condiciones.push({ clienteId: quien.id });
+    else {
+      // Al comercio solo le llegan los pedidos pagados: los cancelados antes del pago nunca los vio.
+      condiciones.push({ comercioId: quien.id });
+      condiciones.push({ OR: [{ estado: { in: [...ACTIVOS, 'ENTREGADO'] } }, { estado: 'CANCELADO', motivoCancelacion: 'RECHAZADO_POR_COMERCIO' }] });
+    }
+    if (f.estados) condiciones.push({ estado: { in: f.estados } });
+    if (f.desde || f.hasta) condiciones.push({ creadoEn: { gte: f.desde, lt: f.hasta } });
+    if (f.cursor) {
+      // "Después del marcapáginas" en el orden (creado_en DESC, id DESC): más viejo, o igual de viejo con id menor.
+      const { creadoEn, id } = f.cursor;
+      condiciones.push({ OR: [{ creadoEn: { lt: creadoEn } }, { creadoEn, id: { lt: id } }] });
+    }
+
+    const filas = await this.prisma.pedido.findMany({
+      where: { AND: condiciones },
+      orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }],
+      take: f.limite + 1,
+      include: { items: true },
+    });
+    const pagina = filas.slice(0, f.limite);
+    const hayMas = filas.length > f.limite;
+    const ultimo = pagina[pagina.length - 1];
+    return {
+      pedidos: pagina.map(aPedidoDto),
+      siguiente_cursor: hayMas && ultimo ? codificarCursor({ creadoEn: ultimo.creadoEn, id: ultimo.id }) : null,
+    };
+  }
+
+  /** Cuenta los pedidos del comercio **creados** ese día (00:00 a 24:00 en Managua). `fecha` = AAAA-MM-DD. */
+  async resumenDelDia(comercioId: string, fecha: string): Promise<ResumenDelDiaDto> {
+    const inicio = new Date(Date.parse(`${fecha}T00:00:00Z`) + DESFASE_MANAGUA_MS);
+    const fin = new Date(inicio.getTime() + DIA_MS);
+    const grupos = await this.prisma.pedido.groupBy({
+      by: ['estado', 'motivoCancelacion', 'moneda'],
+      where: { comercioId, creadoEn: { gte: inicio, lt: fin } },
+      _count: { _all: true },
+      _sum: { totalCentavos: true },
+    });
+
+    let entregados = 0;
+    let total = 0;
+    let enCurso = 0;
+    let rechazados = 0;
+    let moneda: string | undefined;
+    for (const g of grupos) {
+      if (g.estado === 'ENTREGADO') {
+        entregados += g._count._all;
+        total += g._sum.totalCentavos ?? 0;
+        moneda ??= g.moneda;
+      } else if (ACTIVOS.includes(g.estado)) enCurso += g._count._all;
+      else if (g.estado === 'CANCELADO' && g.motivoCancelacion === 'RECHAZADO_POR_COMERCIO') rechazados += g._count._all;
+    }
+    // Un comercio cobra en una sola moneda; sin ventas ese día, la del mercado (NIO).
+    return { fecha, zona_horaria: ZONA_HORARIA, moneda: moneda ?? 'NIO', entregados, total_vendido_centavos: total, en_curso: enCurso, rechazados };
   }
 
   // ───────────────────────── Lo que hace el comercio ─────────────────────────

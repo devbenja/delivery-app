@@ -46,6 +46,8 @@ function buscarRaiz(): string {
 export function revisarContratos(raiz: string): Hallazgo[] {
   const hallazgos: Hallazgo[] = [];
   const docs = new Map<string, Doc>();
+  /** Los que no se pudieron leer: ya se informaron, y las $ref hacia ellos no se cuentan de nuevo. */
+  const rotos = new Set<string>();
 
   // 1. Que cada archivo sea YAML válido (sin claves repetidas, que el parser normal pisaría en silencio).
   for (const carpeta of ['api', 'events']) {
@@ -62,6 +64,7 @@ export function revisarContratos(raiz: string): Hallazgo[] {
           const motivo = e.message.split('\n')[0].replace(/ at line \d+, column \d+:?$/, '');
           hallazgos.push({ archivo, ubicacion: '', mensaje: `YAML inválido${donde}: ${motivo}` });
         }
+        rotos.add(archivo);
         continue;
       }
       docs.set(archivo, (doc.toJS() ?? {}) as Doc);
@@ -71,7 +74,7 @@ export function revisarContratos(raiz: string): Hallazgo[] {
   for (const [archivo, doc] of docs) {
     const agregar = (ubicacion: string, mensaje: string) => hallazgos.push({ archivo, ubicacion, mensaje });
     revisarEncabezado(archivo, doc, agregar);
-    revisarReferencias(archivo, doc, docs, agregar);
+    revisarReferencias(archivo, doc, docs, rotos, agregar);
     if (archivo.endsWith('.openapi.yaml')) revisarOperaciones(doc, agregar);
   }
 
@@ -93,10 +96,11 @@ function revisarEncabezado(archivo: string, doc: Doc, agregar: (u: string, m: st
 }
 
 /** 2. Que cada `$ref` apunte a algo que existe, en el mismo archivo o en otro. */
-function revisarReferencias(archivo: string, doc: Doc, docs: Map<string, Doc>, agregar: (u: string, m: string) => void) {
+function revisarReferencias(archivo: string, doc: Doc, docs: Map<string, Doc>, rotos: Set<string>, agregar: (u: string, m: string) => void) {
   recorrer(doc, [], (ref, ubicacion) => {
     const [archivoRef, puntero = ''] = ref.split('#');
     const destino = archivoRef ? path.posix.normalize(path.posix.join(path.posix.dirname(archivo), archivoRef)) : archivo;
+    if (rotos.has(destino)) return;
     const docDestino = docs.get(destino);
     if (!docDestino) return agregar(ubicacion, `$ref a un archivo que no existe: ${ref}`);
     if (resolver(docDestino, puntero) === undefined) agregar(ubicacion, `$ref a algo que no existe: ${ref}`);

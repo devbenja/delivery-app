@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.9.0
+  version: 0.10.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -12,6 +12,8 @@ info:
     | `POST /api/auth/login`      | usuarios         | `POST /auth/login`      | Pública                    |
     | `GET  /api/usuarios/me`     | usuarios         | `GET  /usuarios/me`     | Cualquier usuario con token |
     | `POST /api/pedidos`         | pedidos          | `POST /pedidos`         | Solo rol `CLIENTE`         |
+    | `GET  /api/pedidos`         | pedidos          | `GET  /pedidos`         | `CLIENTE` (los suyos) y `COMERCIO` (los de su negocio), con cursor (v0.10.0) |
+    | `GET  /api/pedidos/resumen` | pedidos          | `GET  /pedidos/resumen` | Solo rol `COMERCIO` (v0.10.0) |
     | `GET  /api/pedidos/activos` | pedidos          | `GET  /pedidos/activos` | Solo rol `COMERCIO` (los de su negocio) |
     | `GET  /api/pedidos/{id}`    | pedidos          | `GET  /pedidos/{id}`    | Roles `CLIENTE`, `COMERCIO` y `ADMIN` (pedidos decide si es suyo) |
     | `POST /api/pedidos/{id}/cancelar` | pedidos    | `POST /pedidos/{id}/cancelar` | Solo rol `CLIENTE` (pedidos decide si es suyo) |
@@ -167,6 +169,33 @@ paths:
           $ref: '#/components/responses/ServicioSinRespuesta'
 
   /api/pedidos:
+    get:
+      operationId: gatewayListarPedidos
+      summary: Historial de pedidos con paginación por cursor (→ pedidos)
+      description: |
+        El query string (`estado`, `desde`, `hasta`, `limite`, `cursor`) viaja tal cual a pedidos, que lo
+        valida contra contracts/api/pedidos.openapi.yaml (`listarPedidos`).
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, COMERCIO]
+      responses:
+        '200':
+          description: Una página de pedidos
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/PaginaPedidos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
     post:
       operationId: gatewayCrearPedido
       summary: Crear un pedido (→ pedidos)
@@ -194,6 +223,33 @@ paths:
             application/json:
               schema:
                 $ref: './pedidos.openapi.yaml#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos/resumen:
+    get:
+      operationId: gatewayResumenDelDia
+      summary: Resumen del día del comercio (→ pedidos)
+      description: Acepta `?fecha=AAAA-MM-DD` (por defecto, hoy en Managua).
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      responses:
+        '200':
+          description: Resumen
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/ResumenDelDia'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
         '401':

@@ -169,6 +169,41 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: '/pedidos/activos' });
     });
 
+    it.each(['CLIENTE', 'COMERCIO'])('GET /api/pedidos como %s → pedidos GET /pedidos con el query string intacto (cursor incluido)', async (rol) => {
+      const { token } = await tokenDe(rol);
+      pedidos.responder({ status: 200, body: { pedidos: [], siguiente_cursor: null } });
+      const query = '?estado=ENTREGADO,CANCELADO&limite=10&cursor=eyJjIjoiMjAyNi0xMi0wNiJ9';
+
+      const res = await http().get(`/api/pedidos${query}`).set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: `/pedidos${query}` });
+    });
+
+    it.each(['REPARTIDOR', 'ADMIN'])('GET /api/pedidos con rol %s → 403, sin llegar a pedidos', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().get('/api/pedidos').set('Authorization', `Bearer ${token}`), 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('GET /api/pedidos/resumen?fecha=… → pedidos como COMERCIO (no se confunde con un id)', async () => {
+      const { token } = await tokenDe('COMERCIO');
+      pedidos.responder({ status: 200, body: {} });
+
+      const res = await http().get('/api/pedidos/resumen?fecha=2026-12-06').set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: '/pedidos/resumen?fecha=2026-12-06' });
+    });
+
+    it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('GET /api/pedidos/resumen con rol %s → 403', async (rol) => {
+      const { token } = await tokenDe(rol);
+
+      esperarProblema(await http().get('/api/pedidos/resumen').set('Authorization', `Bearer ${token}`), 403);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
     it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('GET /api/pedidos/activos con rol %s → 403, sin llegar a pedidos', async (rol) => {
       const { token } = await tokenDe(rol);
 

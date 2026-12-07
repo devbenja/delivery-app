@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -14,6 +14,8 @@ info:
     | Operación | CLIENTE | COMERCIO | ADMIN | REPARTIDOR |
     |---|---|---|---|---|
     | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 | 403 |
+    | `GET /pedidos` (v0.5.0) | los suyos | los de su negocio, ya pagados | 403 | 403 |
+    | `GET /pedidos/resumen` (v0.5.0) | 403 | el de su negocio | 403 | 403 |
     | `GET /pedidos/activos` (v0.4.0) | 403 | los de su negocio | 403 | 403 |
     | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | solo los de su negocio (v0.4.0); ajenos → 404 | todos | 403 |
     | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
@@ -41,6 +43,12 @@ info:
     | `LISTO_PARA_RETIRO` | `EN_CAMINO` |
     | `EN_CAMINO` | `ENTREGADO` |
     | `ENTREGADO`, `CANCELADO` | (ninguno: son finales) |
+
+    Listas con paginación por cursor (v0.5.0): `GET /pedidos` devuelve de a `limite` pedidos, del más nuevo
+    al más viejo, y un `siguiente_cursor`. Para la página siguiente se vuelve a pedir lo mismo con
+    `cursor=<siguiente_cursor>`; cuando es `null`, no hay más. El cursor es **opaco**: la app no lo arma ni
+    lo interpreta, solo lo devuelve tal cual. Si llegan pedidos nuevos mientras alguien pagina, no se
+    repiten ni se saltan pedidos (a diferencia de `?pagina=3`, que se corre).
 
     Convenciones:
     - Los montos son **enteros en centavos** (`1250` = 12,50) para evitar errores de redondeo de los decimales.
@@ -71,6 +79,73 @@ security:
 
 paths:
   /pedidos:
+    get:
+      operationId: listarPedidos
+      summary: Historial de pedidos, paginado por cursor (v0.5.0)
+      description: |
+        - `CLIENTE`: sus pedidos, en cualquier estado.
+        - `COMERCIO`: los de su negocio que **se llegaron a pagar** (`CONFIRMADO` en adelante, y `CANCELADO`
+          solo si es `RECHAZADO_POR_COMERCIO`). Los que se cancelaron antes del pago nunca le llegaron.
+        - Otros roles → 403.
+
+        Orden: del más nuevo al más viejo (`creado_en` y, si empatan, `id`), siempre el mismo.
+      tags: [pedidos]
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          description: Uno o más estados separados por coma (`ENTREGADO,CANCELADO`). Sin este filtro, todos.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/components/schemas/EstadoPedido'
+        - name: desde
+          in: query
+          required: false
+          description: Solo pedidos creados en este instante o después (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: hasta
+          in: query
+          required: false
+          description: Solo pedidos creados **antes** de este instante (ISO 8601, sin incluirlo).
+          schema:
+            type: string
+            format: date-time
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: El `siguiente_cursor` de la página anterior, tal cual. Uno inventado o roto → 400.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '200':
+          description: Una página de pedidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginaPedidos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
     post:
       operationId: crearPedido
       summary: Crear un pedido
@@ -174,6 +249,36 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problema'
+
+  /pedidos/resumen:
+    get:
+      operationId: resumenDelDia
+      summary: Resumen del día del comercio (v0.5.0)
+      description: |
+        Solo el rol `COMERCIO`. Cuenta los pedidos de su negocio **creados** ese día en la hora de Managua
+        (`America/Managua`, UTC−6, sin horario de verano): de 00:00 a 24:00 locales.
+      tags: [pedidos]
+      parameters:
+        - name: fecha
+          in: query
+          required: false
+          description: Día a resumir (`AAAA-MM-DD`). Por defecto, hoy en Managua.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Resumen
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumenDelDia'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
 
   /pedidos/activos:
     get:
@@ -370,6 +475,51 @@ components:
         actualizado_en:
           type: string
           format: date-time
+
+    PaginaPedidos:
+      type: object
+      additionalProperties: false
+      required: [pedidos, siguiente_cursor]
+      properties:
+        pedidos:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Pedido'
+        siguiente_cursor:
+          description: Para pedir la página siguiente. `null` = no hay más.
+          oneOf:
+            - type: 'null'
+            - type: string
+
+    ResumenDelDia:
+      type: object
+      additionalProperties: false
+      required: [fecha, zona_horaria, moneda, entregados, total_vendido_centavos, en_curso, rechazados]
+      properties:
+        fecha:
+          type: string
+          format: date
+        zona_horaria:
+          const: America/Managua
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        entregados:
+          type: integer
+          minimum: 0
+          description: Pedidos `ENTREGADO`.
+        total_vendido_centavos:
+          type: integer
+          minimum: 0
+          description: Suma de `total_centavos` de los entregados.
+        en_curso:
+          type: integer
+          minimum: 0
+          description: Pagados y todavía sin entregar (`CONFIRMADO` … `EN_CAMINO`).
+        rechazados:
+          type: integer
+          minimum: 0
+          description: '`CANCELADO` con motivo `RECHAZADO_POR_COMERCIO`.'
 
     ItemPedido:
       type: object

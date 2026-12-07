@@ -24,6 +24,19 @@ describe('api del cliente', () => {
     expect(fetchFalso).toHaveBeenCalledWith(`${BASE}/pedidos/p/seguimiento`, expect.objectContaining({ headers: expect.objectContaining({ authorization: 'Bearer t' }) }));
   });
 
+  it('misPedidos pide GET /pedidos con límite y, para la página siguiente, el cursor tal cual', async () => {
+    const pagina = { pedidos: [], siguiente_cursor: null };
+    const fetchFalso = vi.fn(async () => respuesta(200, pagina));
+    vi.stubGlobal('fetch', fetchFalso);
+    const api = crearApi('t', BASE);
+
+    expect(await api.misPedidos()).toEqual(pagina);
+    await api.misPedidos('eyJjIjoiMjAyNiJ9+/=');
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(1, `${BASE}/pedidos?limite=10`, expect.anything());
+    expect(fetchFalso).toHaveBeenNthCalledWith(2, `${BASE}/pedidos?limite=10&cursor=eyJjIjoiMjAyNiJ9%2B%2F%3D`, expect.anything());
+  });
+
   it('401 → SesionVencida; 404 → ErrorApi con status', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respuesta(401)));
     await expect(crearApi('t', BASE).seguimiento('p')).rejects.toBeInstanceOf(SesionVencida);

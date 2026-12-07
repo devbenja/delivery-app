@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 12,
-  "phase_title": "Fase 12 — Integración Continua (CI con GitHub Actions)",
-  "last_updated": "2026-12-07T01:07:45Z",
+  "current_phase": 13,
+  "phase_title": "Fase 13 — Historial y listas de pedidos (Paginación por cursor)",
+  "last_updated": "2026-12-07T01:36:19Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Desbloquear Actions en GitHub y proteger main",
-      "status_label": "Pendiente",
-      "dialog_bubble": "Nada entra a main sin pasar control de calidad."
+      "current_task": "Revisar la Fase 13 y decidir si pasar a la 14",
+      "status_label": "Revisando",
+      "dialog_bubble": "¿Cuánto vendimos hoy?"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "ADR-007 y revisor de contratos",
+      "current_task": "ADR-008: historial con cursor",
       "status_label": "Listo",
-      "dialog_bubble": "Ni una $ref rota pasa la estación."
+      "dialog_bubble": "Un marcapáginas no se pierde aunque peguen hojas adelante."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "CI reproducido en local: todo en verde",
+      "current_task": "Mis pedidos, historial y resumen del día",
       "status_label": "Listo",
-      "dialog_bubble": "377 tests de servicios con contenedores reales."
+      "dialog_bubble": "Página 1 o página 500: el índice tarda lo mismo."
     }
   },
   "tasks": [
@@ -692,13 +692,62 @@
       "title": "Checkpoint: explicación de la Fase 12 y decidir si pasar a la Fase 13",
       "phase": 12,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-095",
+      "title": "Contratos: GET /pedidos con cursor y GET /pedidos/resumen (pedidos v0.5.0, gateway v0.10.0)",
+      "phase": 13,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-096",
+      "title": "Tests de historial: empates, pedidos nuevos a mitad de página, día de Managua y roles",
+      "phase": 13,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-097",
+      "title": "Historial por cursor e índices compuestos en pedidos; rutas en el gateway",
+      "phase": 13,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-098",
+      "title": "Panel: sección Historial con resumen del día, filtros y Cargar más",
+      "phase": 13,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-099",
+      "title": "App del cliente: Mis pedidos y Volver a pedir con el menú de hoy",
+      "phase": 13,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-100",
+      "title": "ADR-008 y prueba de punta a punta con el stack completo",
+      "phase": 13,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-101",
+      "title": "Checkpoint: explicación de la Fase 13 y decidir si pasar a la Fase 14",
+      "phase": 13,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Transiciones válidas en verde, saltos inválidos rechazados y eventos de retiro y entrega reflejados en pedidos.",
-    "condition_pedagogic": "Entender por qué un pedido no puede saltarse estados.",
+    "condition_technical": "Historial paginado por cursor estable, filtrado por rol, y resumen del día en hora de Managua.",
+    "condition_pedagogic": "Entender por qué un cursor es un marcapáginas y un offset es contar páginas desde la tapa.",
     "passed": false,
-    "phase": 11
+    "phase": 13
   }
 }

@@ -278,10 +278,10 @@
 
 **Objetivo:** Que el cliente vea "Mis pedidos" y que el comercio tenga su lista de pedidos activos y del día, no solo avisos.
 
-- [ ] Concepto explicado: *¿Qué es la paginación por cursor y por qué es como un marcapáginas en lugar de contar páginas desde el inicio?*
-- [ ] Endpoints de lista en `pedidos` filtrados por rol (cliente: los suyos; comercio: los de su negocio), con filtros por estado y fecha.
-- [ ] Pantalla "Mis pedidos" en la app del cliente, con el detalle y la opción de volver a pedir.
-- [ ] Panel del comercio: historial de pedidos (entregados y cancelados) y resumen del día (cantidad y total vendido). Los activos por etapa ya están desde la Fase 11.
+- [x] Concepto explicado: *¿Qué es la paginación por cursor y por qué es como un marcapáginas en lugar de contar páginas desde el inicio?*
+- [x] Endpoints de lista en `pedidos` filtrados por rol (cliente: los suyos; comercio: los de su negocio), con filtros por estado y fecha.
+- [x] Pantalla "Mis pedidos" en la app del cliente, con el detalle y la opción de volver a pedir.
+- [x] Panel del comercio: historial de pedidos (entregados y cancelados) y resumen del día (cantidad y total vendido). Los activos por etapa ya están desde la Fase 11.
 
 > **¿Qué aprenderás en esta fase?**
 > Consultar grandes volúmenes de datos de forma eficiente y estable, con índices pensados para cada consulta.

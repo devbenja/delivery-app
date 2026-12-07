@@ -1,5 +1,5 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos
-// (usuarios, catalogo, notificaciones, pedidos v0.4.0) y anota cada llamada para que el test la revise.
+// (usuarios, catalogo, notificaciones, pedidos v0.5.0) y anota cada llamada para que el test la revise.
 
 export interface Llamada {
   metodo: string;
@@ -89,19 +89,22 @@ export function aviso(mensaje: string): AvisoFalso {
 }
 
 /** Un pedido pagado (CONFIRMADO) del comercio, con ítems `[nombre, cantidad, precio]`. */
-export function pedido(items: [string, number, number][], { calle = 'Altamira, de la Vicky 2c al lago', notas = null as string | null, haceMin = 3 } = {}): PedidoFalso {
+export function pedido(
+  items: [string, number, number][],
+  { calle = 'Altamira, de la Vicky 2c al lago', notas = null as string | null, haceMin = 3, estado = 'CONFIRMADO' as EstadoPedido, motivo = null as string | null } = {},
+): PedidoFalso {
   const creado = new Date(Date.now() - haceMin * 60_000).toISOString();
   return {
     id: nuevoId(),
     cliente_id: nuevoId(),
     comercio_id: COMERCIO.id,
-    estado: 'CONFIRMADO',
+    estado,
     items: items.map(([nombre, cantidad, precio]) => ({ producto_id: nuevoId(), nombre, cantidad, precio_unitario_centavos: precio })),
     total_centavos: items.reduce((s, [, c, p]) => s + c * p, 0),
     moneda: 'NIO',
     direccion_entrega: { calle, lat: 12.12, lng: -86.25 },
     notas,
-    motivo_cancelacion: null,
+    motivo_cancelacion: motivo,
     vence_pago_en: creado,
     creado_en: creado,
     actualizado_en: creado,
@@ -122,6 +125,11 @@ const json = (status: number, body?: unknown) =>
   });
 
 const problema = (status: number, title: string) => json(status, { type: 'about:blank', title, status });
+
+/** Lo que ve el comercio en su historial: lo que se llegó a pagar (v0.5.0). */
+const visibleParaComercio = (p: PedidoFalso) =>
+  ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO', 'ENTREGADO'].includes(p.estado) ||
+  (p.estado === 'CANCELADO' && p.motivo_cancelacion === 'RECHAZADO_POR_COMERCIO');
 
 export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
   const estado = {
@@ -169,6 +177,33 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
         estado.productos = estado.productos.filter((x) => x !== p);
         return json(204);
       }
+    }
+    // Historial con cursor (v0.5.0). El cursor de mentira es el id del último pedido, en base64: igual de opaco.
+    if (metodo === 'GET' && (url === '/api/pedidos' || url.startsWith('/api/pedidos?'))) {
+      const q = new URL(url, 'http://gw').searchParams;
+      const estados = q.get('estado')?.split(',');
+      const limite = Number(q.get('limite') ?? 20);
+      const orden = estado.pedidos
+        .filter(visibleParaComercio)
+        .filter((p) => !estados || estados.includes(p.estado))
+        .sort((a, b) => b.creado_en.localeCompare(a.creado_en) || b.id.localeCompare(a.id));
+      const cursor = q.get('cursor');
+      const desde = cursor ? orden.findIndex((p) => p.id === atob(cursor)) + 1 : 0;
+      const pagina = orden.slice(desde, desde + limite);
+      const hayMas = desde + limite < orden.length;
+      return json(200, { pedidos: pagina, siguiente_cursor: hayMas ? btoa(pagina[pagina.length - 1].id) : null });
+    }
+    if (metodo === 'GET' && url.startsWith('/api/pedidos/resumen')) {
+      const entregados = estado.pedidos.filter((p) => p.estado === 'ENTREGADO');
+      return json(200, {
+        fecha: '2026-12-06',
+        zona_horaria: 'America/Managua',
+        moneda: 'NIO',
+        entregados: entregados.length,
+        total_vendido_centavos: entregados.reduce((s, p) => s + p.total_centavos, 0),
+        en_curso: estado.pedidos.filter((p) => ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'].includes(p.estado)).length,
+        rechazados: estado.pedidos.filter((p) => p.motivo_cancelacion === 'RECHAZADO_POR_COMERCIO').length,
+      });
     }
     if (metodo === 'GET' && url === '/api/pedidos/activos') {
       const activos = estado.pedidos.filter((p) => ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'].includes(p.estado));

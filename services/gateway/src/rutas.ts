@@ -33,7 +33,10 @@ export const RUTAS: Ruta[] = [
     acceso: ['CLIENTE'],
     exigirClientePropio: true,
   },
-  // Los pedidos en curso del comercio. Va ANTES que /api/pedidos/{id}: si no, "activos" se tomaría por un id.
+  // Historial con paginación por cursor (Fase 13): el query string viaja tal cual y lo valida pedidos.
+  { metodo: 'GET', patron: /^\/api\/pedidos$/, servicio: 'pedidos', destino: () => '/pedidos', acceso: ['CLIENTE', 'COMERCIO'] },
+  // Resumen y activos van ANTES que /api/pedidos/{id}: si no, "resumen" o "activos" se tomarían por un id.
+  { metodo: 'GET', patron: /^\/api\/pedidos\/resumen$/, servicio: 'pedidos', destino: () => '/pedidos/resumen', acceso: ['COMERCIO'] },
   { metodo: 'GET', patron: /^\/api\/pedidos\/activos$/, servicio: 'pedidos', destino: () => '/pedidos/activos', acceso: ['COMERCIO'] },
   // El id solo admite letras, números y guiones: evita que "/api/pedidos/.." salga de /pedidos en el servicio.
   // De quién es cada pedido lo decide el servicio de pedidos (uno ajeno → 404): el cliente ve los suyos y el

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Pedido, type Usuario } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
+import { MisPedidos } from './src/MisPedidos';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
 import { textoMotivo } from './src/pedido-flujo';
@@ -16,8 +17,8 @@ interface Sesion {
   usuario: Usuario;
 }
 
-/** Dónde está el cliente: el inicio, el menú de un comercio, un pedido mientras corre la saga, o el mapa. */
-type Vista = { tipo: 'inicio' } | { tipo: 'menu'; comercio: Comercio } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
+/** Dónde está el cliente: el inicio, sus pedidos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
+type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
 
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
@@ -115,11 +116,22 @@ function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vi
           api={api}
           alElegirComercio={(comercio) => irA({ tipo: 'menu', comercio })}
           alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
+          alMisPedidos={() => irA({ tipo: 'mis-pedidos' })}
           alSalir={alSalir}
         />
       );
+    case 'mis-pedidos':
+      return (
+        <MisPedidos
+          api={api}
+          alVer={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
+          alRepetir={(pedido, comercio) => irA({ tipo: 'menu', comercio, repetir: pedido })}
+          alVolver={inicio}
+          alVencer={alVencer}
+        />
+      );
     case 'menu':
-      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
+      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
     case 'pedido':
       return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId })} alVolver={inicio} alVencer={alVencer} />;
     case 'seguimiento':

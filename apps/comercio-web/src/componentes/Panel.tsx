@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState, type ComponentType } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentType } from 'react';
 import { crearApi, type PedidoEnCurso, type Producto } from '../api';
 import type { Sesion } from '../sesion';
 import { iniciales, resumenMenu, tonoDe } from '../visual';
-import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoResumen, IconoSalir, Logo } from './Iconos';
+import { Historial } from './Historial';
+import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoReloj, IconoResumen, IconoSalir, Logo } from './Iconos';
 import { PedidosEnCurso } from './PedidosEnCurso';
 import { PedidosNuevos } from './PedidosNuevos';
 import { Productos } from './Productos';
@@ -17,6 +18,7 @@ interface Props {
 const SECCIONES = [
   { id: 'resumen', nombre: 'Resumen', icono: IconoResumen },
   { id: 'pedidos', nombre: 'Pedidos', icono: IconoCampana },
+  { id: 'historial', nombre: 'Historial', icono: IconoReloj },
   { id: 'menu', nombre: 'Menú', icono: IconoMenu },
 ];
 
@@ -27,7 +29,15 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
   // Las secciones le cuentan al panel lo que saben, para los indicadores de arriba.
   // "Por atender" = pedidos pagados (CONFIRMADO) que el comercio todavía no aceptó ni rechazó.
   const [porAtender, setPorAtender] = useState<number | null>(null);
-  const contarPorAtender = useCallback((pedidos: PedidoEnCurso[]) => setPorAtender(pedidos.filter((p) => p.estado === 'CONFIRMADO').length), []);
+  // Cada vez que el tablero cambia (un pedido avanzó, se rechazó o se entregó), el historial se vuelve a pedir.
+  const [versionTablero, setVersionTablero] = useState(0);
+  const firmaTablero = useRef<string | null>(null);
+  const alCambiarTablero = useCallback((pedidos: PedidoEnCurso[]) => {
+    setPorAtender(pedidos.filter((p) => p.estado === 'CONFIRMADO').length);
+    const firma = pedidos.map((p) => `${p.id}:${p.estado}`).join('|');
+    if (firmaTablero.current !== null && firmaTablero.current !== firma) setVersionTablero((v) => v + 1);
+    firmaTablero.current = firma;
+  }, []);
   const [productos, setProductos] = useState<Producto[] | null>(null);
   const resumen = productos ? resumenMenu(productos) : null;
   const nombre = sesion.usuario.nombre;
@@ -120,7 +130,11 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
         </section>
 
         <div id="pedidos" className="mt-8 scroll-mt-24">
-          <PedidosEnCurso api={api} alVencer={alVencer} alCambiar={contarPorAtender} />
+          <PedidosEnCurso api={api} alVencer={alVencer} alCambiar={alCambiarTablero} />
+        </div>
+
+        <div id="historial" className="mt-8 scroll-mt-24">
+          <Historial api={api} alVencer={alVencer} version={versionTablero} />
         </div>
 
         <div className="mt-8 grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">

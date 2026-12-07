@@ -40,6 +40,23 @@ export type PedidoDto = {
   actualizado_en: string;
 };
 
+/** Una página del historial (contracts/api/pedidos.openapi.yaml v0.5.0). */
+export interface PaginaPedidosDto {
+  pedidos: PedidoDto[];
+  siguiente_cursor: string | null;
+}
+
+/** El resumen del día del comercio (contracts/api/pedidos.openapi.yaml v0.5.0). */
+export interface ResumenDelDiaDto {
+  fecha: string;
+  zona_horaria: 'America/Managua';
+  moneda: string;
+  entregados: number;
+  total_vendido_centavos: number;
+  en_curso: number;
+  rechazados: number;
+}
+
 export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
 
 export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';

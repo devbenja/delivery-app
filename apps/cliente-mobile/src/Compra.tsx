@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, ErrorApi, SesionVencida, type Comercio, type Pago, type Pedido, type Usuario } from './api';
+import { carritoParaRepetir } from './mis-pedidos';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
 import {
   BARRIOS_MANAGUA,
@@ -39,12 +40,14 @@ export function Inicio({
   api,
   alElegirComercio,
   alSeguir,
+  alMisPedidos,
   alSalir,
 }: {
   usuario: Usuario;
   api: Api;
   alElegirComercio: (c: Comercio) => void;
   alSeguir: (pedidoId: string) => void;
+  alMisPedidos: () => void;
   alSalir: () => void;
 }) {
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
@@ -72,6 +75,7 @@ export function Inicio({
           <Text style={[texto.tituloMd, { fontSize: 16 }]}>📍 Managua, Nicaragua</Text>
         </View>
         <View style={e.fila}>
+          <Boton texto="🧾 Mis pedidos" alTocar={alMisPedidos} variante="secundario" chico />
           <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
           <View style={[s.avatar, { backgroundColor: tonoDe(usuario.nombre) }]} aria-hidden>
             <Text style={s.avatarTexto}>{iniciales(usuario.nombre)}</Text>
@@ -154,6 +158,7 @@ export function Menu({
   usuario,
   api,
   comercio,
+  repetir,
   alPedir,
   alVolver,
   alVencer,
@@ -161,6 +166,8 @@ export function Menu({
   usuario: Usuario;
   api: Api;
   comercio: Comercio;
+  /** "Volver a pedir" (Fase 13): el carrito arranca con lo de este pedido, ajustado al menú de hoy. */
+  repetir?: Pedido;
   alPedir: (pedidoId: string) => void;
   alVolver: () => void;
   alVencer: () => void;
@@ -172,13 +179,21 @@ export function Menu({
   const [referencia, setReferencia] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avisos, setAvisos] = useState<string[]>([]);
 
   useEffect(() => {
     api
       .menu(comercio.id)
-      .then(setProductos)
+      .then((menu) => {
+        setProductos(menu);
+        if (!repetir) return;
+        const armado = carritoParaRepetir(repetir, menu);
+        setCarrito(armado.carrito);
+        setAvisos(armado.avisos);
+        if (unidades(armado.carrito) > 0) setPaso('carrito');
+      })
       .catch(() => setError('No se pudo cargar el menú.'));
-  }, [api, comercio.id]);
+  }, [api, comercio.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Si el carrito queda vacío, se vuelve al menú.
   useEffect(() => {
@@ -220,6 +235,7 @@ export function Menu({
               <Text style={texto.pequeno}>{comercio.nombre}</Text>
             </View>
           </View>
+          {avisos.length > 0 && <Mensaje texto={`Ajustamos tu pedido al menú de hoy: ${avisos.join(' ')}`} tono="aviso" />}
 
           <Tarjeta>
             {carrito.lineas.map(({ producto: p, cantidad }) => (
@@ -304,6 +320,7 @@ export function Menu({
           </View>
 
           <Text style={texto.tituloMd}>Menú</Text>
+          {avisos.length > 0 && unidades(carrito) === 0 && <Mensaje texto={`No pudimos repetir tu pedido: ${avisos.join(' ')}`} tono="aviso" />}
           {error && <Mensaje texto={error} />}
           {productos === null && !error && [0, 1, 2].map((i) => <View key={i} style={[s.esqueleto, { height: 84 }]} />)}
           {productos?.length === 0 && <Text style={texto.pequeno}>Este comercio todavía no cargó productos.</Text>}

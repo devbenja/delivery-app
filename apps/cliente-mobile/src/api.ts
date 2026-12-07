@@ -59,14 +59,33 @@ export interface CrearPedido {
   notas?: string;
 }
 
+export interface ItemPedido {
+  producto_id: string;
+  nombre: string;
+  cantidad: number;
+  precio_unitario_centavos: number;
+}
+
 export interface Pedido {
   id: string;
+  comercio_id: string;
   estado: EstadoPedido;
+  items: ItemPedido[];
   total_centavos: number;
   moneda: string;
   motivo_cancelacion: MotivoCancelacion | null;
   vence_pago_en: string;
+  creado_en: string;
 }
+
+/** Una página de "Mis pedidos" (GET /pedidos, v0.5.0). `siguiente_cursor` es opaco: se devuelve tal cual. */
+export interface PaginaPedidos {
+  pedidos: Pedido[];
+  siguiente_cursor: string | null;
+}
+
+/** Cuántos pedidos trae cada página de "Mis pedidos". */
+export const PEDIDOS_POR_PAGINA = 10;
 
 export interface Pago {
   id: string;
@@ -98,6 +117,8 @@ export function crearApi(token: string, base = API_URL) {
     menu: async (comercioId: string) => (await pedir<{ productos: ProductoMenu[] }>(`/comercios/${id(comercioId)}/productos`)).productos,
     crearPedido: (cuerpo: CrearPedido) => pedir<Pedido>('/pedidos', { method: 'POST', body: cuerpo }),
     pedido: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}`),
+    misPedidos: (cursor?: string | null) =>
+      pedir<PaginaPedidos>(`/pedidos?limite=${PEDIDOS_POR_PAGINA}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
     cancelar: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}/cancelar`, { method: 'POST' }),
     /** La clave de idempotencia es una por intento: si se reintenta el mismo intento, se repite la misma. */
     pagar: (pedidoId: string, tokenTarjeta: string, claveIdempotencia: string) =>

@@ -45,7 +45,9 @@ model Pedido {
   actualizadoEn       DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   items               PedidoItem[]
 
-  @@index([clienteId])
+  // Historial por cursor (Fase 13): del más nuevo al más viejo, con el id para desempatar.
+  @@index([clienteId, creadoEn(sort: Desc), id(sort: Desc)])
+  @@index([comercioId, creadoEn(sort: Desc), id(sort: Desc)])
   // El barrido de vencimientos busca por estado y plazo.
   @@index([estado, vencePagoEn])
   // Los pedidos en curso de un comercio (GET /pedidos/activos), del más viejo al más nuevo.

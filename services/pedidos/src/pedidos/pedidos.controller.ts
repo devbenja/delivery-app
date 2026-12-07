@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -15,14 +16,25 @@ import {
 import type { Response } from 'express';
 import { contratoApi, JwtAuthGuard, RequestAutenticado, ValidacionFallida } from '@delivery/shared';
 import { traceIdActual } from '../common/trace';
-import { AccionComercio, PedidosService } from './pedidos.service';
-import { CrearPedidoDto, PedidoDto } from './pedidos.types';
+import type { EstadoPedido } from '../generated/prisma/client';
+import { decodificarCursor } from './cursor';
+import { ESTADOS } from './maquina-estados';
+import { AccionComercio, FiltrosHistorial, hoyEnManagua, PedidosService } from './pedidos.service';
+import { CrearPedidoDto, PaginaPedidosDto, PedidoDto, ResumenDelDiaDto } from './pedidos.types';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
+// Los parámetros de GET /pedidos y /pedidos/resumen (v0.5.0). Constantes: Ajv cachea cada esquema por referencia.
+const LIMITE = { type: 'integer', minimum: 1, maximum: 50 } as const;
+const LISTA_ESTADOS = { type: 'array', minItems: 1, uniqueItems: true, items: { enum: ESTADOS } } as const;
+const FECHA_HORA = { type: 'string', format: 'date-time' } as const;
+const FECHA = { type: 'string', format: 'date' } as const;
+const LIMITE_POR_DEFECTO = 20;
+
+type Consulta = Record<string, string | string[] | undefined>;
 
 /**
  * Todas las rutas exigen token (JwtAuthGuard → 401). Las reglas de "quién puede qué"
- * están en contracts/api/pedidos.openapi.yaml (v0.4.0).
+ * están en contracts/api/pedidos.openapi.yaml (v0.5.0).
  */
 @Controller('pedidos')
 @UseGuards(JwtAuthGuard)
@@ -52,7 +64,23 @@ export class PedidosController {
     return pedido;
   }
 
-  // Va antes de ':pedidoId': si no, Nest tomaría "activos" como un id.
+  /** Historial paginado por cursor: el cliente ve los suyos; el comercio, los de su negocio ya pagados. */
+  @Get()
+  async listar(@Req() req: RequestAutenticado, @Query() q: Consulta): Promise<PaginaPedidosDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'CLIENTE' && rol !== 'COMERCIO') throw new ForbiddenException(`El rol ${rol} no tiene historial de pedidos`);
+    return this.pedidos.historial({ rol, id: sub }, this.filtrosDe(q));
+  }
+
+  // "resumen" y "activos" van antes de ':pedidoId': si no, Nest los tomaría como un id.
+  @Get('resumen')
+  async resumen(@Req() req: RequestAutenticado, @Query('fecha') fecha?: string): Promise<ResumenDelDiaDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'COMERCIO') throw new ForbiddenException('Solo un comercio ve el resumen de su día');
+    if (fecha !== undefined) this.validar(FECHA, fecha, 'fecha');
+    return this.pedidos.resumenDelDia(sub, fecha ?? hoyEnManagua());
+  }
+
   @Get('activos')
   async activos(@Req() req: RequestAutenticado): Promise<{ pedidos: PedidoDto[] }> {
     const { sub, rol } = req.usuario;
@@ -126,6 +154,48 @@ export class PedidosController {
       throw new ConflictException(`No se puede ${accion} el pedido ${pedidoId}: está ${resultado.estado}`);
     }
     return resultado.pedido;
+  }
+
+  /** Valida el query string de GET /pedidos contra el contrato y lo convierte en filtros. */
+  private filtrosDe(q: Consulta): FiltrosHistorial {
+    const uno = (campo: string): string | undefined => {
+      const valor = q[campo];
+      if (Array.isArray(valor)) throw new ValidacionFallida([{ campo, mensaje: 'se envió más de una vez' }]);
+      return valor;
+    };
+    const filtros: FiltrosHistorial = { limite: LIMITE_POR_DEFECTO };
+
+    const limite = uno('limite');
+    if (limite !== undefined) {
+      // El query string siempre es texto: "10" es un número, "diez" o "1.5" no.
+      const numero = /^\d+$/.test(limite) ? Number(limite) : limite;
+      this.validar(LIMITE, numero, 'limite');
+      filtros.limite = numero as number;
+    }
+    const estado = uno('estado');
+    if (estado !== undefined) {
+      const estados = estado.split(',');
+      this.validar(LISTA_ESTADOS, estados, 'estado');
+      filtros.estados = estados as EstadoPedido[];
+    }
+    for (const campo of ['desde', 'hasta'] as const) {
+      const valor = uno(campo);
+      if (valor === undefined) continue;
+      this.validar(FECHA_HORA, valor, campo);
+      filtros[campo] = new Date(valor);
+    }
+    const cursor = uno('cursor');
+    if (cursor !== undefined) {
+      const marcapaginas = decodificarCursor(cursor);
+      if (!marcapaginas) throw new ValidacionFallida([{ campo: 'cursor', mensaje: 'no es un cursor válido: usa el siguiente_cursor de la página anterior' }]);
+      filtros.cursor = marcapaginas;
+    }
+    return filtros;
+  }
+
+  private validar(schema: object, valor: unknown, campo: string) {
+    const v = this.contrato.validarValor(schema, valor, campo);
+    if (!v.ok) throw new ValidacionFallida(v.errores);
   }
 
   private validarId(pedidoId: string) {

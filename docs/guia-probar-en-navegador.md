@@ -103,6 +103,11 @@ Tarjetas de prueba (`pnpm demo:pagar <token>`):
 
 En la app del cliente estas tarjetas aparecen para elegir al pagar.
 
+**Historial (Fase 13).** Cuando ya hay pedidos entregados o rechazados:
+
+- En el panel, la sección **Historial** muestra lo vendido, entregado y rechazado hoy (día de Managua) y la lista de pedidos terminados, con las pestañas Todos / Entregados / Rechazados y "Cargar más" cada 10 pedidos.
+- En la app del cliente, **🧾 Mis pedidos** lista todos los pedidos de la clienta. "↻ Volver a pedir" arma el carrito con el menú de hoy y avisa si algo se agotó o cambió de precio.
+
 ## 4. Seguir un pedido por todos los servicios
 
 Cada solicitud recibe un **número de guía** (trace id), igual que un paquete. Todos los servicios lo escriben en sus logs, y los logs están en `.logs/`. Para ver el viaje completo de un pedido en orden:

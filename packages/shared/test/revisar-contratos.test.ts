@@ -75,6 +75,11 @@ describe('revisarContratos', () => {
     expect(m.some((x) => x.startsWith('api/repetido.openapi.yaml: YAML inválido') && /version/.test(x))).toBe(true);
   });
 
+  it('un archivo roto se informa una vez: las $ref de otros archivos hacia él no suman ruido', () => {
+    const raiz = carpeta({ 'api/pedidos.openapi.yaml': 'openapi: 3.1.0\ninfo: [sin cerrar\n', 'events/pedidos.asyncapi.yaml': ASYNCAPI_OK });
+    expect(mensajes(raiz)).toEqual([expect.stringMatching(/^api\/pedidos\.openapi\.yaml: YAML inválido/)]);
+  });
+
   it('versión de la especificación y del contrato', () => {
     const raiz = carpeta({
       'api/viejo.openapi.yaml': OPENAPI_OK.replace('openapi: 3.1.0', 'openapi: 3.0.3'),
