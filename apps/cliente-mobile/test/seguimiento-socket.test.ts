@@ -136,6 +136,25 @@ describe('seguirPedido (WebSocket de seguimiento)', () => {
     expect(estados.map((e) => e.estado)).toEqual(['conectando', 'siguiendo']);
   });
 
+  it('el token puede ser una función: se pide uno vigente en cada conexión (la sesión se renueva sola)', async () => {
+    const pedidoId = randomUUID();
+    let n = 0;
+    const s = seguirPedido({
+      url: gateway.url,
+      token: async () => `token-${++n}`,
+      pedidoId,
+      alSeguimiento: (f) => fotos.push(f),
+      alPosicion: (p) => posiciones.push(p),
+      alEstado: (estado, detalle) => estados.push({ estado, detalle }),
+      reintentoBaseMs: 20,
+      reintentoMaxMs: 100,
+    });
+    detener = s.cerrar;
+
+    await esperarQue(() => fotos.length === 1);
+    expect(gateway.recibidos[0]).toEqual({ tipo: 'autenticar', token: 'token-1' });
+  });
+
   it('entrega las posiciones en vivo de SU pedido e ignora las de otros', async () => {
     const pedidoId = randomUUID();
     iniciar(pedidoId);

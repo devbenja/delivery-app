@@ -105,6 +105,43 @@ describe('API Gateway', () => {
       expect(usuarios.recibidas[0]).toMatchObject({ method: 'POST', url: '/auth/login' });
     });
 
+    it('POST /api/auth/refresh → usuarios POST /auth/refresh, sin token y con el refresh token en el cuerpo', async () => {
+      const cuerpo = { refresh_token: 'q3Jx9c0nVbL8yP2mT5wR7eK1uA4sD6fG0hJ3kZ8xC2v' };
+      usuarios.responder({ status: 200, body: { access_token: 'x', token_type: 'Bearer' } });
+
+      const res = await http().post('/api/auth/refresh').send(cuerpo);
+
+      expect(res.status).toBe(200);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'POST', url: '/auth/refresh', body: cuerpo });
+    });
+
+    it('POST /api/auth/logout → usuarios POST /auth/logout, sin token, y devuelve el 204', async () => {
+      usuarios.responder({ status: 204 });
+
+      const res = await http().post('/api/auth/logout').send({ refresh_token: 'q3Jx9c0nVbL8yP2mT5wR7eK1uA4sD6fG0hJ3kZ8xC2v' });
+
+      expect(res.status).toBe(204);
+      expect(usuarios.recibidas[0]).toMatchObject({ method: 'POST', url: '/auth/logout' });
+    });
+
+    it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'] as const)(
+      'DELETE /api/usuarios/me/sesiones → usuarios DELETE /usuarios/me/sesiones como %s (cerrar todas)',
+      async (rol) => {
+        const { token } = await tokenDe(rol);
+        usuarios.responder({ status: 204 });
+
+        const res = await http().delete('/api/usuarios/me/sesiones').set('Authorization', `Bearer ${token}`);
+
+        expect(res.status).toBe(204);
+        expect(usuarios.recibidas[0]).toMatchObject({ method: 'DELETE', url: '/usuarios/me/sesiones' });
+      },
+    );
+
+    it('cerrar todas las sesiones sin token → 401, sin llegar a usuarios', async () => {
+      esperarProblema(await http().delete('/api/usuarios/me/sesiones'), 401);
+      expect(usuarios.recibidas).toHaveLength(0);
+    });
+
     it('GET /api/usuarios/me → usuarios GET /usuarios/me, reenviando el Authorization', async () => {
       const { token } = await tokenDe('REPARTIDOR');
       usuarios.responder({ status: 200, body: { id: 'u1' } });
@@ -683,6 +720,22 @@ describe('API Gateway', () => {
 
         esperarProblema(await request(gateway.getHttpServer()).post('/api/auth/registro').send({}), 429);
         expect(usuarios.recibidas).toHaveLength(2);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('renovar la sesión no cuenta para el límite: una app con muchas pestañas no se bloquea', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 60_000 } });
+      try {
+        usuarios.responder({ status: 200, body: {} });
+        await login(gateway);
+        for (let i = 0; i < 3; i++) {
+          const res = await request(gateway.getHttpServer())
+            .post('/api/auth/refresh')
+            .send({ refresh_token: 'q3Jx9c0nVbL8yP2mT5wR7eK1uA4sD6fG0hJ3kZ8xC2v' });
+          expect(res.status).toBe(200);
+        }
       } finally {
         await gateway.close();
       }

@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 14,
-  "phase_title": "Fase 14 — Costo de envío y horarios de los comercios",
-  "last_updated": "2026-12-07T05:45:40.329Z",
+  "current_phase": 15,
+  "phase_title": "Fase 15 — Sesiones seguras (refresh tokens y cierre de sesión)",
+  "last_updated": "2026-12-07T06:25:18.178Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 14: probar envío y horarios",
+      "current_task": "Checkpoint de la Fase 15: probar sesiones",
       "status_label": "Revisando",
-      "dialog_bubble": "C$30 hasta 2 km, y la fritanga abre a las 11."
+      "dialog_bubble": "¿Y si me roban el teléfono? Cierro todas."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "ADR-010 y explicación de la Fase 14",
+      "current_task": "ADR-011 y explicación de la Fase 15",
       "status_label": "Explicando",
-      "dialog_bubble": "El sello lo pone despacho; pedidos solo lo revisa."
+      "dialog_bubble": "Un comprobante gastado que vuelve es una copia."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Envío, horarios y editor del panel listos",
+      "current_task": "Sesiones con refresh token listas",
       "status_label": "Listo",
-      "dialog_bubble": "Cerrado a las 3 a.m.: el pedido se cancela solo."
+      "dialog_bubble": "La pulsera se cambia sola cada 15 minutos."
     }
   },
   "tasks": [
@@ -811,13 +811,62 @@
       "title": "Checkpoint: explicación de la Fase 14 y decidir si pasar a la Fase 15",
       "phase": 14,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-112",
+      "title": "Concepto: la pulsera del hotel (access token corto + refresh token)",
+      "phase": 15,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-113",
+      "title": "Contratos: usuarios v0.3.0 (refresh, logout, cerrar todas) y gateway v0.12.0",
+      "phase": 15,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-114",
+      "title": "Tests en rojo: rotación, reutilización, logout y cerrar todas",
+      "phase": 15,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-115",
+      "title": "Usuarios: sesiones y refresh tokens con hash, rotación y revocación por familia",
+      "phase": 15,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-116",
+      "title": "Panel y apps: renovación automática, Salir real y cerrar en todos los dispositivos",
+      "phase": 15,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-117",
+      "title": "ADR-011 y guía",
+      "phase": 15,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-118",
+      "title": "Checkpoint: explicación de la Fase 15 y decidir si pasar a la Fase 16",
+      "phase": 15,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "El total incluye un envío cotizado por distancia de ruta, firmado y con vencimiento; los comercios cerrados no reciben pedidos.",
-    "condition_pedagogic": "Entender por qué una cotización firmada con vencimiento es como el precio de un pasaje que se respeta solo unos minutos.",
+    "condition_technical": "Access token de 15 minutos, refresh token rotado y guardado con hash, reutilización detectada y cierre de sesión real desde las tres interfaces.",
+    "condition_pedagogic": "Entender por qué un token corto más uno de renovación es como la pulsera de un hotel que se cambia en recepción.",
     "passed": false,
-    "phase": 14
+    "phase": 15
   }
 }

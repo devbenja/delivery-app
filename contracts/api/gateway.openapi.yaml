@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.11.0
+  version: 0.12.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -10,7 +10,10 @@ info:
     | :-------------------------- | :--------------- | :---------------------- | :------------------------- |
     | `POST /api/auth/registro`   | usuarios         | `POST /auth/registro`   | Pública                    |
     | `POST /api/auth/login`      | usuarios         | `POST /auth/login`      | Pública                    |
+    | `POST /api/auth/refresh`    | usuarios         | `POST /auth/refresh`    | Pública: la credencial es el refresh token (v0.12.0) |
+    | `POST /api/auth/logout`     | usuarios         | `POST /auth/logout`     | Pública: cierra la sesión del refresh token (v0.12.0) |
     | `GET  /api/usuarios/me`     | usuarios         | `GET  /usuarios/me`     | Cualquier usuario con token |
+    | `DELETE /api/usuarios/me/sesiones` | usuarios  | `DELETE /usuarios/me/sesiones` | Cualquier usuario con token: cierra todas sus sesiones (v0.12.0) |
     | `POST /api/pedidos`         | pedidos          | `POST /pedidos`         | Solo rol `CLIENTE`         |
     | `GET  /api/pedidos`         | pedidos          | `GET  /pedidos`         | `CLIENTE` (los suyos) y `COMERCIO` (los de su negocio), con cursor (v0.10.0) |
     | `GET  /api/pedidos/resumen` | pedidos          | `GET  /pedidos/resumen` | Solo rol `COMERCIO` (v0.10.0) |
@@ -144,6 +147,75 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '429':
           $ref: '#/components/responses/DemasiadosIntentos'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/auth/refresh:
+    post:
+      operationId: gatewayRenovarSesion
+      summary: Cambiar el refresh token por un par nuevo (→ usuarios)
+      description: |
+        Sin `Authorization`. No cuenta para el límite de intentos del login: el refresh token tiene 256 bits
+        aleatorios, adivinarlo no es posible. Ver "Sesiones" en usuarios.openapi.yaml.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './usuarios.openapi.yaml#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Sesión renovada
+          content:
+            application/json:
+              schema:
+                $ref: './usuarios.openapi.yaml#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/auth/logout:
+    post:
+      operationId: gatewayCerrarSesion
+      summary: Cerrar la sesión de este dispositivo (→ usuarios)
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './usuarios.openapi.yaml#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: La sesión quedó cerrada (también si ya lo estaba)
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/usuarios/me/sesiones:
+    delete:
+      operationId: gatewayCerrarTodasLasSesiones
+      summary: Cerrar todas las sesiones del usuario (→ usuarios)
+      tags: [usuarios]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, COMERCIO, REPARTIDOR, ADMIN]
+      responses:
+        '204':
+          description: Todas las sesiones quedaron cerradas
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':

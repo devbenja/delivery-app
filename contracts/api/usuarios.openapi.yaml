@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Servicio de Usuarios
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST del microservicio `usuarios` (Fase 2): registro, login y consulta del usuario autenticado.
     Desde v0.2.0 también publica el directorio de comercios (`GET /comercios`), que usa la app del cliente.
+    Desde v0.3.0 (Fase 15) las sesiones se renuevan con un refresh token y se pueden cerrar desde el servidor.
 
     Convenciones:
     - Las fechas van en ISO 8601 UTC.
@@ -14,8 +15,29 @@ info:
     Seguridad:
     - Las contraseñas se guardan con **Argon2id** (un hash lento a propósito, con sal distinta por usuario). Nunca se guardan ni se devuelven tal cual.
     - El login emite un **JWT firmado con RS256** (clave privada en este servicio, clave pública para verificar).
-      Ver el esquema `ClaimsJWT` para su contenido. Validez: 1 hora. En esta fase no hay refresh token: al vencer, se vuelve a iniciar sesión.
+      Ver el esquema `ClaimsJWT` para su contenido. Validez: **15 minutos** (`expires_in`).
     - Ante credenciales inválidas siempre se responde el mismo 401, exista o no el email, para no revelar quién tiene cuenta.
+
+    ## Sesiones (v0.3.0)
+
+    Es como la pulsera de un hotel: la de acceso (`access_token`) dura poco, y para seguir adentro se cambia
+    en recepción mostrando el comprobante de la estadía (`refresh_token`). Cada cambio entrega un comprobante
+    **nuevo** y el anterior deja de servir.
+
+    - **Login** abre una sesión y entrega las dos piezas: el `access_token` (JWT, 15 minutos) y el
+      `refresh_token` (texto aleatorio de 256 bits, opaco, 30 días: `refresh_expires_in`).
+    - **`POST /auth/refresh`** cambia un refresh token vigente por un par nuevo (**rotación**): el usado queda
+      gastado. Cada par nuevo vuelve a durar 30 días, así que una sesión que se usa no vence.
+    - **Reutilización:** si llega un refresh token ya gastado, alguien tiene una copia (el dueño ya lo había
+      cambiado, o se lo robaron y el ladrón lo cambió primero). No se sabe cuál de los dos es el legítimo, así
+      que se **revoca toda la sesión** (todos los refresh tokens que nacieron de ese login) y se responde 401.
+    - **`POST /auth/logout`** cierra la sesión del refresh token que se envía. **`DELETE /usuarios/me/sesiones`**
+      cierra todas las sesiones del usuario (todos sus dispositivos).
+    - El servicio guarda solo el **hash SHA-256** de cada refresh token, nunca el token: quien lea la base no
+      puede usarlos. (SHA-256 alcanza porque el token es aleatorio de 256 bits; las contraseñas, que las elige
+      una persona, necesitan Argon2id.)
+    - Cerrar una sesión impide renovarla. Un `access_token` ya emitido sigue valiendo hasta que vence (como
+      máximo 15 minutos): por eso dura poco.
 
 servers:
   - url: http://localhost:3002
@@ -79,6 +101,74 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /auth/refresh:
+    post:
+      operationId: renovarSesion
+      summary: Cambiar un refresh token por un par nuevo (rotación)
+      description: |
+        No lleva `Authorization`: el refresh token es la credencial. El enviado queda gastado; usarlo otra
+        vez revoca toda la sesión.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Sesión renovada, con un refresh token nuevo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          description: |
+            El refresh token no existe, venció, su sesión fue cerrada, o ya se había usado (reutilización: en ese
+            caso además se revoca la sesión entera). Hay que volver a iniciar sesión.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /auth/logout:
+    post:
+      operationId: cerrarSesion
+      summary: Cerrar la sesión de este dispositivo
+      description: |
+        Revoca la sesión a la que pertenece el refresh token. Es idempotente: un token desconocido, vencido o
+        de una sesión ya cerrada también responde 204 (no hay nada que cerrar, y no se revela si existía).
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: La sesión quedó cerrada
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+
+  /usuarios/me/sesiones:
+    delete:
+      operationId: cerrarTodasLasSesiones
+      summary: Cerrar todas las sesiones del usuario (todos sus dispositivos)
+      description: |
+        Revoca todas las sesiones abiertas del dueño del token, incluida la actual. Ninguna se puede renovar
+        después; los access tokens ya emitidos vencen solos en 15 minutos como máximo.
+      tags: [usuarios]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Todas las sesiones quedaron cerradas
         '401':
           $ref: '#/components/responses/NoAutenticado'
 
@@ -173,9 +263,24 @@ components:
           minLength: 1
           maxLength: 128
 
+    RefreshToken:
+      type: string
+      description: 32 bytes aleatorios en base64url (43 caracteres), opacos (no llevan datos adentro).
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      example: q3Jx9c0nVbL8yP2mT5wR7eK1uA4sD6fG0hJ3kZ8xC2v
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          $ref: '#/components/schemas/RefreshToken'
+
     LoginResponse:
       type: object
-      required: [access_token, token_type, expires_in, usuario]
+      description: Lo que entregan el login y la renovación de la sesión (v0.3.0 agrega el refresh token).
+      required: [access_token, token_type, expires_in, refresh_token, refresh_expires_in, usuario]
       properties:
         access_token:
           type: string
@@ -186,8 +291,14 @@ components:
           const: Bearer
         expires_in:
           type: integer
-          description: Segundos de validez del token.
-          example: 3600
+          description: Segundos de validez del access token.
+          example: 900
+        refresh_token:
+          $ref: '#/components/schemas/RefreshToken'
+        refresh_expires_in:
+          type: integer
+          description: Segundos de validez del refresh token (se renuevan con cada uso).
+          example: 2592000
         usuario:
           $ref: '#/components/schemas/Usuario'
 

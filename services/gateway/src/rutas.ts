@@ -24,7 +24,12 @@ export interface Ruta {
 export const RUTAS: Ruta[] = [
   { metodo: 'POST', patron: /^\/api\/auth\/registro$/, servicio: 'usuarios', destino: () => '/auth/registro', acceso: 'publica', limitada: true },
   { metodo: 'POST', patron: /^\/api\/auth\/login$/, servicio: 'usuarios', destino: () => '/auth/login', acceso: 'publica', limitada: true },
+  // Sesiones (Fase 15): la credencial es el refresh token del cuerpo, no un Bearer. Renovar no cuenta para el
+  // límite de intentos: el token tiene 256 bits aleatorios, no se puede adivinar.
+  { metodo: 'POST', patron: /^\/api\/auth\/refresh$/, servicio: 'usuarios', destino: () => '/auth/refresh', acceso: 'publica' },
+  { metodo: 'POST', patron: /^\/api\/auth\/logout$/, servicio: 'usuarios', destino: () => '/auth/logout', acceso: 'publica' },
   { metodo: 'GET', patron: /^\/api\/usuarios\/me$/, servicio: 'usuarios', destino: () => '/usuarios/me', acceso: TODOS },
+  { metodo: 'DELETE', patron: /^\/api\/usuarios\/me\/sesiones$/, servicio: 'usuarios', destino: () => '/usuarios/me/sesiones', acceso: TODOS },
   {
     metodo: 'POST',
     patron: /^\/api\/pedidos$/,

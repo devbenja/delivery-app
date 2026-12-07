@@ -20,6 +20,7 @@ export async function startApp(overrides: Partial<AppConfig> & Pick<AppConfig, '
     port: 0,
     host: '127.0.0.1',
     jwtTtlSeconds: 3600,
+    refreshTtlSeconds: 30 * 24 * 3600,
     ...overrides,
   });
   await app.init();

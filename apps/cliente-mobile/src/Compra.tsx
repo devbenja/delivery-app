@@ -2,7 +2,7 @@
 // Cada paso de la saga lo decide el backend; la app solo mira el estado del pedido y muestra la pantalla que toca.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type Pago, type Pedido, type Usuario } from './api';
+import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type ManejoDeSesion, type Pago, type Pedido, type Usuario } from './api';
 import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
 import { carritoParaRepetir } from './mis-pedidos';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
@@ -43,6 +43,7 @@ export function Inicio({
   alSeguir,
   alMisPedidos,
   alSalir,
+  alCerrarTodas,
 }: {
   usuario: Usuario;
   api: Api;
@@ -50,6 +51,8 @@ export function Inicio({
   alSeguir: (pedidoId: string) => void;
   alMisPedidos: () => void;
   alSalir: () => void;
+  /** Cerrar la sesión en todos los dispositivos (si perdiste el teléfono o entraste en uno ajeno). */
+  alCerrarTodas: () => void;
 }) {
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
   /** Horario de cada comercio (Fase 14). `null` mientras carga o si no se pudo leer: entonces no se muestra la insignia. */
@@ -163,6 +166,8 @@ export function Inicio({
         />
         <Boton texto="Ver mi pedido" alTocar={() => alSeguir(numero.trim())} deshabilitado={!valido} variante="secundario" />
       </Tarjeta>
+
+      <Boton texto="Cerrar sesión en todos los dispositivos" alTocar={alCerrarTodas} variante="fantasma" chico />
     </ScrollView>
   );
 }
@@ -732,7 +737,7 @@ function useMinutosRestantes(venceEn: string): number | null {
   return minutos;
 }
 
-export const useApi = (token: string) => useMemo(() => crearApi(token), [token]);
+export const useApi = (sesion: ManejoDeSesion | string) => useMemo(() => crearApi(sesion), [sesion]);
 
 const s = StyleSheet.create({
   avatar: { width: 40, height: 40, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center' },

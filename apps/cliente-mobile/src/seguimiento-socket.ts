@@ -2,6 +2,7 @@
 // Flujo: conectar → {autenticar} → "autenticado" → {seguir} → "siguiendo" (foto inicial) → "posicion" en vivo.
 // Si la conexión se corta (túnel, cambio de wifi a 4G), reconecta solo con espera creciente.
 // No reintenta cuando reintentar no arreglaría nada: token rechazado (4401) o pedido que no existe/no es suyo.
+import { SesionVencida } from './api';
 
 export interface Punto {
   lat: number;
@@ -42,7 +43,8 @@ export interface SocketMinimo {
 
 export interface OpcionesSeguimiento {
   url: string;
-  token: string;
+  /** El access token, o cómo conseguir uno vigente: se pide en cada conexión (la sesión se renueva sola). */
+  token: string | (() => Promise<string>);
   pedidoId: string;
   alSeguimiento: (foto: SeguimientoInicial) => void;
   alPosicion: (posicion: PosicionEnVivo) => void;
@@ -87,7 +89,17 @@ export function seguirPedido(op: OpcionesSeguimiento): { cerrar: () => void } {
     const s = crear(op.url);
     socket = s;
 
-    s.onopen = () => s.send(JSON.stringify({ tipo: 'autenticar', token: op.token }));
+    s.onopen = async () => {
+      let token: string;
+      try {
+        token = typeof op.token === 'string' ? op.token : await op.token();
+      } catch (err) {
+        // Sin sesión no tiene sentido reintentar; si fue la red, se cierra y el reintento normal vuelve a probar.
+        if (err instanceof SesionVencida) return terminar('sesion_vencida');
+        return s.close(1000);
+      }
+      if (socket === s) s.send(JSON.stringify({ tipo: 'autenticar', token }));
+    };
 
     s.onmessage = (ev) => {
       let m: { tipo?: string; [k: string]: unknown };

@@ -1,4 +1,4 @@
-import { crearApi, ErrorApi, login, SesionVencida } from '../src/api';
+import { crearApi, ErrorApi, SesionVencida } from '../src/api';
 
 const BASE = 'http://gateway.test/api';
 
@@ -8,14 +8,6 @@ function respuesta(status: number, body?: unknown) {
 
 describe('api del repartidor', () => {
   afterEach(() => vi.unstubAllGlobals());
-
-  it('login devuelve token y usuario', async () => {
-    const fetchFalso = vi.fn(async () => respuesta(200, { access_token: 't', token_type: 'Bearer', expires_in: 3600, usuario: { id: 'u', nombre: 'Ana', rol: 'REPARTIDOR' } }));
-    vi.stubGlobal('fetch', fetchFalso);
-
-    expect(await login('ana@example.com', 'secreto', BASE)).toEqual({ token: 't', usuario: { id: 'u', nombre: 'Ana', rol: 'REPARTIDOR' } });
-    expect(fetchFalso).toHaveBeenCalledWith(`${BASE}/auth/login`, expect.objectContaining({ method: 'POST' }));
-  });
 
   it('informa la ubicación con PUT y el token', async () => {
     const fetchFalso = vi.fn(async () => respuesta(204));

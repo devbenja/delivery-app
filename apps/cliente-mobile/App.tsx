@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type Pedido, type Usuario } from './src/api';
+import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { MisPedidos } from './src/MisPedidos';
 import { INTERVALO_ETA_MS } from './src/config';
@@ -12,11 +12,6 @@ import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from '.
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
 
-interface Sesion {
-  token: string;
-  usuario: Usuario;
-}
-
 /** Dónde está el cliente: el inicio, sus pedidos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
 type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
 
@@ -24,17 +19,20 @@ export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
   const [vista, setVista] = useState<Vista>({ tipo: 'inicio' });
   const [aviso, setAviso] = useState<string | null>(null);
+  // Uno por login: renueva la pulsera (access token) cuando vence, sin volver a dibujar la app.
+  const manejo = useMemo(() => (sesion ? crearManejoDeSesion(sesion) : null), [sesion]);
 
-  function vencer() {
+  function salir(mensaje: string | null) {
     setSesion(null);
     setVista({ tipo: 'inicio' });
-    setAviso('Tu sesión venció. Vuelve a entrar.');
+    setAviso(mensaje);
   }
+  const vencer = () => salir('Tu sesión venció. Vuelve a entrar.');
 
   return (
     <View style={{ flex: 1, backgroundColor: sesion ? color.fondo : color.marca500 }}>
       <StatusBar style={sesion ? 'dark' : 'light'} />
-      {!sesion ? (
+      {!sesion || !manejo ? (
         <Login
           aviso={aviso}
           alEntrar={(s) => {
@@ -43,7 +41,18 @@ export default function App() {
           }}
         />
       ) : (
-        <Cliente sesion={sesion} vista={vista} irA={setVista} alSalir={() => setSesion(null)} alVencer={vencer} />
+        <Cliente
+          sesion={sesion}
+          manejo={manejo}
+          vista={vista}
+          irA={setVista}
+          alSalir={() => {
+            void manejo.cerrar();
+            salir(null);
+          }}
+          alCerradas={() => salir('Cerraste la sesión en todos tus dispositivos.')}
+          alVencer={vencer}
+        />
       )}
     </View>
   );
@@ -105,8 +114,30 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
   );
 }
 
-function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vista: Vista; irA: (v: Vista) => void; alSalir: () => void; alVencer: () => void }) {
-  const api = useApi(sesion.token);
+function Cliente({
+  sesion,
+  manejo,
+  vista,
+  irA,
+  alSalir,
+  alCerradas,
+  alVencer,
+}: {
+  sesion: Sesion;
+  manejo: ManejoDeSesion;
+  vista: Vista;
+  irA: (v: Vista) => void;
+  alSalir: () => void;
+  /** Se cerraron todas las sesiones, también esta. */
+  alCerradas: () => void;
+  alVencer: () => void;
+}) {
+  const api = useApi(manejo);
+  const cerrarTodas = () =>
+    api
+      .cerrarTodasLasSesiones()
+      .then(alCerradas)
+      .catch((err) => err instanceof SesionVencida && alVencer());
   const inicio = () => irA({ tipo: 'inicio' });
   switch (vista.tipo) {
     case 'inicio':
@@ -118,6 +149,7 @@ function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vi
           alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
           alMisPedidos={() => irA({ tipo: 'mis-pedidos' })}
           alSalir={alSalir}
+          alCerrarTodas={cerrarTodas}
         />
       );
     case 'mis-pedidos':
@@ -135,7 +167,7 @@ function Cliente({ sesion, vista, irA, alSalir, alVencer }: { sesion: Sesion; vi
     case 'pedido':
       return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId })} alVolver={inicio} alVencer={alVencer} />;
     case 'seguimiento':
-      return <Seguimiento sesion={sesion} pedidoId={vista.pedidoId} alVolver={inicio} alVencer={alVencer} />;
+      return <Seguimiento manejo={manejo} pedidoId={vista.pedidoId} alVolver={inicio} alVencer={alVencer} />;
   }
 }
 
@@ -158,8 +190,8 @@ const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'avis
   cerrado: { texto: 'Desconectado', tono: 'neutro' },
 };
 
-function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion; pedidoId: string; alVolver: () => void; alVencer: () => void }) {
-  const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
+function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoDeSesion; pedidoId: string; alVolver: () => void; alVencer: () => void }) {
+  const api = useMemo(() => crearApi(manejo), [manejo]);
   const [foto, setFoto] = useState<SeguimientoInicial | null>(null);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [conexion, setConexion] = useState<EstadoSeguimiento>('conectando');
@@ -169,7 +201,8 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
   useEffect(() => {
     const s = seguirPedido({
       url: urlSeguimiento(),
-      token: sesion.token,
+      // Un token vigente en cada conexión: si el socket se corta a los 20 minutos, reconecta con uno renovado.
+      token: () => manejo.tokenVigente(),
       pedidoId,
       alSeguimiento: (f) => {
         setFoto(f);
@@ -183,7 +216,7 @@ function Seguimiento({ sesion, pedidoId, alVolver, alVencer }: { sesion: Sesion;
       },
     });
     return s.cerrar;
-  }, [pedidoId, sesion.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pedidoId, manejo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El estado del pedido (acepta, cocina, listo) lo cambia el comercio en pedidos, no en despacho: se pregunta aparte.
   const terminado = pedido?.estado === 'ENTREGADO' || pedido?.estado === 'CANCELADO';

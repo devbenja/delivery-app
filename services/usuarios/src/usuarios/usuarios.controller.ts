@@ -1,11 +1,23 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard, NoAutenticado, RequestAutenticado } from '@delivery/shared';
+import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { aUsuarioDto, UsuarioDto } from './usuario.mapper';
 
 @Controller('usuarios')
 export class UsuariosController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auth: AuthService,
+  ) {}
+
+  /** "Cerrar todas las sesiones": ningún dispositivo del usuario puede renovar la suya (contrato v0.3.0). */
+  @Delete('me/sesiones')
+  @HttpCode(204)
+  @UseGuards(JwtAuthGuard)
+  async cerrarTodas(@Req() req: RequestAutenticado): Promise<void> {
+    await this.auth.cerrarTodas(req.usuario.sub);
+  }
 
   @Get('me')
   @UseGuards(JwtAuthGuard)

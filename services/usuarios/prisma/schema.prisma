@@ -29,6 +29,45 @@ model Usuario {
   rol           Rol
   creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  sesiones      Sesion[]
 
   @@map("usuarios")
+}
+
+/// Por qué se cerró una sesión (Fase 15).
+enum MotivoRevocacion {
+  LOGOUT // el usuario cerró la sesión en ese dispositivo
+  CERRAR_TODAS // el usuario cerró todas sus sesiones
+  REUTILIZACION // llegó un refresh token ya gastado: alguien tiene una copia
+
+  @@map("motivo_revocacion")
+}
+
+/// Una sesión = un login (un dispositivo). Dura mientras se renueve y no se revoque.
+model Sesion {
+  id               String            @id @db.Uuid
+  usuarioId        String            @map("usuario_id") @db.Uuid
+  usuario          Usuario           @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  creadaEn         DateTime          @default(now()) @map("creada_en") @db.Timestamptz(3)
+  revocadaEn       DateTime?         @map("revocada_en") @db.Timestamptz(3)
+  motivoRevocacion MotivoRevocacion? @map("motivo_revocacion")
+  tokens           RefreshToken[]
+
+  @@index([usuarioId])
+  @@map("sesiones")
+}
+
+/// Cada refresh token emitido. Solo se guarda su hash SHA-256: el token en sí lo tiene únicamente la app.
+model RefreshToken {
+  id        String    @id @db.Uuid
+  sesionId  String    @map("sesion_id") @db.Uuid
+  sesion    Sesion    @relation(fields: [sesionId], references: [id], onDelete: Cascade)
+  hash      String    @unique
+  emitidoEn DateTime  @default(now()) @map("emitido_en") @db.Timestamptz(3)
+  venceEn   DateTime  @map("vence_en") @db.Timestamptz(3)
+  /// Cuándo se cambió por el siguiente. Un token gastado que vuelve a aparecer = reutilización.
+  usadoEn   DateTime? @map("usado_en") @db.Timestamptz(3)
+
+  @@index([sesionId])
+  @@map("refresh_tokens")
 }

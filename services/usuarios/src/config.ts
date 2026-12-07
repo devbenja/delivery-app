@@ -8,8 +8,10 @@ export interface AppConfig {
   host: string;
   /** Clave privada RS256 (PEM) con la que se firman los JWT. */
   jwtPrivateKeyPem: string;
-  /** Validez del token en segundos. */
+  /** Validez del access token en segundos (contrato v0.3.0: 15 minutos). */
   jwtTtlSeconds: number;
+  /** Validez de cada refresh token en segundos (contrato v0.3.0: 30 días, se renueva con cada uso). */
+  refreshTtlSeconds: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -30,6 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 3002),
     host: env.HOST ?? '127.0.0.1',
     jwtPrivateKeyPem,
-    jwtTtlSeconds: Number(env.JWT_TTL_SECONDS ?? 3600),
+    jwtTtlSeconds: Number(env.JWT_TTL_SECONDS ?? 900),
+    refreshTtlSeconds: Number(env.REFRESH_TTL_SECONDS ?? 30 * 24 * 3600),
   };
 }

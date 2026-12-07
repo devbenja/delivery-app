@@ -1,5 +1,5 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos
-// (usuarios, catalogo v0.2.0, notificaciones, pedidos v0.6.0) y anota cada llamada para que el test la revise.
+// (usuarios v0.3.0, catalogo v0.2.0, notificaciones, pedidos v0.6.0) y anota cada llamada para que el test la revise.
 
 export interface Llamada {
   metodo: string;
@@ -60,6 +60,8 @@ export const COMERCIO = {
 };
 
 const TOKEN = 'token-de-prueba';
+/** El refresh token del login (opaco, 43 caracteres como dice el contrato). */
+export const REFRESH = 'r'.repeat(43);
 let secuencia = 0;
 const nuevoId = () => `00000000-0000-4000-8000-${String(++secuencia).padStart(12, '0')}`;
 
@@ -153,9 +155,16 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
     /** Lo que responde `abierto_ahora` (el falso no calcula la hora de Managua). */
     abiertoAhora: false,
     llamadas: [] as Llamada[],
-    /** Si es true, todo lo que pide token responde 401 (sesión vencida). */
+    /** Si es true, el access token del login responde 401 (venció); los que entrega la renovación sirven. */
     tokenVencido: false,
+    /** El único refresh token que sirve ahora (rota con cada renovación). */
+    refreshVigente: REFRESH,
+    /** La sesión se cerró en el servidor (logout, "cerrar todas" o reutilización): renovar responde 401. */
+    sesionCerrada: false,
+    renovaciones: 0,
   };
+  /** Los access tokens que entregó la renovación. */
+  const renovados = new Set<string>();
 
   const fetchFalso = vi.fn(async (entrada: RequestInfo | URL, init: RequestInit = {}) => {
     const url = String(entrada);
@@ -166,15 +175,33 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
 
     if (metodo === 'POST' && url === '/api/auth/login') {
       if (body.password !== 'secreto123') return problema(401, 'Credenciales inválidas');
-      return json(200, { access_token: TOKEN, token_type: 'Bearer', expires_in: 3600, usuario: { ...COMERCIO, rol } });
+      return json(200, { access_token: TOKEN, token_type: 'Bearer', expires_in: 900, refresh_token: REFRESH, refresh_expires_in: 2592000, usuario: { ...COMERCIO, rol } });
+    }
+    if (metodo === 'POST' && url === '/api/auth/refresh') {
+      if (estado.sesionCerrada || body.refresh_token !== estado.refreshVigente) return problema(401, 'No autenticado');
+      const n = ++estado.renovaciones;
+      const access = `token-renovado-${n}`;
+      renovados.add(access);
+      estado.refreshVigente = String(n).padStart(43, 'n');
+      return json(200, { access_token: access, token_type: 'Bearer', expires_in: 900, refresh_token: estado.refreshVigente, refresh_expires_in: 2592000, usuario: { ...COMERCIO, rol } });
+    }
+    if (metodo === 'POST' && url === '/api/auth/logout') {
+      if (body.refresh_token === estado.refreshVigente) estado.sesionCerrada = true;
+      return json(204);
     }
 
-    const conToken = headers.get('authorization') === `Bearer ${TOKEN}` && !estado.tokenVencido;
+    const bearer = (headers.get('authorization') ?? '').replace(/^Bearer /, '');
+    const conToken = (bearer === TOKEN && !estado.tokenVencido) || renovados.has(bearer);
     const menu = url.match(/^\/api\/comercios\/([^/]+)\/productos$/);
     if (metodo === 'GET' && menu) {
       return json(200, { comercio_id: menu[1], productos: [...estado.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)) });
     }
     if (!conToken) return problema(401, 'No autenticado');
+
+    if (metodo === 'DELETE' && url === '/api/usuarios/me/sesiones') {
+      estado.sesionCerrada = true;
+      return json(204);
+    }
 
     if (metodo === 'POST' && url === '/api/productos') {
       const nuevo = { ...producto(body.nombre, body.precio_centavos, body.stock), descripcion: body.descripcion ?? null };
@@ -275,7 +302,7 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
   };
 }
 
-/** Deja al comercio ya logueado, como si hubiera entrado antes en esta pestaña. */
-export function sesionIniciada() {
-  sessionStorage.setItem('comercio-web:sesion', JSON.stringify({ token: TOKEN, usuario: COMERCIO }));
+/** Deja al comercio ya logueado, como si hubiera entrado antes en esta pestaña. `venceEn`: cuándo vence el access token. */
+export function sesionIniciada({ venceEn = Date.now() + 15 * 60_000 }: { venceEn?: number } = {}) {
+  sessionStorage.setItem('comercio-web:sesion', JSON.stringify({ token: TOKEN, refreshToken: REFRESH, venceEn, usuario: COMERCIO }));
 }

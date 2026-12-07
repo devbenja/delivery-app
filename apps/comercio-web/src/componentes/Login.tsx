@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ErrorApi, login } from '../api';
+import { aSesion, ErrorApi, login } from '../api';
 import type { Sesion } from '../sesion';
 import { IconoAlerta, IconoCampana, IconoMenu, IconoResumen, Logo } from './Iconos';
 
@@ -26,12 +26,12 @@ export function Login({ aviso, alEntrar }: Props) {
     setEnviando(true);
     setError(null);
     try {
-      const { access_token, usuario } = await login(email, password);
-      if (usuario.rol !== 'COMERCIO') {
+      const respuesta = await login(email, password);
+      if (respuesta.usuario.rol !== 'COMERCIO') {
         setError('Este panel es solo para comercios.');
         return;
       }
-      alEntrar({ token: access_token, usuario });
+      alEntrar(aSesion(respuesta));
     } catch (err) {
       if (err instanceof ErrorApi && err.status === 401) setError('Email o contraseña incorrectos.');
       else if (err instanceof ErrorApi && err.status === 429) setError('Demasiados intentos. Espera un minuto y vuelve a probar.');

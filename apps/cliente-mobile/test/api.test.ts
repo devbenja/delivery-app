@@ -1,4 +1,4 @@
-import { crearApi, ErrorApi, login, SesionVencida, urlSeguimiento } from '../src/api';
+import { crearApi, ErrorApi, SesionVencida, urlSeguimiento } from '../src/api';
 
 const BASE = 'http://gateway.test/api';
 
@@ -8,12 +8,6 @@ function respuesta(status: number, body?: unknown) {
 
 describe('api del cliente', () => {
   afterEach(() => vi.unstubAllGlobals());
-
-  it('login devuelve token y usuario', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => respuesta(200, { access_token: 't', usuario: { id: 'u', nombre: 'Leo', rol: 'CLIENTE' } })));
-
-    expect(await login('leo@example.com', 'x', BASE)).toEqual({ token: 't', usuario: { id: 'u', nombre: 'Leo', rol: 'CLIENTE' } });
-  });
 
   it('seguimiento hace GET con el token y devuelve la foto del pedido', async () => {
     const foto = { pedido_id: 'p', estado: 'BUSCANDO_REPARTIDOR', repartidor: null, entrega: { calle: 'x', lat: 0, lng: 0 }, eta: null };

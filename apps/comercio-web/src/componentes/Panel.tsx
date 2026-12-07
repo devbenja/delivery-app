@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ComponentType } from 'react';
-import { crearApi, type PedidoEnCurso, type Producto } from '../api';
+import { crearApi, SesionVencida, type ManejoDeSesion, type PedidoEnCurso, type Producto } from '../api';
 import type { Sesion } from '../sesion';
 import { iniciales, resumenMenu, tonoDe } from '../visual';
 import { Historial } from './Historial';
@@ -11,9 +11,13 @@ import { Productos } from './Productos';
 
 interface Props {
   sesion: Sesion;
+  /** Quien renueva la pulsera (access token) cuando vence. */
+  manejo: ManejoDeSesion;
   alSalir: () => void;
-  /** El gateway respondió 401: hay que volver a entrar. */
+  /** La sesión no se pudo renovar: hay que volver a entrar. */
   alVencer: () => void;
+  /** Se cerraron todas las sesiones del comercio, también esta. */
+  alCerrarTodas: () => void;
 }
 
 const SECCIONES = [
@@ -26,8 +30,21 @@ const SECCIONES = [
 
 const fecha = () => new Date().toLocaleDateString('es-NI', { weekday: 'long', day: 'numeric', month: 'long' });
 
-export function Panel({ sesion, alSalir, alVencer }: Props) {
-  const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
+export function Panel({ sesion, manejo, alSalir, alVencer, alCerrarTodas }: Props) {
+  const api = useMemo(() => crearApi(manejo), [manejo]);
+  const [menuCuenta, setMenuCuenta] = useState(false);
+  const [errorCuenta, setErrorCuenta] = useState<string | null>(null);
+
+  async function cerrarTodas() {
+    setErrorCuenta(null);
+    try {
+      await api.cerrarTodasLasSesiones();
+      alCerrarTodas();
+    } catch (err) {
+      if (err instanceof SesionVencida) return alVencer();
+      setErrorCuenta('No se pudo cerrar las sesiones. Prueba de nuevo.');
+    }
+  }
   // Las secciones le cuentan al panel lo que saben, para los indicadores de arriba.
   // "Por atender" = pedidos pagados (CONFIRMADO) que el comercio todavía no aceptó ni rechazó.
   const [porAtender, setPorAtender] = useState<number | null>(null);
@@ -77,19 +94,46 @@ export function Panel({ sesion, alSalir, alVencer }: Props) {
               <span className="h-2 w-2 animate-pulse rounded-full bg-exito-500" />
               Recibiendo pedidos
             </span>
-            <span className="flex items-center gap-2.5 border-l border-tinta-200 pl-3">
-              <span
-                className="grid h-9 w-9 place-items-center rounded-full text-sm font-bold text-tinta-900"
-                style={{ backgroundColor: tonoDe(nombre) }}
-                aria-hidden="true"
+            <div className="relative border-l border-tinta-200 pl-3">
+              <button
+                type="button"
+                aria-label="Tu cuenta"
+                aria-haspopup="menu"
+                aria-expanded={menuCuenta}
+                onClick={() => setMenuCuenta((v) => !v)}
+                className="flex items-center gap-2.5 rounded-md p-1 text-left transition hover:bg-tinta-100"
               >
-                {iniciales(nombre)}
-              </span>
-              <span className="hidden flex-col leading-tight sm:flex">
-                <span className="text-sm font-bold text-tinta-900">{nombre}</span>
-                <span className="text-xs text-tinta-500">{sesion.usuario.email}</span>
-              </span>
-            </span>
+                <span
+                  className="grid h-9 w-9 place-items-center rounded-full text-sm font-bold text-tinta-900"
+                  style={{ backgroundColor: tonoDe(nombre) }}
+                  aria-hidden="true"
+                >
+                  {iniciales(nombre)}
+                </span>
+                <span className="hidden flex-col leading-tight sm:flex">
+                  <span className="text-sm font-bold text-tinta-900">{nombre}</span>
+                  <span className="text-xs text-tinta-500">{sesion.usuario.email}</span>
+                </span>
+              </button>
+              {menuCuenta && (
+                <div role="menu" aria-label="Tu cuenta" className="absolute right-0 top-full z-20 mt-2 w-72 rounded-lg border border-tinta-200 bg-white p-2 shadow-lg">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={cerrarTodas}
+                    className="w-full rounded-md px-3 py-2 text-left text-sm font-semibold text-peligro-500 transition hover:bg-peligro-50"
+                  >
+                    Cerrar sesión en todos los dispositivos
+                  </button>
+                  <p className="px-3 pb-1 text-xs text-tinta-500">Útil si entraste desde una computadora ajena o perdiste el teléfono.</p>
+                  {errorCuenta && (
+                    <p role="alert" className="px-3 pb-1 text-xs font-semibold text-peligro-500">
+                      {errorCuenta}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               onClick={alSalir}
               className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-tinta-700 transition hover:bg-tinta-100"

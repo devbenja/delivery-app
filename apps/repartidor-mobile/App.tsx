@@ -2,33 +2,37 @@ import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
-import { crearApi, ErrorApi, login, SesionVencida, type Asignacion, type Punto, type Usuario } from './src/api';
+import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, type Asignacion, type ManejoDeSesion, type Punto, type Sesion } from './src/api';
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
 import { destinoDe, etapaDe } from './src/etapa';
 import { avanzar } from './src/simulador';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 
-interface Sesion {
-  token: string;
-  usuario: Usuario;
-}
-
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Uno por login: renueva la pulsera (access token) cuando vence, sin volver a dibujar la pantalla.
+  const manejo = useMemo(() => (sesion ? crearManejoDeSesion(sesion) : null), [sesion]);
+
+  function salir(mensaje: string | null) {
+    setSesion(null);
+    setAviso(mensaje);
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: sesion ? color.fondo : color.tinta900 }}>
       <StatusBar style={sesion ? 'dark' : 'light'} />
-      {sesion ? (
+      {sesion && manejo ? (
         <Panel
           sesion={sesion}
-          alSalir={() => setSesion(null)}
-          alVencer={() => {
-            setSesion(null);
-            setAviso('Tu sesión venció. Vuelve a entrar.');
+          manejo={manejo}
+          alSalir={() => {
+            void manejo.cerrar();
+            salir(null);
           }}
+          alCerradas={() => salir('Cerraste la sesión en todos tus dispositivos.')}
+          alVencer={() => salir('Tu sesión venció. Vuelve a entrar.')}
         />
       ) : (
         <Login
@@ -103,8 +107,26 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
 const INICIO_SIMULADO: Punto = { lat: 12.1454, lng: -86.2514 };
 const PASO_SIMULADO_M = 150;
 
-function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => void; alVencer: () => void }) {
-  const api = useMemo(() => crearApi(sesion.token), [sesion.token]);
+function Panel({
+  sesion,
+  manejo,
+  alSalir,
+  alCerradas,
+  alVencer,
+}: {
+  sesion: Sesion;
+  manejo: ManejoDeSesion;
+  alSalir: () => void;
+  /** Se cerraron todas las sesiones, también esta. */
+  alCerradas: () => void;
+  alVencer: () => void;
+}) {
+  const api = useMemo(() => crearApi(manejo), [manejo]);
+  const cerrarTodas = () =>
+    api
+      .cerrarTodasLasSesiones()
+      .then(alCerradas)
+      .catch((err) => err instanceof SesionVencida && alVencer());
   const [conectado, setConectado] = useState(false);
   const [simulado, setSimulado] = useState(false);
   const [ultima, setUltima] = useState<{ punto: Punto; hora: Date } | null>(null);
@@ -323,6 +345,8 @@ function Panel({ sesion, alSalir, alVencer }: { sesion: Sesion; alSalir: () => v
           />
         </View>
       </Tarjeta>
+
+      <Boton texto="Cerrar sesión en todos los dispositivos" alTocar={cerrarTodas} variante="fantasma" chico />
     </ScrollView>
   );
 }

@@ -1,5 +1,5 @@
 // Todas las llamadas del panel. Solo habla con el API Gateway (/api/...), nunca con un servicio directo.
-import type { Usuario } from './sesion';
+import type { Sesion, Usuario } from './sesion';
 
 export interface Producto {
   id: string;
@@ -74,10 +74,21 @@ export interface HorarioComercio {
   actualizado_en: string | null;
 }
 
+/** Lo que responden el login y la renovación (LoginResponse de contracts/api/usuarios.openapi.yaml v0.3.0). */
 export interface LoginRespuesta {
   access_token: string;
+  expires_in: number;
+  refresh_token: string;
+  refresh_expires_in: number;
   usuario: Usuario;
 }
+
+export const aSesion = (r: LoginRespuesta, ahora = Date.now()): Sesion => ({
+  token: r.access_token,
+  refreshToken: r.refresh_token,
+  venceEn: ahora + r.expires_in * 1000,
+  usuario: r.usuario,
+});
 
 /** El gateway respondió 401: el token falta, es inválido o venció. */
 export class SesionVencida extends Error {}
@@ -109,15 +120,79 @@ export async function login(email: string, password: string): Promise<LoginRespu
   return res.json();
 }
 
-/** Las llamadas que van con el token del comercio. */
-export function crearApi(token: string) {
-  async function pedir<T>(metodo: string, url: string, body?: unknown): Promise<T> {
+const postJson = (url: string, body: unknown) =>
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+/** Margen: el access token se renueva un poco antes de vencer, para no gastar una llamada en un 401. */
+const MARGEN_MS = 30_000;
+
+/**
+ * Quien tiene la pulsera y sabe cambiarla. La renovación es de a una: si fallan cinco llamadas juntas, las cinco
+ * esperan la MISMA renovación. Renovar dos veces con el mismo refresh token se vería como un robo y cerraría la sesión.
+ */
+export interface ManejoDeSesion {
+  /** El access token, renovado antes si está por vencer. */
+  tokenVigente(): Promise<string>;
+  /** El servidor rechazó `rechazado`: entrega uno nuevo (o el que ya renovó otra llamada). */
+  renovar(rechazado: string): Promise<string>;
+  /** Cierra la sesión en el servidor. No falla: si no hay red, la sesión igual se olvida en esta pestaña. */
+  cerrar(): Promise<void>;
+}
+
+export function crearManejoDeSesion(inicial: Sesion, alCambiar: (s: Sesion) => void): ManejoDeSesion {
+  let actual = inicial;
+  let enCurso: Promise<string> | null = null;
+
+  function renovarYa(): Promise<string> {
+    enCurso ??= (async () => {
+      try {
+        const res = await postJson('/api/auth/refresh', { refresh_token: actual.refreshToken });
+        if (res.status === 401 || res.status === 400) throw new SesionVencida();
+        if (!res.ok) throw await errorDe(res);
+        actual = aSesion((await res.json()) as LoginRespuesta);
+        alCambiar(actual);
+        return actual.token;
+      } finally {
+        enCurso = null;
+      }
+    })();
+    return enCurso;
+  }
+
+  return {
+    tokenVigente: async () => (enCurso ? enCurso : Date.now() < actual.venceEn - MARGEN_MS ? actual.token : renovarYa()),
+    renovar: async (rechazado) => (rechazado !== actual.token ? actual.token : renovarYa()),
+    cerrar: async () => {
+      await postJson('/api/auth/logout', { refresh_token: actual.refreshToken }).catch(() => undefined);
+    },
+  };
+}
+
+/** Un token fijo, sin renovación (para pruebas o herramientas). */
+const tokenFijo = (token: string): ManejoDeSesion => ({
+  tokenVigente: async () => token,
+  renovar: async () => {
+    throw new SesionVencida();
+  },
+  cerrar: async () => undefined,
+});
+
+/** Las llamadas que van con el token del comercio. Un 401 renueva la sesión y repite la llamada una vez. */
+export function crearApi(sesion: ManejoDeSesion | string) {
+  const manejo = typeof sesion === 'string' ? tokenFijo(sesion) : sesion;
+
+  async function pedir<T>(metodo: string, url: string, body?: unknown, reintentar = true): Promise<T> {
+    const token = await manejo.tokenVigente();
     const res = await fetch(url, {
       method: metodo,
       headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (res.status === 401) throw new SesionVencida();
+    if (res.status === 401) {
+      if (!reintentar) throw new SesionVencida();
+      await manejo.renovar(token);
+      return pedir<T>(metodo, url, body, false);
+    }
     if (!res.ok) throw await errorDe(res);
     return (res.status === 204 ? undefined : await res.json()) as T;
   }
@@ -143,6 +218,8 @@ export function crearApi(token: string) {
     resumenDelDia: () => pedir<ResumenDelDia>('GET', '/api/pedidos/resumen'),
     horario: () => pedir<HorarioComercio>('GET', '/api/comercios/me/horario'),
     guardarHorario: (semana: Semana) => pedir<HorarioComercio>('PUT', '/api/comercios/me/horario', { semana }),
+    /** Cierra todas las sesiones del comercio, en todos sus dispositivos (usuarios v0.3.0). */
+    cerrarTodasLasSesiones: () => pedir<void>('DELETE', '/api/usuarios/me/sesiones'),
     accionPedido: (id: string, accion: AccionPedido) => pedir<PedidoEnCurso>('POST', `/api/pedidos/${encodeURIComponent(id)}/${accion}`),
   };
 }

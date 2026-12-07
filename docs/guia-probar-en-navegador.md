@@ -115,6 +115,13 @@ En la app del cliente estas tarjetas aparecen para elegir al pagar.
 - El precio del envío vale 10 minutos. Si tardas más en pedir, la app pide otro precio sola.
 - En el panel, los pedidos muestran el **subtotal** (lo que cobra el comercio), sin el envío.
 
+**Sesiones (Fase 15).**
+
+- La sesión ya no vence a la hora: el token de acceso dura 15 minutos y la interfaz lo renueva sola, sin que lo notes. Si dejas el panel abierto más de 15 minutos y vuelves, sigue funcionando.
+- **Salir** cierra la sesión también en el servidor: ese dispositivo ya no la puede renovar.
+- **Cerrar sesión en todos los dispositivos** está en el menú de tu nombre (panel) y al final de la pantalla de inicio (apps). Para probarlo, entra con la misma cuenta en dos pestañas, ciérralas todas desde una y espera hasta 15 minutos en la otra: al vencer su token, vuelve al login.
+- El panel guarda la sesión en sessionStorage: cada pestaña tiene la suya. En las apps vive en memoria: al recargar hay que entrar de nuevo.
+
 ## 4. Seguir un pedido por todos los servicios
 
 Cada solicitud recibe un **número de guía** (trace id), igual que un paquete. Todos los servicios lo escriben en sus logs, y los logs están en `.logs/`. Para ver el viaje completo de un pedido en orden:

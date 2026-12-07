@@ -307,10 +307,10 @@
 
 **Objetivo:** Que las sesiones duren lo necesario sin exponer un token largo, y que se puedan cerrar desde el servidor.
 
-- [ ] Concepto explicado: *¿Por qué un token de acceso corto más uno de renovación es como la pulsera de un hotel que se cambia cada día?*
-- [ ] Token de acceso de vida corta y refresh token guardado con hash en `usuarios`, con rotación en cada uso.
-- [ ] Detección de reutilización: si un refresh token viejo vuelve a usarse, se revoca toda la familia de sesiones.
-- [ ] Cierre de sesión real (y "cerrar todas las sesiones") desde las tres interfaces.
+- [x] Concepto explicado: *¿Por qué un token de acceso corto más uno de renovación es como la pulsera de un hotel que se cambia cada día?*
+- [x] Token de acceso de vida corta y refresh token guardado con hash en `usuarios`, con rotación en cada uso.
+- [x] Detección de reutilización: si un refresh token viejo vuelve a usarse, se revoca toda la familia de sesiones.
+- [x] Cierre de sesión real (y "cerrar todas las sesiones") desde las tres interfaces.
 
 > **¿Qué aprenderás en esta fase?**
 > Diseñar autenticación robusta frente al robo de tokens y entender los compromisos entre seguridad y comodidad.

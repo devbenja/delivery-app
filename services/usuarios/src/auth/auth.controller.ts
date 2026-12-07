@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { contratoApi, ValidacionFallida } from '@delivery/shared';
 import { UsuarioDto } from '../usuarios/usuario.mapper';
-import { AuthService, LoginDto, LoginResultado, RegistroDto } from './auth.service';
+import { AuthService, LoginDto, LoginResultado, RefreshDto, RegistroDto } from './auth.service';
 
 @Controller('auth')
 export class AuthController {
@@ -21,6 +21,20 @@ export class AuthController {
   login(@Body() body: unknown): Promise<LoginResultado> {
     this.validar('LoginRequest', body);
     return this.auth.login(body as LoginDto);
+  }
+
+  @Post('refresh')
+  @HttpCode(200)
+  renovar(@Body() body: unknown): Promise<LoginResultado> {
+    this.validar('RefreshRequest', body);
+    return this.auth.renovar(body as RefreshDto);
+  }
+
+  @Post('logout')
+  @HttpCode(204)
+  async cerrar(@Body() body: unknown): Promise<void> {
+    this.validar('RefreshRequest', body);
+    await this.auth.cerrarSesion(body as RefreshDto);
   }
 
   private validar(esquema: string, body: unknown) {
