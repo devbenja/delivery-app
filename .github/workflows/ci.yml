@@ -1,0 +1,89 @@
+# Integración continua (Fase 12): el control de calidad al final de la línea de ensamblaje.
+# Cada push y cada pull request a main pasa por tres estaciones en paralelo; si una falla, el cambio no se une a main.
+#
+#   contratos  → los YAML de /contracts están sanos ($ref, esquemas, versiones).
+#   apps       → tests y typecheck del panel del comercio y de las apps móviles; build del panel.
+#   servicios  → typecheck y tests de integración de cada microservicio, con Postgres, RabbitMQ y Redis
+#                de verdad en contenedores (Testcontainers usa el Docker que ya trae el runner de GitHub).
+#
+# Ver docs/adr/007-integracion-continua.md.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+# Un push nuevo a la misma rama cancela la corrida anterior, que ya quedó vieja.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  contratos:
+    name: Contratos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      # Solo hace falta @delivery/shared (el revisor de contratos): se instala ese paquete y nada más.
+      - run: pnpm install --frozen-lockfile --filter @delivery/shared
+      - run: pnpm contratos:revisar
+
+  apps:
+    name: Apps (panel, cliente, repartidor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Piezas comunes (@delivery/shared)
+        run: pnpm --filter @delivery/shared test
+      - name: Panel del comercio — tests
+        run: pnpm --filter @delivery/comercio-web test
+      - name: Panel del comercio — typecheck y build
+        run: pnpm --filter @delivery/comercio-web build
+      - name: App del cliente — tests y typecheck
+        run: pnpm --filter @delivery/cliente-mobile test && pnpm --filter @delivery/cliente-mobile typecheck
+      - name: App del repartidor — tests y typecheck
+        run: pnpm --filter @delivery/repartidor-mobile test && pnpm --filter @delivery/repartidor-mobile typecheck
+
+  servicios:
+    name: Servicio ${{ matrix.servicio }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      # Si un servicio falla, los demás siguen: así se ve de una vez todo lo que se rompió.
+      fail-fast: false
+      matrix:
+        servicio: [usuarios, pedidos, catalogo, notificaciones, despacho, pagos, gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      # Solo el servicio y lo que necesita (@delivery/shared): "..." instala sus dependencias del monorepo.
+      - run: pnpm install --frozen-lockfile --filter "@delivery/${{ matrix.servicio }}..."
+      - name: Typecheck
+        run: pnpm --filter "@delivery/${{ matrix.servicio }}" typecheck
+      - name: Tests de integración (Testcontainers)
+        run: pnpm --filter "@delivery/${{ matrix.servicio }}" test

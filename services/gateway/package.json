@@ -5,6 +5,7 @@
   "description": "API Gateway: única puerta de entrada, valida JWT y roles y reenvía a los microservicios",
   "scripts": {
     "build": "nest build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/src/main.js",
     "start:dev": "nest start -b swc --watch",
     "test": "vitest run",

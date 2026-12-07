@@ -15,7 +15,8 @@
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
     "infra:status": "docker compose -f infra/docker-compose.yml ps",
     "dashboard": "node scripts/dashboard.mjs",
-    "traza": "node scripts/traza.mjs"
+    "traza": "node scripts/traza.mjs",
+    "contratos:revisar": "node scripts/revisar-contratos.mjs"
   },
   "packageManager": "pnpm@9.0.0",
   "engines": {

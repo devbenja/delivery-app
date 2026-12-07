@@ -1,4 +1,6 @@
 export { ContractValidator, contratoApi, contratoEventos } from './contract-validator';
+export { documentoContrato, revisarContratos } from './revisar-contratos';
+export type { Hallazgo } from './revisar-contratos';
 export type { ErrorDeCampo, ResultadoValidacion } from './contract-validator';
 export { JWT_AUDIENCE, JWT_ISSUER, JwtAuthGuard, ROLES, VERIFICADOR_JWT, VerificadorJwt } from './jwt';
 export type { Identidad, RequestAutenticado, Rol } from './jwt';

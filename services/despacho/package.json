@@ -5,6 +5,7 @@
   "description": "Microservicio de Despacho: ubicación de repartidores en Redis Geo, asignación al más cercano y ETA con OSRM",
   "scripts": {
     "build": "nest build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/src/main.js",
     "start:dev": "nest start -b swc --watch",
     "test": "vitest run",

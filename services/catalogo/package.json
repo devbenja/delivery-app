@@ -6,6 +6,7 @@
   "scripts": {
     "postinstall": "prisma generate",
     "build": "nest build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/src/main.js",
     "start:dev": "nest start -b swc --watch",
     "prisma:generate": "prisma generate",
