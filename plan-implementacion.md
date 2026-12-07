@@ -263,11 +263,11 @@
 
 **Objetivo:** Que ningún cambio llegue a `main` sin que las pruebas, el typecheck y el build pasen automáticamente.
 
-- [ ] Concepto explicado: *¿Qué es la integración continua y por qué es como el control de calidad al final de una línea de ensamblaje?*
-- [ ] Workflow de GitHub Actions: instalación con caché de `pnpm`, typecheck, tests de las apps y build del panel.
-- [ ] Tests de integración de los servicios con Testcontainers dentro de CI (Docker disponible en el runner).
-- [ ] Validación automática de los contratos OpenAPI y AsyncAPI (lint de los YAML).
-- [ ] Protección de la rama `main`: solo se une con pull request y CI en verde.
+- [x] Concepto explicado: *¿Qué es la integración continua y por qué es como el control de calidad al final de una línea de ensamblaje?* (ver `docs/adr/007-integracion-continua.md`)
+- [x] Workflow de GitHub Actions (`.github/workflows/ci.yml`): instalación con caché de `pnpm`, typecheck, tests de las apps y build del panel.
+- [x] Tests de integración de los servicios con Testcontainers dentro de CI (Docker disponible en el runner), en una matriz de 7 servicios.
+- [x] Validación automática de los contratos OpenAPI y AsyncAPI (`pnpm contratos:revisar`), y test que compara las rutas del gateway con su contrato.
+- [ ] Protección de la rama `main`: solo se une con pull request y CI en verde. *(Se configura en GitHub, no en el código: pasos en el ADR-007. Pendiente del humano.)*
 
 > **¿Qué aprenderás en esta fase?**
 > Automatizar la verificación del código para trabajar en equipo sin romper lo que ya funciona.

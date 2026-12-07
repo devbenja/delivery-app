@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 11,
-  "phase_title": "Fase 11 — Ciclo de vida completo del pedido (Máquina de estados)",
-  "last_updated": "2026-12-06T16:01:31Z",
+  "current_phase": 12,
+  "phase_title": "Fase 12 — Integración Continua (CI con GitHub Actions)",
+  "last_updated": "2026-12-07T01:07:45Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Revisar la Fase 11 y decidir si pasar a la Fase 12",
-      "status_label": "Revisando",
-      "dialog_bubble": "¡Un pedido ya llega a la puerta!"
+      "current_task": "Desbloquear Actions en GitHub y proteger main",
+      "status_label": "Pendiente",
+      "dialog_bubble": "Nada entra a main sin pasar control de calidad."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "ADR-006 escrito; prueba de punta a punta en verde",
+      "current_task": "ADR-007 y revisor de contratos",
       "status_label": "Listo",
-      "dialog_bubble": "Semáforo: verde, amarillo, rojo. Nunca violeta."
+      "dialog_bubble": "Ni una $ref rota pasa la estación."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Tablero del comercio y apps con el estado real",
+      "current_task": "CI reproducido en local: todo en verde",
       "status_label": "Listo",
-      "dialog_bubble": "Retirado → En camino → Entregado."
+      "dialog_bubble": "377 tests de servicios con contenedores reales."
     }
   },
   "tasks": [
@@ -656,6 +656,41 @@
       "id": "t-089",
       "title": "Checkpoint: explicación de la Fase 11 y decidir si pasar a la Fase 12",
       "phase": 11,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-090",
+      "title": "Explicar la integración continua (analogía de la línea de ensamblaje)",
+      "phase": 12,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-091",
+      "title": "Revisor automático de contratos y test de rutas vs contrato del gateway",
+      "phase": 12,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-092",
+      "title": "Workflow de GitHub Actions: contratos, apps y matriz de servicios con Testcontainers",
+      "phase": 12,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-093",
+      "title": "Desbloquear la facturación de GitHub y proteger la rama main",
+      "phase": 12,
+      "assignee": "humano",
+      "status": "todo"
+    },
+    {
+      "id": "t-094",
+      "title": "Checkpoint: explicación de la Fase 12 y decidir si pasar a la Fase 13",
+      "phase": 12,
       "assignee": "humano",
       "status": "in_progress"
     }

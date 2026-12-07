@@ -60,6 +60,19 @@ pnpm dashboard
 ```
 Levanta un servidor local en [http://localhost:4321](http://localhost:4321) y abre el navegador. El tablero relee `team-status.json` cada 3 segundos, así que verás los cambios de los agentes sin recargar. *(No abras `index.html` con doble clic: sin el servidor no puede leer el JSON.)*
 
+### 4. Integración continua (Fase 12)
+Cada push y cada pull request a `main` corre el workflow **CI** en GitHub Actions (`.github/workflows/ci.yml`):
+
+- revisa los contratos;
+- corre los tests y typechecks del panel y de las apps;
+- corre los tests de integración de los 7 servicios con Testcontainers.
+
+Antes de hacer push puedes revisar los contratos en local:
+```bash
+pnpm contratos:revisar
+```
+Detalles y cómo proteger `main`: [ADR-007](docs/adr/007-integracion-continua.md).
+
 ---
 
 ## 🤖 El Mensaje para tu Agente (Copiar y Pegar)
