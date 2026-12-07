@@ -1,11 +1,25 @@
 openapi: 3.1.0
 info:
   title: Servicio de Usuarios
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API REST del microservicio `usuarios` (Fase 2): registro, login y consulta del usuario autenticado.
     Desde v0.2.0 también publica el directorio de comercios (`GET /comercios`), que usa la app del cliente.
     Desde v0.3.0 (Fase 15) las sesiones se renuevan con un refresh token y se pueden cerrar desde el servidor.
+    Desde v0.4.0 (Fase 16) el panel de administración lista las cuentas por rol (`GET /usuarios`, solo `ADMIN`).
+
+    ## Administradores (v0.4.0)
+
+    El rol `ADMIN` nunca se obtiene por la API: `POST /auth/registro` lo rechaza. El primero (y los siguientes)
+    se crean con un comando local en la máquina donde corre el servicio, que tiene acceso directo a la base:
+
+    ```text
+    pnpm --filter @delivery/usuarios admin:crear
+    ```
+
+    Pide email, nombre y contraseña (mínimo 12 caracteres, sin mostrarla en pantalla). Si el email ya tiene
+    cuenta, no la convierte en ADMIN: se rechaza. Es como la llave maestra de un edificio: no se pide en
+    la portería, la entrega el dueño en persona.
 
     Convenciones:
     - Las fechas van en ISO 8601 UTC.
@@ -190,6 +204,48 @@ paths:
         '401':
           $ref: '#/components/responses/NoAutenticado'
 
+  /usuarios:
+    get:
+      operationId: listarUsuarios
+      summary: Cuentas de un rol, por nombre (solo ADMIN, v0.4.0)
+      description: |
+        Para el panel de administración: nombres de comercios y repartidores. Nunca devuelve el hash de la
+        contraseña. Hasta `limite` cuentas ordenadas por nombre; sin paginación en esta versión.
+      tags: [usuarios]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rol
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Rol'
+        - name: limite
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        '200':
+          description: Cuentas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaUsuarios'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          description: El token no es de un administrador
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
   /comercios:
     get:
       operationId: listarComercios
@@ -319,6 +375,15 @@ components:
         creado_en:
           type: string
           format: date-time
+
+    ListaUsuarios:
+      type: object
+      required: [usuarios]
+      properties:
+        usuarios:
+          type: array
+          items:
+            $ref: '#/components/schemas/Usuario'
 
     ListaComercios:
       type: object

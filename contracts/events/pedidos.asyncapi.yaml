@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -41,6 +41,8 @@ info:
     Una sola cola, `pedidos.saga`, enlazada a `stock.reservado.v1`, `stock.rechazado.v1`, `pago.aprobado.v1` y,
     desde v0.4.0, `pedido.retirado.v1` y `pedido.entregado.v1` (los publica despacho),
     con la topología de siempre: `pedidos.saga.reintento` (TTL 5 s) y `pedidos.saga.dlq`.
+    Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
+    (ver `operaciones.asyncapi.yaml`).
     Un mensaje roto o fuera de contrato va a la DLQ; una falla transitoria se reintenta hasta 3 veces.
 
 servers:

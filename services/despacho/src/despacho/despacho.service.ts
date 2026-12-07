@@ -209,6 +209,22 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
     return resultado;
   }
 
+  /**
+   * Todos los repartidores conectados, para el mapa del panel de administración (v0.5.0). El GEO de repartidores es
+   * un ZSET: se recorre entero (son pocos: uno por moto) y quedan los que siguen "activos".
+   */
+  async conectados(): Promise<(Posicion & { ocupado: boolean; pedido_id: string | null })[]> {
+    const ids = (await this.r.zrange(GEO_REPARTIDORES, 0, -1)).sort();
+    if (ids.length === 0) return [];
+    const activos = await this.r.mget(...ids.map(claveActivo));
+    const resultado = [];
+    for (const id of ids.filter((_, i) => activos[i] !== null)) {
+      const [posicion, pedidoId] = await Promise.all([this.posicion(id), this.r.get(claveOcupado(id))]);
+      if (posicion) resultado.push({ ...posicion, ocupado: pedidoId !== null, pedido_id: pedidoId });
+    }
+    return resultado;
+  }
+
   // ───────────────────────── Pedidos ─────────────────────────
 
   /** Registra un pedido nuevo (una sola vez aunque el evento llegue repetido) e intenta asignarlo. */

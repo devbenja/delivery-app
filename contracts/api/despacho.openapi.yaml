@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Despacho
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido,
     cuánto falta para que llegue y cuánto cuesta el envío (v0.4.0).
@@ -159,6 +159,26 @@ paths:
                 $ref: '#/components/schemas/ListaCercanos'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /repartidores/conectados:
+    get:
+      operationId: listarRepartidoresConectados
+      summary: Todos los repartidores conectados ahora, para el mapa del panel de administración (v0.5.0)
+      description: |
+        Solo `ADMIN`. "Conectado" = mandó su ubicación en los últimos 60 s (la misma regla que usa la asignación).
+        Incluye el pedido que lleva cada uno, si tiene. Ordenados por `repartidor_id` (estable entre consultas).
+      tags: [repartidores]
+      responses:
+        '200':
+          description: Repartidores conectados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaConectados'
         '401':
           $ref: '#/components/responses/NoAutenticado'
         '403':
@@ -338,6 +358,25 @@ components:
         actualizado_en:
           type: string
           format: date-time
+
+    ListaConectados:
+      type: object
+      required: [repartidores]
+      properties:
+        repartidores:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PosicionRepartidor'
+              - type: object
+                required: [ocupado, pedido_id]
+                properties:
+                  ocupado:
+                    type: boolean
+                  pedido_id:
+                    type: [string, 'null']
+                    format: uuid
+                    description: El pedido que tiene asignado (o lleva), si tiene.
 
     ListaCercanos:
       type: object

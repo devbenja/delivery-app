@@ -43,7 +43,7 @@ jobs:
       - run: pnpm contratos:revisar
 
   apps:
-    name: Apps (panel, cliente, repartidor)
+    name: Apps (paneles, cliente, repartidor)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -60,6 +60,10 @@ jobs:
         run: pnpm --filter @delivery/comercio-web test
       - name: Panel del comercio — typecheck y build
         run: pnpm --filter @delivery/comercio-web build
+      - name: Panel de administración — tests
+        run: pnpm --filter @delivery/admin-web test
+      - name: Panel de administración — typecheck y build
+        run: pnpm --filter @delivery/admin-web build
       - name: App del cliente — tests y typecheck
         run: pnpm --filter @delivery/cliente-mobile test && pnpm --filter @delivery/cliente-mobile typecheck
       - name: App del repartidor — tests y typecheck
@@ -73,7 +77,7 @@ jobs:
       # Si un servicio falla, los demás siguen: así se ve de una vez todo lo que se rompió.
       fail-fast: false
       matrix:
-        servicio: [usuarios, pedidos, catalogo, notificaciones, despacho, pagos, gateway]
+        servicio: [usuarios, pedidos, catalogo, notificaciones, despacho, pagos, operaciones, gateway]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

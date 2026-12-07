@@ -11,6 +11,32 @@ export const EXCHANGE_EVENTOS = 'delivery.events';
 /** Headers que agrega RabbitMQ al mover un mensaje entre colas; no se copian al reprogramarlo. */
 const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-queue', 'x-first-death-reason'];
 
+/** Por qué un mensaje terminó en la DLQ (contracts/events/operaciones.asyncapi.yaml, `x-motivo`). */
+export type MotivoFalla = 'JSON_INVALIDO' | 'EVENTO_DESCONOCIDO' | 'FUERA_DE_CONTRATO' | 'REINTENTOS_AGOTADOS';
+export const MOTIVOS_FALLA: readonly MotivoFalla[] = ['JSON_INVALIDO', 'EVENTO_DESCONOCIDO', 'FUERA_DE_CONTRATO', 'REINTENTOS_AGOTADOS'];
+/** `x-error` se recorta: un error enorme no debe inflar cada mensaje de la DLQ. */
+export const MAX_ERROR_DLQ = 2000;
+
+/**
+ * La nota del cartero: los headers con que un mensaje llega a la DLQ (Fase 16). Sin los del broker ni `x-intentos`
+ * del reintento; con el motivo, el error, la cola donde falló, cuándo y cuántas veces.
+ */
+export function headersDeFalla(
+  originales: Record<string, unknown> | undefined,
+  falla: { motivo: MotivoFalla; error: string; cola: string; intentos: number; ahora?: Date },
+): Record<string, unknown> {
+  const headers = { ...originales };
+  for (const h of HEADERS_DEL_BROKER) delete headers[h];
+  return {
+    ...headers,
+    'x-motivo': falla.motivo,
+    'x-error': falla.error.slice(0, MAX_ERROR_DLQ),
+    'x-cola-origen': falla.cola,
+    'x-fallo-en': (falla.ahora ?? new Date()).toISOString(),
+    'x-intentos': falla.intentos,
+  };
+}
+
 export interface ManejadorEvento {
   /** Valida el sobre completo contra su esquema del contrato AsyncAPI. */
   validar: (evento: unknown) => ResultadoValidacion;
@@ -60,9 +86,9 @@ export async function declararTopologia(canal: Channel, op: Required<Pick<Opcion
 /**
  * Qué hace con cada mensaje (igual que los consumidores de la Fase 4):
  *   - procesado bien (o repetido: el manejador es idempotente) → ack
- *   - JSON roto, `event_type` desconocido o fuera de contrato     → nack sin requeue → DLQ
+ *   - JSON roto, `event_type` desconocido o fuera de contrato     → a la DLQ con su motivo (`aLaDlq`)
  *   - falla transitoria                                          → copia a `.reintento` con x-intentos + 1, y ack
- *   - falla en el último intento                                 → nack sin requeue → DLQ
+ *   - falla en el último intento                                 → a la DLQ con REINTENTOS_AGOTADOS
  *
  * Si RabbitMQ está caído o se corta la conexión, reintenta conectarse cada `reconexionMs`.
  * Implementa los ganchos de Nest: alcanza con registrarlo como provider (useFactory).
@@ -171,9 +197,9 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
     let evento: { event_type?: unknown };
     try {
       evento = JSON.parse(msg.content.toString('utf8'));
-    } catch {
+    } catch (err) {
       this.logger.warn(`Mensaje ${id} con JSON inválido → DLQ`);
-      canal.nack(msg, false, false);
+      await this.aLaDlq(canal, msg, 'JSON_INVALIDO', (err as Error).message);
       return;
     }
 
@@ -186,13 +212,14 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
     const manejador = typeof evento?.event_type === 'string' ? this.op.eventos[evento.event_type] : undefined;
     if (!manejador) {
       this.logger.warn(`Mensaje ${id} con event_type desconocido (${String(evento?.event_type)}) → DLQ`);
-      canal.nack(msg, false, false);
+      await this.aLaDlq(canal, msg, 'EVENTO_DESCONOCIDO', `La cola ${this.op.cola} no maneja el event_type ${String(evento?.event_type)}`);
       return;
     }
     const validacion = manejador.validar(evento);
     if (!validacion.ok) {
-      this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${JSON.stringify(validacion.errores)}`);
-      canal.nack(msg, false, false);
+      const errores = JSON.stringify(validacion.errores);
+      this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${errores}`);
+      await this.aLaDlq(canal, msg, 'FUERA_DE_CONTRATO', errores);
       return;
     }
 
@@ -209,7 +236,7 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
     const intentos = Number(msg.properties.headers?.['x-intentos'] ?? 0) + 1;
     if (intentos >= this.op.maxIntentos) {
       this.logger.error(`Mensaje ${id} falló ${intentos} veces → DLQ: ${err.message}`);
-      canal.nack(msg, false, false);
+      await this.aLaDlq(canal, msg, 'REINTENTOS_AGOTADOS', err.message, intentos);
       return;
     }
 
@@ -229,5 +256,32 @@ export class ConsumidorEventos implements OnApplicationBootstrap, OnModuleDestro
     });
     await canal.waitForConfirms();
     canal.ack(msg);
+  }
+
+  /**
+   * Manda el mensaje a la DLQ con la nota del motivo (Fase 16): publica una copia en `<cola>.dlq` con confirmación
+   * y recién después confirma el original. Si la copia no se puede publicar, queda el camino de siempre: `nack`
+   * sin requeue, y RabbitMQ la manda a la DLQ por `x-dead-letter-routing-key` (sin motivo).
+   */
+  private async aLaDlq(canal: ConfirmChannel, msg: ConsumeMessage, motivo: MotivoFalla, error: string, intentos = Number(msg.properties.headers?.['x-intentos'] ?? 0) + 1) {
+    try {
+      canal.publish('', `${this.op.cola}.dlq`, msg.content, {
+        persistent: true,
+        mandatory: true,
+        contentType: msg.properties.contentType,
+        messageId: msg.properties.messageId,
+        type: msg.properties.type,
+        headers: headersDeFalla(msg.properties.headers, { motivo, error, cola: this.op.cola, intentos }),
+      });
+      await canal.waitForConfirms();
+      canal.ack(msg);
+    } catch (err) {
+      this.logger.warn(`No se pudo copiar el mensaje a la DLQ con su motivo (${(err as Error).message}); va por nack`);
+      try {
+        canal.nack(msg, false, false);
+      } catch {
+        // El canal se cerró: RabbitMQ reentrega el mensaje al reconectar.
+      }
+    }
   }
 }

@@ -1,0 +1,438 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Operaciones (la torre de control)
+  version: 0.1.0
+  description: |
+    API REST del microservicio `operaciones` (Fase 16). Es solo para el rol `ADMIN`: cualquier otro rol
+    recibe 403, y sin token, 401.
+
+    Hace dos cosas:
+
+    1. **Mensajes fallidos.** Guarda los mensajes de las Dead Letter Queues, con el motivo de la falla
+       (ver `contracts/events/operaciones.asyncapi.yaml`). Un administrador los revisa y decide si se
+       **reprocesan** (vuelven a su cola de origen) o se **descartan**.
+    2. **Auditoría.** Cada acción de un administrador queda anotada: quién, qué, sobre qué, cuándo y por qué.
+       El registro es de **solo agregar**: la base rechaza modificar o borrar filas (un trigger lo impide),
+       como un libro de actas con páginas numeradas.
+
+    Reglas:
+    - Un mensaje solo se puede reprocesar o descartar mientras está `PENDIENTE`. Después responde 409:
+      así, dos administradores que tocan el mismo botón a la vez no lo reenvían dos veces.
+    - El cambio de estado y su línea de auditoría se guardan en la misma transacción. Al reprocesar, el
+      mensaje se publica (con confirmación de RabbitMQ) **antes** de confirmar la transacción: si RabbitMQ
+      no lo acepta, no cambia nada y se responde 503.
+    - Las listas se paginan por cursor, del más nuevo al más viejo, igual que el historial de pedidos.
+
+    Convenciones: fechas ISO 8601 UTC; errores en Problem Details (RFC 9457).
+
+servers:
+  - url: http://localhost:3007
+    description: Desarrollo local
+
+tags:
+  - name: mensajes-fallidos
+  - name: auditoria
+
+security:
+  - bearerAuth: []
+
+paths:
+  /operaciones/mensajes-fallidos:
+    get:
+      operationId: listarMensajesFallidos
+      summary: Mensajes fallidos, del más nuevo al más viejo
+      tags: [mensajes-fallidos]
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          description: Por defecto `PENDIENTE`.
+          schema:
+            $ref: '#/components/schemas/EstadoMensaje'
+        - name: cola
+          in: query
+          required: false
+          description: Solo los de esta cola de origen (p. ej. `pedidos.saga`).
+          schema:
+            type: string
+            pattern: '^[a-z0-9.-]{1,100}$'
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Una página de mensajes fallidos, con el total de pendientes por cola
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginaMensajesFallidos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloAdmin'
+
+  /operaciones/mensajes-fallidos/{id}:
+    get:
+      operationId: obtenerMensajeFallido
+      summary: Un mensaje fallido con su contenido completo
+      tags: [mensajes-fallidos]
+      parameters:
+        - $ref: '#/components/parameters/IdMensaje'
+      responses:
+        '200':
+          description: El mensaje
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MensajeFallido'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloAdmin'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  /operaciones/mensajes-fallidos/{id}/reprocesar:
+    post:
+      operationId: reprocesarMensajeFallido
+      summary: Devolver el mensaje a su cola de origen
+      description: |
+        Publica el cuerpo original en la cola de origen (sin `x-intentos`) y lo marca `REPROCESADO`.
+        Úsalo cuando la causa ya se arregló (p. ej. el servicio estaba caído, o se corrigió un bug).
+        Si el mensaje está fuera de contrato, reprocesarlo lo devolverá a la DLQ.
+      tags: [mensajes-fallidos]
+      parameters:
+        - $ref: '#/components/parameters/IdMensaje'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolverRequest'
+      responses:
+        '200':
+          description: Reprocesado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MensajeFallido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloAdmin'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/YaResuelto'
+        '503':
+          description: RabbitMQ no aceptó el mensaje. No cambió nada; se puede volver a intentar.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /operaciones/mensajes-fallidos/{id}/descartar:
+    post:
+      operationId: descartarMensajeFallido
+      summary: Descartar el mensaje (no se reprocesa nunca)
+      description: El motivo es obligatorio y queda en la auditoría.
+      tags: [mensajes-fallidos]
+      parameters:
+        - $ref: '#/components/parameters/IdMensaje'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DescartarRequest'
+      responses:
+        '200':
+          description: Descartado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MensajeFallido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloAdmin'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/YaResuelto'
+
+  /operaciones/auditoria:
+    get:
+      operationId: listarAuditoria
+      summary: Acciones de los administradores, de la más nueva a la más vieja
+      tags: [auditoria]
+      parameters:
+        - $ref: '#/components/parameters/Limite'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Una página del registro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginaAuditoria'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloAdmin'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdMensaje:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limite:
+      name: limite
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: El `siguiente_cursor` de la página anterior, tal cual (opaco).
+      schema:
+        type: string
+        maxLength: 200
+
+  schemas:
+    EstadoMensaje:
+      type: string
+      enum: [PENDIENTE, REPROCESADO, DESCARTADO]
+
+    MotivoFalla:
+      type: string
+      description: |
+        El de `x-motivo` (ver operaciones.asyncapi.yaml). `DESCONOCIDO` = llegó a la DLQ sin motivo
+        (por el camino viejo de `nack`).
+      enum: [JSON_INVALIDO, EVENTO_DESCONOCIDO, FUERA_DE_CONTRATO, REINTENTOS_AGOTADOS, DESCONOCIDO]
+
+    MensajeFallido:
+      type: object
+      additionalProperties: false
+      required: [id, cola_origen, event_type, event_id, motivo, error, intentos, contenido, fallo_en, recibido_en, estado, resuelto_en, resuelto_por]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cola_origen:
+          type: string
+          example: pedidos.saga
+        event_type:
+          type: [string, 'null']
+          description: El `event_type` del sobre, si se pudo leer.
+          example: pago.aprobado.v1
+        event_id:
+          type: [string, 'null']
+          description: El `event_id` del sobre, si se pudo leer.
+        motivo:
+          $ref: '#/components/schemas/MotivoFalla'
+        error:
+          type: [string, 'null']
+          description: El de `x-error`.
+        intentos:
+          type: integer
+          minimum: 1
+          description: Cuántas veces falló, contando la última (el `x-intentos` del mensaje; 1 si no vino).
+        contenido:
+          type: string
+          description: El cuerpo original, como texto (puede no ser JSON válido).
+        fallo_en:
+          type: string
+          format: date-time
+          description: Cuándo falló (de `x-fallo-en`; si no vino, cuándo lo recibió operaciones).
+        recibido_en:
+          type: string
+          format: date-time
+        estado:
+          $ref: '#/components/schemas/EstadoMensaje'
+        resuelto_en:
+          type: [string, 'null']
+          format: date-time
+        resuelto_por:
+          type: [string, 'null']
+          format: uuid
+          description: El administrador que lo reprocesó o descartó.
+
+    ResumenMensajeFallido:
+      type: object
+      description: Lo que se ve en la lista (sin el contenido completo).
+      additionalProperties: false
+      required: [id, cola_origen, event_type, motivo, error, fallo_en, estado]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cola_origen:
+          type: string
+        event_type:
+          type: [string, 'null']
+        motivo:
+          $ref: '#/components/schemas/MotivoFalla'
+        error:
+          type: [string, 'null']
+        fallo_en:
+          type: string
+          format: date-time
+        estado:
+          $ref: '#/components/schemas/EstadoMensaje'
+
+    PaginaMensajesFallidos:
+      type: object
+      required: [mensajes, siguiente_cursor, pendientes_por_cola]
+      properties:
+        mensajes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResumenMensajeFallido'
+        siguiente_cursor:
+          type: [string, 'null']
+        pendientes_por_cola:
+          type: object
+          description: 'Cuántos PENDIENTE hay en cada cola de origen (solo las que tienen alguno), p. ej. {"pedidos.saga": 2}.'
+          additionalProperties:
+            type: integer
+            minimum: 1
+
+    ResolverRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        nota:
+          type: string
+          maxLength: 500
+          description: Opcional. Queda en la auditoría (p. ej. "ya se levantó pagos").
+
+    DescartarRequest:
+      type: object
+      additionalProperties: false
+      required: [nota]
+      properties:
+        nota:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Por qué se descarta. Queda en la auditoría.
+
+    AccionAuditada:
+      type: string
+      enum: [MENSAJE_REPROCESADO, MENSAJE_DESCARTADO]
+
+    EntradaAuditoria:
+      type: object
+      additionalProperties: false
+      required: [id, actor_id, accion, objetivo, nota, trace_id, creado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_id:
+          type: string
+          format: uuid
+          description: El administrador (el `sub` del token).
+        accion:
+          $ref: '#/components/schemas/AccionAuditada'
+        objetivo:
+          type: string
+          description: Sobre qué se hizo (p. ej. `mensaje-fallido:<id>`).
+        nota:
+          type: [string, 'null']
+        trace_id:
+          type: [string, 'null']
+          description: El número de guía de la solicitud (para buscarla con `pnpm traza`).
+        creado_en:
+          type: string
+          format: date-time
+
+    PaginaAuditoria:
+      type: object
+      required: [entradas, siguiente_cursor]
+      properties:
+        entradas:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntradaAuditoria'
+        siguiente_cursor:
+          type: [string, 'null']
+
+    Problema:
+      type: object
+      description: Problem Details (RFC 9457)
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errores:
+          type: array
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo:
+                type: string
+              mensaje:
+                type: string
+
+  responses:
+    ErrorValidacion:
+      description: La solicitud no cumple el contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoAutenticado:
+      description: Sin token, o token inválido o vencido
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    SoloAdmin:
+      description: El token no es de un administrador
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    NoEncontrado:
+      description: No existe un mensaje con ese id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    YaResuelto:
+      description: El mensaje ya se reprocesó o descartó
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'

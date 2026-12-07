@@ -1,6 +1,6 @@
 # Probar las interfaces en el navegador
 
-Todo el sistema (infraestructura, 7 microservicios y 3 interfaces) se levanta con un solo comando.
+Todo el sistema (infraestructura, 8 microservicios y 4 interfaces) se levanta con un solo comando.
 
 ## Requisitos
 
@@ -17,8 +17,8 @@ El script:
 
 1. levanta Postgres, RabbitMQ y Redis en Docker y espera a que estén sanos;
 2. crea lo que falte: el `.env` de cada servicio (desde su `.env.example`), las claves JWT y las migraciones;
-3. compila y arranca los 7 microservicios;
-4. arranca las 3 interfaces.
+3. compila y arranca los 8 microservicios;
+4. arranca las 4 interfaces.
 
 La primera vez tarda unos minutos, porque compila todo y Expo prepara sus paquetes.
 
@@ -29,6 +29,7 @@ Cuando aparece **Todo listo**, abre:
 | Panel del comercio | http://localhost:5173 | `fritanga.demo@example.com` |
 | App del repartidor | http://localhost:8081 | `mateo.demo@example.com` |
 | App del cliente | http://localhost:8082 | `ana.demo@example.com` |
+| Panel de administración | http://localhost:5174 | La que crees con `admin:crear` (sección 5) |
 
 Opciones:
 
@@ -149,6 +150,28 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318"; pnpm dev
 ```
 
 Después abre http://localhost:16686. Sin esa variable, no se exporta nada.
+
+## 5. La torre de control (panel de administración)
+
+Las cuentas de administrador **no** se crean desde el registro público ni con `demo:preparar`. Se crean en la terminal, a propósito:
+
+```powershell
+pnpm --filter @delivery/usuarios build
+```
+
+```powershell
+pnpm --filter @delivery/usuarios admin:crear
+```
+
+Pide email, nombre y contraseña (no se ve mientras la escribes; mínimo 12 caracteres). Si el email ya tiene una cuenta, no la convierte en administrador: usa otro.
+
+Después entra a http://localhost:5174:
+
+- **Métricas del día:** pedidos creados hoy en Managua, facturado, ticket promedio y cancelados por motivo.
+- **Pedidos en curso** de todos los comercios, y **repartidores conectados** en el mapa (verde libre, naranja con pedido).
+- **Comercios:** abiertos, cerrados o sin horario cargado.
+- **Mensajes fallidos:** lo que ningún servicio pudo procesar, con el motivo. Para ver uno, publica un mensaje roto desde el panel de RabbitMQ (http://localhost:15672, usuario `guest`): *Queues* → `despacho.pedidos` → *Publish message* con un payload que no sea JSON. Aparece en el panel con el motivo **JSON inválido**. Descártalo con una nota.
+- **Auditoría:** cada reprocesar o descartar queda anotado con quién, cuándo y por qué. Ni siquiera la base deja borrarlo.
 
 ## Notas
 

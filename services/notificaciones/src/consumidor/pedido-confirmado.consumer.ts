@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import amqp, { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
-import { consumirConTraza, contratoEventos, marcarErrorActual } from '@delivery/shared';
+import { consumirConTraza, contratoEventos, headersDeFalla, marcarErrorActual, type MotivoFalla } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PedidoConfirmadoEvento } from '../notificaciones/eventos';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
-import { COLA, COLA_REINTENTO, declararTopologia } from '../topologia';
+import { COLA, COLA_DLQ, COLA_REINTENTO, declararTopologia } from '../topologia';
 
 /** Headers que agrega RabbitMQ al mover un mensaje entre colas; no se copian al reprogramarlo. */
 const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-queue', 'x-first-death-reason'];
@@ -13,9 +13,12 @@ const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-
  * El "cartero que reparte": escucha la cola notificaciones.pedido-confirmado y decide qué hacer con cada
  * carta (contracts/events/notificaciones.asyncapi.yaml):
  *   - procesada bien o repetida      → ack
- *   - ilegible o fuera de contrato    → nack sin requeue → DLQ (reintentar no la arregla)
+ *   - ilegible o fuera de contrato    → a la DLQ con su motivo (reintentar no la arregla)
  *   - falla transitoria               → copia a la sala de espera con x-intentos + 1, y ack
- *   - falla en el último intento      → nack sin requeue → DLQ
+ *   - falla en el último intento      → a la DLQ con REINTENTOS_AGOTADOS
+ *
+ * "A la DLQ con su motivo" (Fase 16, contracts/events/operaciones.asyncapi.yaml): una copia con headers que dicen
+ * por qué falló, y recién después ack. Si la copia no se puede publicar, nack sin requeue (llega sin motivo).
  *
  * Si RabbitMQ está caído o se corta la conexión, reintenta conectarse cada `reconexionMs`.
  */
@@ -125,9 +128,9 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
     let evento: unknown;
     try {
       evento = JSON.parse(msg.content.toString('utf8'));
-    } catch {
+    } catch (err) {
       this.logger.warn(`Mensaje ${id} con JSON inválido → DLQ`);
-      canal.nack(msg, false, false);
+      await this.aLaDlq(canal, msg, 'JSON_INVALIDO', (err as Error).message);
       return;
     }
 
@@ -139,8 +142,9 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
   private async procesar(canal: ConfirmChannel, msg: ConsumeMessage, id: string, evento: unknown): Promise<void> {
     const validacion = this.contrato.validar('PedidoConfirmadoEvento', evento);
     if (!validacion.ok) {
-      this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${JSON.stringify(validacion.errores)}`);
-      canal.nack(msg, false, false);
+      const errores = JSON.stringify(validacion.errores);
+      this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${errores}`);
+      await this.aLaDlq(canal, msg, 'FUERA_DE_CONTRATO', errores);
       return;
     }
 
@@ -157,7 +161,7 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
     const intentos = Number(msg.properties.headers?.['x-intentos'] ?? 0) + 1;
     if (intentos >= this.config.maxIntentos) {
       this.logger.error(`Mensaje ${id} falló ${intentos} veces → DLQ: ${err.message}`);
-      canal.nack(msg, false, false);
+      await this.aLaDlq(canal, msg, 'REINTENTOS_AGOTADOS', err.message, intentos);
       return;
     }
 
@@ -177,5 +181,28 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
     });
     await canal.waitForConfirms();
     canal.ack(msg);
+  }
+
+  /** Copia a la DLQ con la nota del motivo, confirmada, y después ack. Si no se puede, nack (sin motivo). */
+  private async aLaDlq(canal: ConfirmChannel, msg: ConsumeMessage, motivo: MotivoFalla, error: string, intentos = Number(msg.properties.headers?.['x-intentos'] ?? 0) + 1) {
+    try {
+      canal.publish('', COLA_DLQ, msg.content, {
+        persistent: true,
+        mandatory: true,
+        contentType: msg.properties.contentType,
+        messageId: msg.properties.messageId,
+        type: msg.properties.type,
+        headers: headersDeFalla(msg.properties.headers, { motivo, error, cola: COLA, intentos }),
+      });
+      await canal.waitForConfirms();
+      canal.ack(msg);
+    } catch (err) {
+      this.logger.warn(`No se pudo copiar el mensaje a la DLQ con su motivo (${(err as Error).message}); va por nack`);
+      try {
+        canal.nack(msg, false, false);
+      } catch {
+        // El canal se cerró: RabbitMQ reentrega el mensaje al reconectar.
+      }
+    }
   }
 }

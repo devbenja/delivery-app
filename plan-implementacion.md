@@ -321,11 +321,11 @@
 
 **Objetivo:** Que el equipo de operación vea y gestione toda la plataforma desde un solo lugar.
 
-- [ ] Concepto explicado: *¿Qué es el control de acceso por roles (RBAC) y por qué es como las llaves distintas de un edificio?*
-- [ ] Creación del primer administrador con un comando local (nunca desde el registro público).
-- [ ] `/apps/admin-web`: pedidos en curso, comercios, repartidores conectados en el mapa y métricas del día.
-- [ ] Gestión de mensajes en las Dead Letter Queues: ver por qué fallaron y reprocesarlos.
-- [ ] Registro de auditoría de cada acción del administrador.
+- [x] Concepto explicado: *¿Qué es el control de acceso por roles (RBAC) y por qué es como las llaves distintas de un edificio?* (`docs/adr/012-torre-de-control.md`)
+- [x] Creación del primer administrador con un comando local (nunca desde el registro público): `pnpm --filter @delivery/usuarios admin:crear`.
+- [x] `/apps/admin-web`: pedidos en curso, comercios, repartidores conectados en el mapa y métricas del día.
+- [x] Gestión de mensajes en las Dead Letter Queues: ver por qué fallaron y reprocesarlos (servicio nuevo `operaciones`).
+- [x] Registro de auditoría de cada acción del administrador (de solo agregar: la base rechaza modificarlo).
 
 > **¿Qué aprenderás en esta fase?**
 > Construir herramientas internas de operación y proteger las acciones de mayor privilegio.

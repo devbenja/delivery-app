@@ -9,6 +9,7 @@ export interface AppConfig {
   notificacionesUrl: string;
   despachoUrl: string;
   pagosUrl: string;
+  operacionesUrl: string;
   /** Redis: de ahí llegan las posiciones en vivo que el WebSocket reenvía (Pub/Sub de despacho). */
   redisUrl: string;
   /** Tiempo que tiene una conexión WebSocket para autenticarse antes de que se la cierre. */
@@ -44,6 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     notificacionesUrl: env.NOTIFICACIONES_URL ?? 'http://127.0.0.1:3004',
     despachoUrl: env.DESPACHO_URL ?? 'http://127.0.0.1:3005',
     pagosUrl: env.PAGOS_URL ?? 'http://127.0.0.1:3006',
+    operacionesUrl: env.OPERACIONES_URL ?? 'http://127.0.0.1:3007',
     redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
     wsAutenticacionMs: Number(env.WS_AUTENTICACION_MS ?? 5_000),
     corsOrigenes: (env.CORS_ORIGENES ?? 'http://localhost:8081,http://localhost:8082')

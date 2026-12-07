@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 15,
-  "phase_title": "Fase 15 — Sesiones seguras (refresh tokens y cierre de sesión)",
-  "last_updated": "2026-12-07T06:25:18.178Z",
+  "current_phase": 16,
+  "phase_title": "Fase 16 — Panel de administración (La torre de control)",
+  "last_updated": "2026-12-07T07:30:08.427Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 15: probar sesiones",
+      "current_task": "Checkpoint de la Fase 16: probar la torre de control",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Y si me roban el teléfono? Cierro todas."
+      "dialog_bubble": "¿Quién reprocesó ese mensaje? Está en el acta."
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "active",
-      "current_task": "ADR-011 y explicación de la Fase 15",
+      "current_task": "ADR-012 y explicación de la Fase 16",
       "status_label": "Explicando",
-      "dialog_bubble": "Un comprobante gastado que vuelve es una copia."
+      "dialog_bubble": "Cada llave abre solo sus puertas."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Sesiones con refresh token listas",
+      "current_task": "Torre de control lista",
       "status_label": "Listo",
-      "dialog_bubble": "La pulsera se cambia sola cada 15 minutos."
+      "dialog_bubble": "Las cartas sin destino ya traen su nota."
     }
   },
   "tasks": [
@@ -860,13 +860,76 @@
       "title": "Checkpoint: explicación de la Fase 15 y decidir si pasar a la Fase 16",
       "phase": 15,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-119",
+      "title": "Contratos: operaciones v0.1.0 (API y DLQ), usuarios v0.4.0, pedidos v0.7.0, despacho v0.5.0 y gateway v0.13.0",
+      "phase": 16,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-120",
+      "title": "Tests en rojo: RBAC, DLQ con motivo, reprocesar una sola vez y auditoría de solo agregar",
+      "phase": 16,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-121",
+      "title": "Usuarios: comando admin:crear y directorio de cuentas para ADMIN",
+      "phase": 16,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-122",
+      "title": "Pedidos, despacho y gateway: métricas del día, repartidores conectados y rutas de ADMIN",
+      "phase": 16,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-123",
+      "title": "Consumidores: copia a la DLQ con la nota del motivo",
+      "phase": 16,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-124",
+      "title": "Servicio operaciones: recolector de DLQ, reprocesar/descartar y auditoría",
+      "phase": 16,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-125",
+      "title": "apps/admin-web: métricas, pedidos, mapa de repartidores, comercios, mensajes fallidos y auditoría",
+      "phase": 16,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-126",
+      "title": "ADR-012, guía y tablero",
+      "phase": 16,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-127",
+      "title": "Checkpoint: explicación de la Fase 16 y decidir si pasar a la Fase 17",
+      "phase": 16,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "Access token de 15 minutos, refresh token rotado y guardado con hash, reutilización detectada y cierre de sesión real desde las tres interfaces.",
-    "condition_pedagogic": "Entender por qué un token corto más uno de renovación es como la pulsera de un hotel que se cambia en recepción.",
+    "condition_technical": "Primer ADMIN creado por comando local, panel admin-web con métricas, pedidos, mapa y comercios, DLQ con motivo que se reprocesan o descartan una sola vez, y auditoría que la base no deja modificar.",
+    "condition_pedagogic": "Entender por qué RBAC es como las llaves distintas de un edificio, y por qué las acciones de mayor privilegio se registran en un libro de actas.",
     "passed": false,
-    "phase": 15
+    "phase": 16
   }
 }

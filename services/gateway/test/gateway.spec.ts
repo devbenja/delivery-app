@@ -16,6 +16,7 @@ describe('API Gateway', () => {
   let notificaciones: StubUpstream;
   let despacho: StubUpstream;
   let pagos: StubUpstream;
+  let operaciones: StubUpstream;
   let app: INestApplication;
 
   async function crearGateway(overrides: Partial<AppConfig> = {}) {
@@ -27,6 +28,7 @@ describe('API Gateway', () => {
       notificacionesUrl: notificaciones.url,
       despachoUrl: despacho.url,
       pagosUrl: pagos.url,
+      operacionesUrl: operaciones.url,
       // Sin Redis en esta suite: el WebSocket se prueba aparte (seguimiento.ws.spec.ts).
       redisUrl: 'redis://127.0.0.1:9',
       wsAutenticacionMs: 5_000,
@@ -48,12 +50,13 @@ describe('API Gateway', () => {
     notificaciones = await new StubUpstream().iniciar();
     despacho = await new StubUpstream().iniciar();
     pagos = await new StubUpstream().iniciar();
+    operaciones = await new StubUpstream().iniciar();
     app = await crearGateway();
   });
 
   afterAll(async () => {
     await app?.close();
-    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener(), despacho?.detener(), pagos?.detener()]);
+    await Promise.all([usuarios?.detener(), pedidos?.detener(), catalogo?.detener(), notificaciones?.detener(), despacho?.detener(), pagos?.detener(), operaciones?.detener()]);
   });
 
   beforeEach(() => {
@@ -63,6 +66,7 @@ describe('API Gateway', () => {
     notificaciones.reiniciar();
     despacho.reiniciar();
     pagos.reiniciar();
+    operaciones.reiniciar();
   });
 
   const http = () => request(app.getHttpServer());
@@ -217,7 +221,8 @@ describe('API Gateway', () => {
       expect(pedidos.recibidas[0]).toMatchObject({ method: 'GET', url: `/pedidos${query}` });
     });
 
-    it.each(['REPARTIDOR', 'ADMIN'])('GET /api/pedidos con rol %s → 403, sin llegar a pedidos', async (rol) => {
+    it('GET /api/pedidos con rol REPARTIDOR → 403, sin llegar a pedidos', async () => {
+      const rol = 'REPARTIDOR';
       const { token } = await tokenDe(rol);
 
       esperarProblema(await http().get('/api/pedidos').set('Authorization', `Bearer ${token}`), 403);
@@ -407,6 +412,60 @@ describe('API Gateway', () => {
       esperarProblema(await http().get('/api/notificaciones'), 401);
       esperarProblema(await http().put(`/api/notificaciones/${randomUUID()}/leida`), 401);
       expect(notificaciones.recibidas).toHaveLength(0);
+    });
+  });
+
+  // Fase 16: las llaves del edificio. Las rutas del panel solo abren con la llave ADMIN.
+  describe('panel de administración (solo ADMIN)', () => {
+    const id = randomUUID();
+    const rutasAdmin: [string, string, string, () => StubUpstream][] = [
+      ['GET', '/api/usuarios?rol=COMERCIO&limite=50', '/usuarios?rol=COMERCIO&limite=50', () => usuarios],
+      ['GET', '/api/pedidos?estado=EN_CAMINO', '/pedidos?estado=EN_CAMINO', () => pedidos],
+      ['GET', '/api/pedidos/metricas?fecha=2026-12-07', '/pedidos/metricas?fecha=2026-12-07', () => pedidos],
+      ['GET', '/api/repartidores/conectados', '/repartidores/conectados', () => despacho],
+      ['GET', '/api/operaciones/mensajes-fallidos?estado=PENDIENTE', '/operaciones/mensajes-fallidos?estado=PENDIENTE', () => operaciones],
+      ['GET', `/api/operaciones/mensajes-fallidos/${id}`, `/operaciones/mensajes-fallidos/${id}`, () => operaciones],
+      ['POST', `/api/operaciones/mensajes-fallidos/${id}/reprocesar`, `/operaciones/mensajes-fallidos/${id}/reprocesar`, () => operaciones],
+      ['POST', `/api/operaciones/mensajes-fallidos/${id}/descartar`, `/operaciones/mensajes-fallidos/${id}/descartar`, () => operaciones],
+      ['GET', '/api/operaciones/auditoria?limite=10', '/operaciones/auditoria?limite=10', () => operaciones],
+    ];
+
+    it.each(rutasAdmin)('%s %s → %s como ADMIN', async (metodo, publica, interna, servicio) => {
+      const { token } = await tokenDe('ADMIN');
+      servicio().responder({ status: 200, body: { ok: true } });
+
+      const req = metodo === 'POST' ? http().post(publica).send({ nota: 'ya se arregló' }) : http().get(publica);
+      const res = await req.set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(servicio().recibidas[0]).toMatchObject({ method: metodo, url: interna });
+      if (metodo === 'POST') expect(servicio().recibidas[0].body).toEqual({ nota: 'ya se arregló' });
+    });
+
+    it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR'])('el rol %s no abre ninguna ruta del panel → 403, sin llegar al servicio', async (rol) => {
+      const { token } = await tokenDe(rol);
+      // GET /api/pedidos también lo usan CLIENTE y COMERCIO (su historial): se deja afuera de esta prueba.
+      for (const [metodo, publica, , servicio] of rutasAdmin.filter(([, p]) => !p.startsWith('/api/pedidos?'))) {
+        const req = metodo === 'POST' ? http().post(publica).send({}) : http().get(publica);
+        esperarProblema(await req.set('Authorization', `Bearer ${token}`), 403);
+        expect(servicio().recibidas).toHaveLength(0);
+      }
+    });
+
+    it('sin token → 401 en todas', async () => {
+      for (const [metodo, publica] of rutasAdmin) {
+        esperarProblema(await (metodo === 'POST' ? http().post(publica).send({}) : http().get(publica)), 401);
+      }
+      expect(operaciones.recibidas).toHaveLength(0);
+    });
+
+    it('si operaciones no responde → 502/504 en Problem Details', async () => {
+      const { token } = await tokenDe('ADMIN');
+      const caido = await crearGateway({ operacionesUrl: 'http://127.0.0.1:9' });
+      const res = await request(caido.getHttpServer()).get('/api/operaciones/auditoria').set('Authorization', `Bearer ${token}`);
+      await caido.close();
+      expect([502, 503, 504]).toContain(res.status);
+      expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
     });
   });
 

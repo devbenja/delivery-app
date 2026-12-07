@@ -2,6 +2,7 @@
 // RabbitMQ y Postgres son reales (Testcontainers): se prueba el comportamiento de las colas, no un simulacro.
 import { INestApplication } from '@nestjs/common';
 import { ChannelModel, ConfirmChannel } from 'amqplib';
+import { contratoEventos } from '@delivery/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
 import {
   buscarEnDlq,
@@ -157,7 +158,9 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
 
       expect(enDlq).toBeDefined();
       expect(enDlq!.content.toString()).toBe('{ esto no es json');
-      expect(enDlq!.properties.headers?.['x-intentos']).toBeUndefined();
+      // La nota del cartero (Fase 16): por qué falló, dónde y en el primer intento.
+      expect(contratoEventos('operaciones.asyncapi.yaml').validar('HeadersMensajeFallido', enDlq!.properties.headers)).toEqual({ ok: true });
+      expect(enDlq!.properties.headers).toMatchObject({ 'x-motivo': 'JSON_INVALIDO', 'x-cola-origen': COLA, 'x-intentos': 1 });
     });
 
     it('un evento que no cumple el contrato va a la DLQ y no genera avisos', async () => {
@@ -168,6 +171,8 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
       const enDlq = await buscarEnDlq(canal, evento.event_id);
 
       expect(enDlq).toBeDefined();
+      expect(enDlq!.properties.headers).toMatchObject({ 'x-motivo': 'FUERA_DE_CONTRATO', 'x-cola-origen': COLA });
+      expect(enDlq!.properties.headers?.['x-error']).toMatch(/comercio_id/);
       expect(await avisosDe(evento.payload.pedido_id)).toHaveLength(0);
     });
   });
@@ -186,7 +191,7 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
       expect(await buscarEnDlq(canal, evento.event_id, 300)).toBeUndefined();
     });
 
-    it('si falla los 3 intentos, va a la DLQ con el mensaje intacto y x-intentos = 2', async () => {
+    it('si falla los 3 intentos, va a la DLQ con el mensaje intacto, REINTENTOS_AGOTADOS y x-intentos = 3', async () => {
       const evento = eventoPedidoConfirmado();
       const inicio = Date.now();
 
@@ -197,7 +202,12 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
 
       expect(enDlq).toBeDefined();
       expect(JSON.parse(enDlq!.content.toString())).toEqual(evento);
-      expect(enDlq!.properties.headers?.['x-intentos']).toBe(2);
+      const headers = enDlq!.properties.headers ?? {};
+      expect(contratoEventos('operaciones.asyncapi.yaml').validar('HeadersMensajeFallido', headers)).toEqual({ ok: true });
+      expect(headers).toMatchObject({ 'x-motivo': 'REINTENTOS_AGOTADOS', 'x-cola-origen': COLA, 'x-intentos': 3 });
+      expect(headers['x-error']).not.toBe('');
+      // Pasó por la sala de espera, pero no arrastra los headers que agrega RabbitMQ.
+      expect(headers['x-death']).toBeUndefined();
       // Dos esperas en la sala de reintento: no reintentó "a lo loco".
       expect(Date.now() - inicio).toBeGreaterThanOrEqual(2 * REINTENTO_MS_TEST);
       await dormir(200);

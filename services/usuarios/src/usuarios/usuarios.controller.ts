@@ -1,5 +1,5 @@
-import { Controller, Delete, Get, HttpCode, Req, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard, NoAutenticado, RequestAutenticado } from '@delivery/shared';
+import { Controller, Delete, ForbiddenException, Get, HttpCode, Query, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard, NoAutenticado, RequestAutenticado, ROLES, ValidacionFallida, type Rol } from '@delivery/shared';
 import { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { aUsuarioDto, UsuarioDto } from './usuario.mapper';
@@ -10,6 +10,21 @@ export class UsuariosController {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
   ) {}
+
+  /** Cuentas de un rol, para el panel de administración (contrato v0.4.0). Nunca el hash de la contraseña. */
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  async listar(@Req() req: RequestAutenticado, @Query('rol') rol?: string, @Query('limite') limite?: string): Promise<{ usuarios: UsuarioDto[] }> {
+    if (req.usuario.rol !== 'ADMIN') throw new ForbiddenException('Solo un administrador puede listar cuentas');
+    const errores: { campo: string; mensaje: string }[] = [];
+    if (!(ROLES as readonly string[]).includes(rol ?? '')) errores.push({ campo: 'rol', mensaje: `debe ser uno de ${ROLES.join(', ')}` });
+    const cuantos = limite === undefined ? 200 : Number(limite);
+    if (!Number.isInteger(cuantos) || cuantos < 1 || cuantos > 500) errores.push({ campo: 'limite', mensaje: 'debe ser un entero entre 1 y 500' });
+    if (errores.length) throw new ValidacionFallida(errores);
+
+    const usuarios = await this.prisma.usuario.findMany({ where: { rol: rol as Rol }, orderBy: [{ nombre: 'asc' }, { id: 'asc' }], take: cuantos });
+    return { usuarios: usuarios.map(aUsuarioDto) };
+  }
 
   /** "Cerrar todas las sesiones": ningún dispositivo del usuario puede renovar la suya (contrato v0.3.0). */
   @Delete('me/sesiones')

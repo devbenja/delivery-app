@@ -178,7 +178,8 @@ describe('Historial y resumen del día', () => {
       expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     });
 
-    it.each(['REPARTIDOR', 'ADMIN'] as const)('rol %s → 403', async (rol) => {
+    // ADMIN ve todos desde v0.7.0 (test/admin.spec.ts).
+    it.each(['REPARTIDOR'] as const)('rol %s → 403', async (rol) => {
       await listar(bearer(randomUUID(), rol)).expect(403);
     });
 

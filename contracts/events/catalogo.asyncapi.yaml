@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Catálogo
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Paso 2 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **reservar el stock** y, si el pedido
     se cancela, **devolverlo** (la compensación).
@@ -9,7 +9,8 @@ info:
     ## Qué consume (cola `catalogo.stock`)
 
     Enlazada a `pedido.creado.v1` y `pedido.cancelado.v1`, con `catalogo.stock.reintento` (TTL 5 s) y
-    `catalogo.stock.dlq`.
+    `catalogo.stock.dlq`. Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
+    (ver `operaciones.asyncapi.yaml`).
 
     | Evento | Qué hace catálogo |
     | :--- | :--- |

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pagos
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Paso 3 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **cobrar** y, si el pedido se canceló,
     **reembolsar** (la compensación).
@@ -17,6 +17,8 @@ info:
     ## Qué consume (cola `pagos.pedido-cancelado`)
 
     Enlazada a `pedido.cancelado.v1`, con `pagos.pedido-cancelado.reintento` (TTL 5 s) y `pagos.pedido-cancelado.dlq`.
+    Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
+    (ver `operaciones.asyncapi.yaml`).
 
     1. Guarda el `pedido_id` en la tabla de pedidos cancelados (una sola vez: clave primaria).
        Desde ese momento, `POST /pagos` para ese pedido responde 409.

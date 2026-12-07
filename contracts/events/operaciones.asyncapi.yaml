@@ -1,0 +1,168 @@
+asyncapi: 3.0.0
+info:
+  title: Mensajes fallidos (Dead Letter Queues) que recoge el Servicio de Operaciones
+  version: 0.1.0
+  description: |
+    Fase 16. Cada consumidor de eventos tiene su DLQ (`<cola>.dlq`): ahí terminan los mensajes que no se
+    pudieron procesar. Hasta la Fase 15 nadie las miraba y el mensaje llegaba sin decir por qué falló.
+
+    Es como la oficina de cartas sin destino del correo. Antes, la carta llegaba sin nota. Ahora el cartero
+    pega una nota con el motivo ("dirección ilegible", "nadie en casa tres veces"). El servicio `operaciones`
+    vacía esa oficina en un archivo ordenado, donde un administrador decide si la carta se reenvía o se descarta.
+
+    ## Cómo llega un mensaje a la DLQ (todos los consumidores)
+
+    En vez de `nack` sin requeue, el consumidor **publica una copia en `<cola>.dlq`** (exchange por defecto,
+    con confirmación del broker) con los headers de `MensajeFallido`, y recién después hace `ack` del original.
+    Si esa publicación falla, cae al comportamiento anterior: `nack` sin requeue, y RabbitMQ la manda a la
+    DLQ por `x-dead-letter-routing-key`, sin motivo (`x-motivo` ausente: `operaciones` la registra como
+    `DESCONOCIDO`).
+
+    | Situación | `x-motivo` |
+    | :--- | :--- |
+    | El cuerpo no es JSON | `JSON_INVALIDO` |
+    | `event_type` sin manejador en esa cola | `EVENTO_DESCONOCIDO` |
+    | No cumple el esquema del contrato | `FUERA_DE_CONTRATO` |
+    | Falló en el último intento (por defecto el 3.º) | `REINTENTOS_AGOTADOS` |
+
+    ## Qué hace `operaciones`
+
+    - Escucha las DLQ de la lista `COLAS_DLQ` (por defecto, las cinco de abajo). Guarda cada mensaje en la
+      tabla `operaciones.mensajes_fallidos` y recién después hace `ack`: el mensaje sale de RabbitMQ.
+    - **Deduplicación:** la clave es el SHA-256 de la cola de origen, el cuerpo y `x-fallo-en`. Si RabbitMQ
+      reentrega un mensaje ya guardado, no se duplica. Un mensaje sin `x-fallo-en` (camino viejo) no se puede
+      reconocer: cada llegada es una entrada nueva.
+    - **Cola de origen:** sale del nombre de la DLQ donde llegó (`pedidos.saga.dlq` → `pedidos.saga`), no de
+      `x-cola-origen`. Así, reprocesar solo puede publicar en una cola cuya DLQ escucha `operaciones`.
+    - Si la base no está disponible, el mensaje vuelve a la DLQ (`nack` con requeue) y se reintenta después.
+    - **Reprocesar** (`POST /operaciones/mensajes-fallidos/{id}/reprocesar`): publica el cuerpo original,
+      intacto, en el exchange por defecto con routing key = la cola de origen. Va sin `x-intentos`, así que
+      empieza con 3 intentos nuevos, y conserva el `traceparent`. Los consumidores son idempotentes: si el
+      evento ya se había aplicado, no pasa nada dos veces.
+
+    Colas que escucha por defecto:
+
+    | DLQ | Servicio dueño de la cola de origen |
+    | :--- | :--- |
+    | `catalogo.stock.dlq` | catalogo |
+    | `pedidos.saga.dlq` | pedidos |
+    | `pagos.pedido-cancelado.dlq` | pagos |
+    | `notificaciones.pedido-confirmado.dlq` | notificaciones |
+    | `despacho.pedidos.dlq` | despacho |
+
+    `operaciones` no declara esas colas con argumentos: cada dueño las declara al arrancar. Solo las confirma
+    (`assertQueue` durable, sin argumentos, igual que las declara su dueño).
+
+servers:
+  local:
+    host: localhost:5672
+    protocol: amqp
+    protocolVersion: 0.9.1
+    description: RabbitMQ de desarrollo (infra/docker-compose.yml)
+
+channels:
+  dlq:
+    address: '{cola}.dlq'
+    description: La DLQ de cada consumidor. Su dueño la declara; `operaciones` la vacía.
+    parameters:
+      cola:
+        description: La cola principal del consumidor (p. ej. `pedidos.saga`).
+    messages:
+      mensajeFallido:
+        $ref: '#/components/messages/MensajeFallido'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: '{cola}.dlq'
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
+  colaDeOrigen:
+    address: '{cola}'
+    description: La cola principal del consumidor. Reprocesar publica aquí, por el exchange por defecto.
+    parameters:
+      cola:
+        description: Igual a `x-cola-origen` del mensaje fallido.
+    messages:
+      mensajeReprocesado:
+        $ref: '#/components/messages/MensajeReprocesado'
+
+operations:
+  recogerMensajeFallido:
+    action: receive
+    channel:
+      $ref: '#/channels/dlq'
+    summary: Guardar el mensaje fallido con su motivo y sacarlo de RabbitMQ.
+    messages:
+      - $ref: '#/channels/dlq/messages/mensajeFallido'
+
+  reprocesarMensaje:
+    action: send
+    channel:
+      $ref: '#/channels/colaDeOrigen'
+    summary: Un administrador pidió reprocesarlo; se devuelve a la cola de origen.
+    messages:
+      - $ref: '#/channels/colaDeOrigen/messages/mensajeReprocesado'
+
+components:
+  messages:
+    MensajeFallido:
+      name: mensaje.fallido
+      title: Mensaje fallido
+      summary: El cuerpo original, intacto, con la nota del cartero en los headers.
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/HeadersMensajeFallido'
+      payload:
+        description: El cuerpo original tal cual llegó (puede no ser JSON válido, justamente).
+
+    MensajeReprocesado:
+      name: mensaje.reprocesado
+      title: Mensaje reprocesado
+      summary: El mismo cuerpo original, sin `x-intentos` ni los headers de la falla.
+      contentType: application/json
+      headers:
+        type: object
+        properties:
+          traceparent:
+            type: string
+            description: El del mensaje original, si lo tenía (docs/adr/005-observabilidad.md).
+          x-reprocesado-por:
+            type: string
+            format: uuid
+            description: Id del administrador que lo reprocesó (queda también en la auditoría).
+      payload:
+        description: El cuerpo original, byte por byte.
+
+  schemas:
+    MotivoFalla:
+      type: string
+      enum: [JSON_INVALIDO, EVENTO_DESCONOCIDO, FUERA_DE_CONTRATO, REINTENTOS_AGOTADOS]
+
+    HeadersMensajeFallido:
+      type: object
+      required: [x-motivo, x-error, x-cola-origen, x-fallo-en]
+      properties:
+        x-motivo:
+          $ref: '#/components/schemas/MotivoFalla'
+        x-error:
+          type: string
+          maxLength: 2000
+          description: El mensaje de error (o los errores de validación del contrato), recortado a 2000 caracteres.
+        x-cola-origen:
+          type: string
+          description: La cola principal donde falló, p. ej. `pedidos.saga`.
+        x-fallo-en:
+          type: string
+          format: date-time
+        x-intentos:
+          type: integer
+          minimum: 1
+          description: Cuántas veces se intentó procesar y falló, contando la última (p. ej. 3 en `REINTENTOS_AGOTADOS`).
+        traceparent:
+          type: string
+          description: El del mensaje original, sin cambios.

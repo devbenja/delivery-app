@@ -19,7 +19,8 @@ GET  /usuarios/me   ──► JwtAuthGuard verifica firma + vencimiento + emisor
 - **Contraseñas:** Argon2id con los parámetros mínimos de OWASP (19 MiB, 2 iteraciones, 1 hilo). El hash guarda dentro la sal y los parámetros.
 - **Tokens:** se firman con la clave **privada** (`keys/jwt-private.pem`) y se verifican con la **pública**. Solo se acepta RS256, así que tokens con `alg: none` u otro algoritmo se rechazan.
 - **Sin pistas para atacantes:** el login responde el mismo `401` exista o no el email, y tarda lo mismo: si el email no existe, se verifica contra un hash ficticio.
-- Nadie puede registrarse como `ADMIN`.
+- Nadie puede registrarse como `ADMIN`. Los administradores se crean con un comando local (`admin:crear`, Fase 16), que nunca convierte una cuenta existente.
+- `GET /usuarios?rol=&limite=` lista las cuentas, solo para `ADMIN` (el directorio del panel de administración).
 
 ## Comandos (desde esta carpeta)
 
@@ -31,6 +32,7 @@ GET  /usuarios/me   ──► JwtAuthGuard verifica firma + vencimiento + emisor
 | Desarrollo con recarga | `pnpm start:dev` |
 | Tests de integración (necesita Docker) | `pnpm test` |
 | Compilar y ejecutar | `pnpm build` y `pnpm start` |
+| Crear un administrador (después de `pnpm build`) | `pnpm admin:crear` (pide email, nombre y contraseña oculta; o `ADMIN_EMAIL`, `ADMIN_NOMBRE`, `ADMIN_PASSWORD`) |
 
 Los archivos `.pem` y `.env` están en `.gitignore`: **la clave privada nunca se sube al repositorio**.
 Los tests usan su propio Postgres desechable (Testcontainers) y su propio par de claves temporal.

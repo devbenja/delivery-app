@@ -186,10 +186,54 @@ describe('asignación de pedidos', () => {
     expect((await miAsignacion(segundo)).body).toEqual({ pedido: null });
   });
 
-  it('un mensaje que no cumple el contrato va a la DLQ', async () => {
-    const id = await publicar(rabbit.canal, { event_type: 'pedido.confirmado.v1', payload: { pedido_id: 'x' } });
+  // Fase 16: el mensaje llega a la DLQ con la nota del cartero (contracts/events/operaciones.asyncapi.yaml).
+  describe('DLQ con motivo', () => {
+    const operaciones = contratoEventos('operaciones.asyncapi.yaml');
+    const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 
-    expect(await buscarEnDlq(rabbit.canal, id)).toBeDefined();
+    async function nota(id: string) {
+      const msg = await buscarEnDlq(rabbit.canal, id);
+      expect(msg).toBeDefined();
+      const headers = msg!.properties.headers ?? {};
+      expect(operaciones.validar('HeadersMensajeFallido', headers)).toEqual({ ok: true });
+      expect(headers).toMatchObject({ 'x-cola-origen': 'despacho.pedidos', 'x-intentos': 1 });
+      expect(Date.now() - Date.parse(headers['x-fallo-en'])).toBeLessThan(60_000);
+      return { msg: msg!, headers };
+    }
+
+    it('un mensaje que no cumple el contrato va a la DLQ con FUERA_DE_CONTRATO, el cuerpo intacto y su traceparent', async () => {
+      const evento = { event_type: 'pedido.confirmado.v1', payload: { pedido_id: 'x' } };
+      const id = await publicar(rabbit.canal, evento, undefined, { traceparent: TRACEPARENT });
+
+      const { msg, headers } = await nota(id);
+      expect(headers['x-motivo']).toBe('FUERA_DE_CONTRATO');
+      expect(headers['x-error']).toMatch(/pedido_id/);
+      expect(headers.traceparent).toBe(TRACEPARENT);
+      expect(JSON.parse(msg.content.toString())).toEqual(evento);
+    });
+
+    it('un cuerpo que no es JSON va con JSON_INVALIDO', async () => {
+      const id = await publicar(rabbit.canal, Buffer.from('{esto no es json'));
+
+      const { msg, headers } = await nota(id);
+      expect(headers['x-motivo']).toBe('JSON_INVALIDO');
+      expect(msg.content.toString()).toBe('{esto no es json');
+    });
+
+    it('un event_type que esta cola no maneja va con EVENTO_DESCONOCIDO', async () => {
+      const id = await publicar(rabbit.canal, Buffer.from(JSON.stringify({ event_type: 'pedido.inventado.v1', payload: {} })));
+
+      const { headers } = await nota(id);
+      expect(headers['x-motivo']).toBe('EVENTO_DESCONOCIDO');
+      expect(headers['x-error']).toContain('pedido.inventado.v1');
+    });
+
+    it('no arrastra los headers que agrega RabbitMQ al mover mensajes (x-death)', async () => {
+      const id = await publicar(rabbit.canal, Buffer.from('nada'));
+
+      const { headers } = await nota(id);
+      expect(headers['x-death']).toBeUndefined();
+    });
   });
 
   describe('posiciones en vivo (Redis Pub/Sub)', () => {

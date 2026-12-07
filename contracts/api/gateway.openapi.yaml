@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.12.0
+  version: 0.13.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -14,8 +14,14 @@ info:
     | `POST /api/auth/logout`     | usuarios         | `POST /auth/logout`     | Pública: cierra la sesión del refresh token (v0.12.0) |
     | `GET  /api/usuarios/me`     | usuarios         | `GET  /usuarios/me`     | Cualquier usuario con token |
     | `DELETE /api/usuarios/me/sesiones` | usuarios  | `DELETE /usuarios/me/sesiones` | Cualquier usuario con token: cierra todas sus sesiones (v0.12.0) |
+    | `GET  /api/usuarios?rol=…`  | usuarios         | `GET  /usuarios`        | Solo rol `ADMIN` (v0.13.0) |
+    | `GET  /api/pedidos/metricas` | pedidos         | `GET  /pedidos/metricas` | Solo rol `ADMIN` (v0.13.0) |
+    | `GET  /api/repartidores/conectados` | despacho | `GET /repartidores/conectados` | Solo rol `ADMIN` (v0.13.0) |
+    | `GET  /api/operaciones/mensajes-fallidos`, `/{id}` | operaciones | `GET /operaciones/mensajes-fallidos`, `/{id}` | Solo rol `ADMIN` (v0.13.0) |
+    | `POST /api/operaciones/mensajes-fallidos/{id}/reprocesar`, `/descartar` | operaciones | `POST …/reprocesar`, `…/descartar` | Solo rol `ADMIN` (v0.13.0) |
+    | `GET  /api/operaciones/auditoria` | operaciones | `GET /operaciones/auditoria` | Solo rol `ADMIN` (v0.13.0) |
     | `POST /api/pedidos`         | pedidos          | `POST /pedidos`         | Solo rol `CLIENTE`         |
-    | `GET  /api/pedidos`         | pedidos          | `GET  /pedidos`         | `CLIENTE` (los suyos) y `COMERCIO` (los de su negocio), con cursor (v0.10.0) |
+    | `GET  /api/pedidos`         | pedidos          | `GET  /pedidos`         | `CLIENTE` (los suyos), `COMERCIO` (los de su negocio) y `ADMIN` (todos, v0.13.0), con cursor |
     | `GET  /api/pedidos/resumen` | pedidos          | `GET  /pedidos/resumen` | Solo rol `COMERCIO` (v0.10.0) |
     | `GET  /api/pedidos/activos` | pedidos          | `GET  /pedidos/activos` | Solo rol `COMERCIO` (los de su negocio) |
     | `GET  /api/pedidos/{id}`    | pedidos          | `GET  /pedidos/{id}`    | Roles `CLIENTE`, `COMERCIO` y `ADMIN` (pedidos decide si es suyo) |
@@ -92,6 +98,7 @@ tags:
   - name: notificaciones
   - name: despacho
   - name: pagos
+  - name: admin
 
 paths:
   /api/auth/registro:
@@ -253,7 +260,7 @@ paths:
       tags: [pedidos]
       security:
         - bearerAuth: []
-      x-roles: [CLIENTE, COMERCIO]
+      x-roles: [CLIENTE, COMERCIO, ADMIN]
       responses:
         '200':
           description: Una página de pedidos
@@ -780,6 +787,287 @@ paths:
             application/json:
               schema:
                 $ref: './despacho.openapi.yaml#/components/schemas/MiAsignacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/usuarios:
+    get:
+      operationId: gatewayListarUsuarios
+      summary: Cuentas de un rol (→ usuarios)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Los parámetros `rol` y `limite` viajan tal cual; los valida usuarios.
+      responses:
+        '200':
+          description: Cuentas
+          content:
+            application/json:
+              schema:
+                $ref: './usuarios.openapi.yaml#/components/schemas/ListaUsuarios'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pedidos/metricas:
+    get:
+      operationId: gatewayMetricasDelDia
+      summary: Métricas del día de la plataforma (→ pedidos)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Los parámetros `fecha` viaja tal cual; la valida pedidos.
+      responses:
+        '200':
+          description: Métricas
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/MetricasDelDia'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/repartidores/conectados:
+    get:
+      operationId: gatewayRepartidoresConectados
+      summary: Repartidores conectados ahora (→ despacho)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Para el mapa del panel de administración.
+      responses:
+        '200':
+          description: Repartidores conectados
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/ListaConectados'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/operaciones/mensajes-fallidos:
+    get:
+      operationId: gatewayListarMensajesFallidos
+      summary: Mensajes fallidos de las DLQ (→ operaciones)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Los parámetros `estado`, `cola`, `limite` y `cursor` viajan tal cual; los valida operaciones.
+      responses:
+        '200':
+          description: Una página
+          content:
+            application/json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/PaginaMensajesFallidos'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/operaciones/mensajes-fallidos/{id}:
+    get:
+      operationId: gatewayObtenerMensajeFallido
+      summary: Un mensaje fallido completo (→ operaciones)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: El contenido original y por qué falló.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: El mensaje
+          content:
+            application/json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/MensajeFallido'
+        '404':
+          description: No existe
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/operaciones/mensajes-fallidos/{id}/reprocesar:
+    post:
+      operationId: gatewayReprocesarMensajeFallido
+      summary: Devolver el mensaje a su cola de origen (→ operaciones)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Queda en la auditoría con el id del administrador.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: './operaciones.openapi.yaml#/components/schemas/ResolverRequest'
+      responses:
+        '200':
+          description: Reprocesado
+          content:
+            application/json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/MensajeFallido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '404':
+          description: No existe
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '409':
+          description: Ya se reprocesó o descartó
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '503':
+          description: RabbitMQ no aceptó el mensaje
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/operaciones/mensajes-fallidos/{id}/descartar:
+    post:
+      operationId: gatewayDescartarMensajeFallido
+      summary: Descartar el mensaje (→ operaciones)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: La nota es obligatoria y queda en la auditoría.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './operaciones.openapi.yaml#/components/schemas/DescartarRequest'
+      responses:
+        '200':
+          description: Descartado
+          content:
+            application/json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/MensajeFallido'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '404':
+          description: No existe
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '409':
+          description: Ya se reprocesó o descartó
+          content:
+            application/problem+json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/Problema'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/operaciones/auditoria:
+    get:
+      operationId: gatewayListarAuditoria
+      summary: Registro de auditoría (→ operaciones)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      description: Los parámetros `limite` y `cursor` viajan tal cual.
+      responses:
+        '200':
+          description: Una página
+          content:
+            application/json:
+              schema:
+                $ref: './operaciones.openapi.yaml#/components/schemas/PaginaAuditoria'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
         '401':
           $ref: '#/components/responses/NoAutenticado'
         '403':

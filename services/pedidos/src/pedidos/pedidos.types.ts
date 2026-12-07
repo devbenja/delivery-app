@@ -61,6 +61,22 @@ export interface ResumenDelDiaDto {
   rechazados: number;
 }
 
+/** Métricas del día de toda la plataforma (v0.7.0, panel de administración). */
+export interface MetricasDelDiaDto {
+  fecha: string;
+  zona_horaria: 'America/Managua';
+  moneda: string;
+  creados: number;
+  esperando_pago: number;
+  en_curso: number;
+  entregados: number;
+  cancelados: number;
+  cancelados_por_motivo: Partial<Record<MotivoCancelacion, number>>;
+  facturado_centavos: number;
+  envio_centavos: number;
+  ticket_promedio_centavos: number;
+}
+
 export type MotivoCancelacion = 'SIN_STOCK' | 'PRODUCTO_NO_ENCONTRADO' | 'PRECIO_DISTINTO' | 'COMERCIO_CERRADO' | 'CANCELADO_POR_CLIENTE' | 'PAGO_VENCIDO' | 'RECHAZADO_POR_COMERCIO';
 
 export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';

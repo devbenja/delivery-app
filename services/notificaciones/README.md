@@ -11,7 +11,7 @@ Microservicio NestJS con dos entradas: **escucha eventos** de RabbitMQ y genera 
 ```text
 pedidos ──publica──► delivery.events ──pedido.confirmado.v1──► notificaciones.pedido-confirmado ──► consumidor
                                                                   │  ▲                              │
-                                                  nack (sin requeue) │  │ vence la espera (5 s)        │ falla transitoria
+                                       copia con su motivo │  │ vence la espera (5 s)        │ falla transitoria
                                                                   ▼  │                              ▼
                                          notificaciones.pedido-confirmado.dlq            notificaciones.pedido-confirmado.reintento
 ```
@@ -22,12 +22,12 @@ Por cada pedido nuevo guarda dos avisos en `notificaciones.notificaciones`: **"R
 | :--- | :--- |
 | Procesado bien | `ack` |
 | Evento repetido (mismo `event_id`) | `ack` sin repetir el aviso (índice único `event_id + destinatario_id`) |
-| JSON roto o fuera de contrato | directo a la **DLQ** |
-| Falla transitoria (p. ej. Postgres caído) | espera 5 s en `.reintento` y vuelve a probar; al 3.er fallo, a la **DLQ** |
+| JSON roto o fuera de contrato | directo a la **DLQ**, con `x-motivo` = `JSON_INVALIDO` o `FUERA_DE_CONTRATO` |
+| Falla transitoria (p. ej. Postgres caído) | espera 5 s en `.reintento` y vuelve a probar; al 3.er fallo, a la **DLQ** con `REINTENTOS_AGOTADOS` |
 | RabbitMQ caído o conexión cortada | reintenta conectarse cada 2 s, solo |
 
 - **Si el servicio está apagado** los eventos esperan en la cola durable y se procesan al volver. Pero la cola la crea este servicio: tiene que haber arrancado **al menos una vez**; antes de eso, RabbitMQ descarta lo que pedidos publica.
-- **La DLQ no se vacía sola:** revísala en el panel de RabbitMQ (`http://localhost:15672`, usuario `guest`) → *Queues* → `notificaciones.pedido-confirmado.dlq` → *Get messages*, con *Ack mode* = "Nack message requeue true" para solo mirarlos (los otros modos los **borran**). Para reprocesar uno ya corregido, vuelve a publicarlo en la cola principal; el botón *Move messages* existe solo si se activa el plugin `rabbitmq_shovel_management`, que no viene activado.
+- **La DLQ la vacía el servicio `operaciones`** (Fase 16, [`docs/adr/012-torre-de-control.md`](../../docs/adr/012-torre-de-control.md)): cada mensaje llega con una nota (`x-motivo`, `x-error`, `x-intentos`…), se archiva, y un administrador lo reprocesa o lo descarta desde el panel de administración (`http://localhost:5174`). Si la copia con la nota no se puede publicar, el mensaje llega igual por `nack`, sin motivo.
 - `REINTENTO_MS` es un argumento de la cola `.reintento`: si lo cambias, borra esa cola en el panel para que se cree de nuevo (RabbitMQ no deja redeclarar una cola con otros argumentos).
 
 ## API de lectura

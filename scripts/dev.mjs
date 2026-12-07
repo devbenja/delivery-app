@@ -3,8 +3,8 @@
 //
 // 1. Infraestructura en Docker (Postgres, RabbitMQ, Redis) y espera a que esté sana.
 // 2. Prepara lo que falte: .env de cada servicio (copiado del .env.example), claves JWT, migraciones.
-// 3. Compila y arranca los 7 microservicios.
-// 4. Arranca las 3 interfaces web: panel del comercio, app del repartidor y app del cliente.
+// 3. Compila y arranca los 8 microservicios.
+// 4. Arranca las 4 interfaces web: panel del comercio, panel de administración, app del repartidor y app del cliente.
 //
 // Los registros de cada proceso van a .logs/<nombre>.log (ignorado por git). Ctrl+C apaga todo.
 // Opciones: --sin-build (no recompilar los servicios) · --solo-servicios (sin las interfaces).
@@ -27,12 +27,14 @@ const SERVICIOS = [
   { nombre: 'notificaciones', puerto: 3004, prisma: true },
   { nombre: 'despacho', puerto: 3005, prisma: false },
   { nombre: 'pagos', puerto: 3006, prisma: true },
+  { nombre: 'operaciones', puerto: 3007, prisma: true },
   // El gateway al final: es la puerta de entrada a todos los demás.
   { nombre: 'gateway', puerto: 3000, prisma: false },
 ];
 
 const INTERFACES = [
   { nombre: 'comercio-web', puerto: 5173, cwd: 'apps/comercio-web', comando: 'pnpm exec vite --port 5173 --strictPort', url: 'http://localhost:5173', que: 'Panel del comercio' },
+  { nombre: 'admin-web', puerto: 5174, cwd: 'apps/admin-web', comando: 'pnpm exec vite --port 5174 --strictPort', url: 'http://localhost:5174', que: 'Panel de administración' },
   { nombre: 'repartidor-mobile', puerto: 8081, cwd: 'apps/repartidor-mobile', comando: 'pnpm exec expo start --web --port 8081', url: 'http://localhost:8081', que: 'App del repartidor' },
   { nombre: 'cliente-mobile', puerto: 8082, cwd: 'apps/cliente-mobile', comando: 'pnpm exec expo start --web --port 8082', url: 'http://localhost:8082', que: 'App del cliente' },
 ];

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.6.0
+  version: 0.7.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -14,8 +14,9 @@ info:
     | Operación | CLIENTE | COMERCIO | ADMIN | REPARTIDOR |
     |---|---|---|---|---|
     | `POST /pedidos` | solo a su nombre (`cliente_id` = `sub`) | 403 | 403 | 403 |
-    | `GET /pedidos` (v0.5.0) | los suyos | los de su negocio, ya pagados | 403 | 403 |
+    | `GET /pedidos` (v0.5.0) | los suyos | los de su negocio, ya pagados | todos (v0.7.0) | 403 |
     | `GET /pedidos/resumen` (v0.5.0) | 403 | el de su negocio | 403 | 403 |
+    | `GET /pedidos/metricas` (v0.7.0) | 403 | 403 | las de toda la plataforma | 403 |
     | `GET /pedidos/activos` (v0.4.0) | 403 | los de su negocio | 403 | 403 |
     | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | solo los de su negocio (v0.4.0); ajenos → 404 | todos | 403 |
     | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
@@ -106,6 +107,7 @@ paths:
         - `CLIENTE`: sus pedidos, en cualquier estado.
         - `COMERCIO`: los de su negocio que **se llegaron a pagar** (`CONFIRMADO` en adelante, y `CANCELADO`
           solo si es `RECHAZADO_POR_COMERCIO`). Los que se cancelaron antes del pago nunca le llegaron.
+        - `ADMIN` (v0.7.0): todos los pedidos de la plataforma, en cualquier estado.
         - Otros roles → 403.
 
         Orden: del más nuevo al más viejo (`creado_en` y, si empatan, `id`), siempre el mismo.
@@ -295,6 +297,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResumenDelDia'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /pedidos/metricas:
+    get:
+      operationId: metricasDelDia
+      summary: Métricas del día de toda la plataforma (v0.7.0)
+      description: |
+        Solo el rol `ADMIN` (panel de administración). Cuenta los pedidos **creados** ese día en la hora de
+        Managua, como el resumen del comercio, pero de todos los comercios.
+      tags: [pedidos]
+      parameters:
+        - name: fecha
+          in: query
+          required: false
+          description: Día (`AAAA-MM-DD`). Por defecto, hoy en Managua.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Métricas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricasDelDia'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
         '401':
@@ -562,6 +594,69 @@ components:
           type: integer
           minimum: 0
           description: '`CANCELADO` con motivo `RECHAZADO_POR_COMERCIO`.'
+
+    MetricasDelDia:
+      type: object
+      additionalProperties: false
+      required:
+        - fecha
+        - zona_horaria
+        - moneda
+        - creados
+        - esperando_pago
+        - en_curso
+        - entregados
+        - cancelados
+        - cancelados_por_motivo
+        - facturado_centavos
+        - envio_centavos
+        - ticket_promedio_centavos
+      properties:
+        fecha:
+          type: string
+          format: date
+        zona_horaria:
+          const: America/Managua
+        moneda:
+          $ref: '#/components/schemas/Moneda'
+        creados:
+          type: integer
+          minimum: 0
+          description: Todos los pedidos creados ese día, en cualquier estado.
+        esperando_pago:
+          type: integer
+          minimum: 0
+          description: En `CREADO` o `PENDIENTE_PAGO`.
+        en_curso:
+          type: integer
+          minimum: 0
+          description: Pagados y todavía sin entregar (`CONFIRMADO` … `EN_CAMINO`).
+        entregados:
+          type: integer
+          minimum: 0
+        cancelados:
+          type: integer
+          minimum: 0
+        cancelados_por_motivo:
+          type: object
+          description: 'Cuántos cancelados por cada motivo (solo los que tienen alguno), p. ej. {"SIN_STOCK": 2}.'
+          propertyNames:
+            $ref: '#/components/schemas/MotivoCancelacion'
+          additionalProperties:
+            type: integer
+            minimum: 1
+        facturado_centavos:
+          type: integer
+          minimum: 0
+          description: Suma de `total_centavos` de los entregados (productos + envío).
+        envio_centavos:
+          type: integer
+          minimum: 0
+          description: Suma de `costo_envio_centavos` de los entregados.
+        ticket_promedio_centavos:
+          type: integer
+          minimum: 0
+          description: '`facturado_centavos` / `entregados`, redondeado; 0 si no hubo entregas.'
 
     ItemPedido:
       type: object

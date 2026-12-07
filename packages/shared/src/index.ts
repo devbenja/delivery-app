@@ -15,8 +15,8 @@ export {
 } from './cotizacion';
 export type { ClaimsCotizacion, DatosCotizacion } from './cotizacion';
 export type { Problema } from './problem-details';
-export { ConsumidorEventos, declararTopologia, EXCHANGE_EVENTOS } from './eventos/consumidor';
-export type { ManejadorEvento, OpcionesConsumidor } from './eventos/consumidor';
+export { ConsumidorEventos, declararTopologia, EXCHANGE_EVENTOS, headersDeFalla, MAX_ERROR_DLQ, MOTIVOS_FALLA } from './eventos/consumidor';
+export type { ManejadorEvento, MotivoFalla, OpcionesConsumidor } from './eventos/consumidor';
 export { filaOutbox, PublicadorEventos, TrabajadorOutbox } from './eventos/outbox';
 export type { PrismaParaOutbox, Sobre } from './eventos/outbox';
 export { BusDePrueba, esperarQue } from './eventos/bus-de-prueba';

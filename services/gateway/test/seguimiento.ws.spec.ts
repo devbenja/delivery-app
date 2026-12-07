@@ -85,6 +85,7 @@ describe('WebSocket /api/seguimiento', () => {
       notificacionesUrl: stub,
       despachoUrl: despacho.url,
       pagosUrl: stub,
+      operacionesUrl: stub,
       redisUrl: redisContenedor.getConnectionUrl(),
       wsAutenticacionMs: 400,
       corsOrigenes: [],

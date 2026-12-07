@@ -16,7 +16,7 @@ import {
   PEDIDO_LISTO_V1,
   PaginaPedidosDto,
   PedidoDto,
-  ResumenDelDiaDto,
+  MetricasDelDiaDto, ResumenDelDiaDto,
 } from './pedidos.types';
 
 const MAX_INT_POSTGRES = 2_147_483_647;
@@ -34,11 +34,20 @@ export const ZONA_HORARIA = 'America/Managua';
 const DESFASE_MANAGUA_MS = 6 * 3_600_000;
 const DIA_MS = 24 * 3_600_000;
 
+/** De 00:00 a 24:00 en Managua del día `fecha` (AAAA-MM-DD), como instantes UTC. */
+const diaDeManagua = (fecha: string) => {
+  const inicio = new Date(Date.parse(`${fecha}T00:00:00Z`) + DESFASE_MANAGUA_MS);
+  return { inicio, fin: new Date(inicio.getTime() + DIA_MS) };
+};
+
 /** "Hoy" en Managua, como AAAA-MM-DD. */
 export const hoyEnManagua = (ahora = Date.now()): string => new Date(ahora - DESFASE_MANAGUA_MS).toISOString().slice(0, 10);
 
-/** Quién pide el historial: el cliente ve los suyos; el comercio, los de su negocio que se llegaron a pagar. */
-export type Solicitante = { rol: 'CLIENTE' | 'COMERCIO'; id: string };
+/**
+ * Quién pide el historial: el cliente ve los suyos; el comercio, los de su negocio que se llegaron a pagar;
+ * el administrador (v0.7.0), todos.
+ */
+export type Solicitante = { rol: 'CLIENTE' | 'COMERCIO' | 'ADMIN'; id: string };
 
 export interface FiltrosHistorial {
   estados?: EstadoPedido[];
@@ -216,7 +225,7 @@ export class PedidosService {
   async historial(quien: Solicitante, f: FiltrosHistorial): Promise<PaginaPedidosDto> {
     const condiciones: Prisma.PedidoWhereInput[] = [];
     if (quien.rol === 'CLIENTE') condiciones.push({ clienteId: quien.id });
-    else {
+    else if (quien.rol === 'COMERCIO') {
       // Al comercio solo le llegan los pedidos pagados: los cancelados antes del pago nunca los vio.
       condiciones.push({ comercioId: quien.id });
       condiciones.push({ OR: [{ estado: { in: [...ACTIVOS, 'ENTREGADO'] } }, { estado: 'CANCELADO', motivoCancelacion: 'RECHAZADO_POR_COMERCIO' }] });
@@ -244,10 +253,53 @@ export class PedidosService {
     };
   }
 
+  /** Las métricas de toda la plataforma: pedidos **creados** ese día en Managua, de todos los comercios (v0.7.0). */
+  async metricasDelDia(fecha: string): Promise<MetricasDelDiaDto> {
+    const { inicio, fin } = diaDeManagua(fecha);
+    const grupos = await this.prisma.pedido.groupBy({
+      by: ['estado', 'motivoCancelacion'],
+      where: { creadoEn: { gte: inicio, lt: fin } },
+      _count: { _all: true },
+      _sum: { totalCentavos: true, costoEnvioCentavos: true },
+    });
+
+    const m: MetricasDelDiaDto = {
+      fecha,
+      zona_horaria: ZONA_HORARIA,
+      // La plataforma opera en un solo mercado (Managua): todo en córdobas (docs/adr/003-mercado-inicial-managua.md).
+      moneda: 'NIO',
+      creados: 0,
+      esperando_pago: 0,
+      en_curso: 0,
+      entregados: 0,
+      cancelados: 0,
+      cancelados_por_motivo: {},
+      facturado_centavos: 0,
+      envio_centavos: 0,
+      ticket_promedio_centavos: 0,
+    };
+    for (const g of grupos) {
+      const n = g._count._all;
+      m.creados += n;
+      if (g.estado === 'CREADO' || g.estado === 'PENDIENTE_PAGO') m.esperando_pago += n;
+      else if (ACTIVOS.includes(g.estado)) m.en_curso += n;
+      else if (g.estado === 'ENTREGADO') {
+        m.entregados += n;
+        m.facturado_centavos += g._sum.totalCentavos ?? 0;
+        m.envio_centavos += g._sum.costoEnvioCentavos ?? 0;
+      } else if (g.estado === 'CANCELADO') {
+        m.cancelados += n;
+        const motivo = g.motivoCancelacion as MotivoCancelacion | null;
+        if (motivo) m.cancelados_por_motivo[motivo] = (m.cancelados_por_motivo[motivo] ?? 0) + n;
+      }
+    }
+    m.ticket_promedio_centavos = m.entregados ? Math.round(m.facturado_centavos / m.entregados) : 0;
+    return m;
+  }
+
   /** Cuenta los pedidos del comercio **creados** ese día (00:00 a 24:00 en Managua). `fecha` = AAAA-MM-DD. */
   async resumenDelDia(comercioId: string, fecha: string): Promise<ResumenDelDiaDto> {
-    const inicio = new Date(Date.parse(`${fecha}T00:00:00Z`) + DESFASE_MANAGUA_MS);
-    const fin = new Date(inicio.getTime() + DIA_MS);
+    const { inicio, fin } = diaDeManagua(fecha);
     const grupos = await this.prisma.pedido.groupBy({
       by: ['estado', 'motivoCancelacion', 'moneda'],
       where: { comercioId, creadoEn: { gte: inicio, lt: fin } },

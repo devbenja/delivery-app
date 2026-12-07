@@ -2,7 +2,7 @@
 // Debe coincidir con la tabla de contracts/api/gateway.openapi.yaml.
 import { ROLES, type Rol } from '@delivery/shared';
 
-export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones' | 'despacho' | 'pagos';
+export type Servicio = 'usuarios' | 'pedidos' | 'catalogo' | 'notificaciones' | 'despacho' | 'pagos' | 'operaciones';
 
 const TODOS: Rol[] = [...ROLES];
 
@@ -30,6 +30,9 @@ export const RUTAS: Ruta[] = [
   { metodo: 'POST', patron: /^\/api\/auth\/logout$/, servicio: 'usuarios', destino: () => '/auth/logout', acceso: 'publica' },
   { metodo: 'GET', patron: /^\/api\/usuarios\/me$/, servicio: 'usuarios', destino: () => '/usuarios/me', acceso: TODOS },
   { metodo: 'DELETE', patron: /^\/api\/usuarios\/me\/sesiones$/, servicio: 'usuarios', destino: () => '/usuarios/me/sesiones', acceso: TODOS },
+  // Panel de administración (Fase 16): las llaves del edificio. Estas rutas solo abren con la llave ADMIN
+  // (y cada servicio lo vuelve a comprobar). El query string (?rol=...&limite=...) viaja tal cual.
+  { metodo: 'GET', patron: /^\/api\/usuarios$/, servicio: 'usuarios', destino: () => '/usuarios', acceso: ['ADMIN'] },
   {
     metodo: 'POST',
     patron: /^\/api\/pedidos$/,
@@ -39,8 +42,10 @@ export const RUTAS: Ruta[] = [
     exigirClientePropio: true,
   },
   // Historial con paginación por cursor (Fase 13): el query string viaja tal cual y lo valida pedidos.
-  { metodo: 'GET', patron: /^\/api\/pedidos$/, servicio: 'pedidos', destino: () => '/pedidos', acceso: ['CLIENTE', 'COMERCIO'] },
-  // Resumen y activos van ANTES que /api/pedidos/{id}: si no, "resumen" o "activos" se tomarían por un id.
+  // El administrador ve los de toda la plataforma (Fase 16).
+  { metodo: 'GET', patron: /^\/api\/pedidos$/, servicio: 'pedidos', destino: () => '/pedidos', acceso: ['CLIENTE', 'COMERCIO', 'ADMIN'] },
+  // Métricas, resumen y activos van ANTES que /api/pedidos/{id}: si no, se tomarían por un id.
+  { metodo: 'GET', patron: /^\/api\/pedidos\/metricas$/, servicio: 'pedidos', destino: () => '/pedidos/metricas', acceso: ['ADMIN'] },
   { metodo: 'GET', patron: /^\/api\/pedidos\/resumen$/, servicio: 'pedidos', destino: () => '/pedidos/resumen', acceso: ['COMERCIO'] },
   { metodo: 'GET', patron: /^\/api\/pedidos\/activos$/, servicio: 'pedidos', destino: () => '/pedidos/activos', acceso: ['COMERCIO'] },
   // El id solo admite letras, números y guiones: evita que "/api/pedidos/.." salga de /pedidos en el servicio.
@@ -113,6 +118,7 @@ export const RUTAS: Ruta[] = [
   { metodo: 'PUT', patron: /^\/api\/repartidores\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/repartidores/me/ubicacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/me\/asignacion$/, servicio: 'despacho', destino: () => '/repartidores/me/asignacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/cercanos$/, servicio: 'despacho', destino: () => '/repartidores/cercanos', acceso: ['ADMIN'] },
+  { metodo: 'GET', patron: /^\/api\/repartidores\/conectados$/, servicio: 'despacho', destino: () => '/repartidores/conectados', acceso: ['ADMIN'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/comercios/me/ubicacion', acceso: ['COMERCIO'] },
   // Cotización de envío (Fase 14): firmada por despacho, vence en 10 minutos; pedidos la verifica.
   { metodo: 'POST', patron: /^\/api\/cotizaciones\/envio$/, servicio: 'despacho', destino: () => '/cotizaciones/envio', acceso: ['CLIENTE'] },
@@ -140,6 +146,23 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/pagos/${m[1]}`,
     acceso: ['CLIENTE', 'ADMIN'],
   },
+  // Torre de control (Fase 16): mensajes fallidos de las DLQ y auditoría. Solo ADMIN.
+  { metodo: 'GET', patron: /^\/api\/operaciones\/mensajes-fallidos$/, servicio: 'operaciones', destino: () => '/operaciones/mensajes-fallidos', acceso: ['ADMIN'] },
+  {
+    metodo: 'GET',
+    patron: /^\/api\/operaciones\/mensajes-fallidos\/([A-Za-z0-9-]+)$/,
+    servicio: 'operaciones',
+    destino: (m) => `/operaciones/mensajes-fallidos/${m[1]}`,
+    acceso: ['ADMIN'],
+  },
+  {
+    metodo: 'POST',
+    patron: /^\/api\/operaciones\/mensajes-fallidos\/([A-Za-z0-9-]+)\/(reprocesar|descartar)$/,
+    servicio: 'operaciones',
+    destino: (m) => `/operaciones/mensajes-fallidos/${m[1]}/${m[2]}`,
+    acceso: ['ADMIN'],
+  },
+  { metodo: 'GET', patron: /^\/api\/operaciones\/auditoria$/, servicio: 'operaciones', destino: () => '/operaciones/auditoria', acceso: ['ADMIN'] },
 ];
 
 export function buscarRuta(metodo: string, path: string): { ruta: Ruta; captura: RegExpMatchArray } | undefined {

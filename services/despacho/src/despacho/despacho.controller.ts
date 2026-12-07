@@ -37,6 +37,13 @@ export class DespachoController {
     return this.despacho.asignacionDe(req.usuario.sub);
   }
 
+  /** Todos los conectados, para el mapa del panel de administración (v0.5.0). */
+  @Get('repartidores/conectados')
+  async conectados(@Req() req: RequestAutenticado) {
+    this.exigirRol(req, 'ADMIN');
+    return { repartidores: await this.despacho.conectados() };
+  }
+
   @Get('repartidores/cercanos')
   async cercanos(
     @Req() req: RequestAutenticado,

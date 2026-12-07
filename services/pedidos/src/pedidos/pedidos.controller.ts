@@ -20,7 +20,7 @@ import type { EstadoPedido } from '../generated/prisma/client';
 import { decodificarCursor } from './cursor';
 import { ESTADOS } from './maquina-estados';
 import { AccionComercio, FiltrosHistorial, hoyEnManagua, PedidosService } from './pedidos.service';
-import { CrearPedidoDto, PaginaPedidosDto, PedidoDto, ResumenDelDiaDto } from './pedidos.types';
+import { CrearPedidoDto, MetricasDelDiaDto, PaginaPedidosDto, PedidoDto, ResumenDelDiaDto } from './pedidos.types';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
 // Los parámetros de GET /pedidos y /pedidos/resumen (v0.5.0). Constantes: Ajv cachea cada esquema por referencia.
@@ -68,7 +68,7 @@ export class PedidosController {
   @Get()
   async listar(@Req() req: RequestAutenticado, @Query() q: Consulta): Promise<PaginaPedidosDto> {
     const { sub, rol } = req.usuario;
-    if (rol !== 'CLIENTE' && rol !== 'COMERCIO') throw new ForbiddenException(`El rol ${rol} no tiene historial de pedidos`);
+    if (rol !== 'CLIENTE' && rol !== 'COMERCIO' && rol !== 'ADMIN') throw new ForbiddenException(`El rol ${rol} no tiene historial de pedidos`);
     return this.pedidos.historial({ rol, id: sub }, this.filtrosDe(q));
   }
 
@@ -79,6 +79,14 @@ export class PedidosController {
     if (rol !== 'COMERCIO') throw new ForbiddenException('Solo un comercio ve el resumen de su día');
     if (fecha !== undefined) this.validar(FECHA, fecha, 'fecha');
     return this.pedidos.resumenDelDia(sub, fecha ?? hoyEnManagua());
+  }
+
+  /** Métricas del día de toda la plataforma: solo el panel de administración (v0.7.0). */
+  @Get('metricas')
+  async metricas(@Req() req: RequestAutenticado, @Query('fecha') fecha?: string): Promise<MetricasDelDiaDto> {
+    if (req.usuario.rol !== 'ADMIN') throw new ForbiddenException('Solo un administrador ve las métricas de la plataforma');
+    if (fecha !== undefined) this.validar(FECHA, fecha, 'fecha');
+    return this.pedidos.metricasDelDia(fecha ?? hoyEnManagua());
   }
 
   @Get('activos')

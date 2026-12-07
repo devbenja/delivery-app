@@ -1,0 +1,81 @@
+// Modelo de datos del servicio de operaciones (la torre de control, Fase 16).
+// Vive en el schema `operaciones` de Postgres (lo define el parámetro ?schema=operaciones de DATABASE_URL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoMensaje {
+  PENDIENTE
+  REPROCESADO
+  DESCARTADO
+
+  @@map("estado_mensaje")
+}
+
+enum MotivoFalla {
+  JSON_INVALIDO
+  EVENTO_DESCONOCIDO
+  FUERA_DE_CONTRATO
+  REINTENTOS_AGOTADOS
+  DESCONOCIDO // llegó por el camino viejo (nack), sin la nota del motivo
+
+  @@map("motivo_falla")
+}
+
+enum AccionAuditada {
+  MENSAJE_REPROCESADO
+  MENSAJE_DESCARTADO
+
+  @@map("accion_auditada")
+}
+
+// Cada fila es una carta que llegó a la oficina de cartas sin destino (una DLQ), con su nota.
+model MensajeFallido {
+  id           String        @id @db.Uuid
+  // SHA-256 de la cola de origen, el cuerpo y x-fallo-en: si RabbitMQ reentrega el mismo mensaje, no se duplica.
+  claveDedupe  String        @unique @map("clave_dedupe") @db.Char(64)
+  colaOrigen   String        @map("cola_origen")
+  // Propiedades AMQP originales, para devolverlo idéntico al reprocesar.
+  messageId    String?       @map("message_id")
+  tipo         String?
+  contentType  String?       @map("content_type")
+  traceparent  String?
+  eventType    String?       @map("event_type")
+  eventId      String?       @map("event_id")
+  motivo       MotivoFalla
+  error        String?
+  intentos     Int
+  // Bytes, no texto: el cuerpo puede ser cualquier cosa (justamente) y se reenvía byte por byte.
+  contenido    Bytes
+  falloEn      DateTime      @map("fallo_en") @db.Timestamptz(3)
+  recibidoEn   DateTime      @default(now()) @map("recibido_en") @db.Timestamptz(3)
+  estado       EstadoMensaje @default(PENDIENTE)
+  resueltoEn   DateTime?     @map("resuelto_en") @db.Timestamptz(3)
+  resueltoPor  String?       @map("resuelto_por") @db.Uuid
+
+  @@index([estado, recibidoEn, id])
+  @@index([colaOrigen, estado])
+  @@map("mensajes_fallidos")
+}
+
+// El libro de actas: solo se agregan filas. Un trigger de la base rechaza UPDATE, DELETE y TRUNCATE.
+model Auditoria {
+  id       String         @id @db.Uuid
+  actorId  String         @map("actor_id") @db.Uuid
+  accion   AccionAuditada
+  objetivo String
+  nota     String?
+  traceId  String?        @map("trace_id") @db.Char(32)
+  creadoEn DateTime       @default(now()) @map("creado_en") @db.Timestamptz(3)
+
+  @@index([creadoEn, id])
+  @@map("auditoria")
+}

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Despacho
-  version: 0.4.0
+  version: 0.5.0
   description: |
     El microservicio `despacho`:
     1. **Consume** de RabbitMQ, en su cola `despacho.pedidos`:
@@ -33,9 +33,11 @@ info:
     | Evento procesado | `ack` |
     | Evento repetido (mismo `pedido_id` y mismo paso) | `ack` sin cambiar nada |
     | `pedido.cancelado.v1` de un pedido que despacho todavía no conoce | deja una **lápida** (24 h): si después llega su `pedido.confirmado.v1`, se ignora |
-    | JSON roto o fuera de contrato | `nack` sin requeue → DLQ |
+    | JSON roto o fuera de contrato | copia a `.dlq` con `x-motivo` y `x-error`, luego `ack` (Fase 16) |
     | Falla transitoria (p. ej. Redis caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` |
-    | Falla transitoria en el 3.er intento | `nack` sin requeue → DLQ |
+    | Falla transitoria en el 3.er intento | copia a `.dlq` con `x-motivo: REINTENTOS_AGOTADOS`, luego `ack` |
+
+    La DLQ la recoge el servicio `operaciones`: ver `operaciones.asyncapi.yaml`.
 
     ## 2. El estado del pedido dentro de despacho
 

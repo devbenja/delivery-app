@@ -10,6 +10,7 @@
     "start": "node dist/src/main.js",
     "start:dev": "nest start -b swc --watch",
     "keys:generate": "node scripts/generate-keys.mjs",
+    "admin:crear": "node --env-file=.env dist/src/cli/crear-admin.js",
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "pretest": "prisma generate",
