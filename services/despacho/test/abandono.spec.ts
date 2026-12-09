@@ -6,6 +6,8 @@ import { INestApplication } from '@nestjs/common';
 import type { ChannelModel, ConfirmChannel } from 'amqplib';
 import Redis from 'ioredis';
 import request from 'supertest';
+import { inject } from 'vitest';
+import { BusDePrueba } from '@delivery/shared';
 import {
   A_1200_M,
   A_300_M,
@@ -27,15 +29,19 @@ describe('repartidor que se desconecta', () => {
   let app: INestApplication;
   let redis: Redis;
   let rabbit: { conexion: ChannelModel; canal: ConfirmChannel };
+  let bus: BusDePrueba;
   const admin = bearer(randomUUID(), 'ADMIN');
 
   beforeAll(async () => {
     app = await startApp({ actividadMs: ACTIVIDAD_MS, revisionAbandonosMs: 100 });
     redis = testRedis();
     rabbit = await conectarRabbit();
+    bus = await BusDePrueba.abrir(inject('rabbitmqUrl'));
+    await bus.escuchar('pedido.asignado.v1');
   });
   beforeEach(() => redis.flushdb());
   afterAll(async () => {
+    await bus?.cerrar();
     await rabbit?.conexion.close();
     redis?.disconnect();
     await app?.close();
@@ -85,6 +91,9 @@ describe('repartidor que se desconecta', () => {
     expect((await miAsignacion(seFue)).body.pedido).toBeNull();
     expect((await retirar(pedidoId, seFue)).status).toBe(404);
     expect((await retirar(pedidoId, otro)).status).toBe(204);
+    // Cada asignación sale como un pedido.asignado.v1: notificaciones le avisa al repartidor nuevo (v0.6.0).
+    await esperarHasta(() => (bus.delPedido(pedidoId).length === 2 ? true : undefined));
+    expect(bus.delPedido(pedidoId).map((e) => e.payload.repartidor_id)).toEqual([seFue, otro]);
   });
 
   it('sin nadie más conectado, el pedido queda esperando en la fila y se asigna al primero que aparezca', async () => {

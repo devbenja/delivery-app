@@ -23,6 +23,10 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
 - **De quién es cada pedido, producto o aviso** no lo sabe el gateway: lo deciden los servicios de pedidos, catálogo y notificaciones (uno ajeno → 404).
 - **El menú es público** (`GET /api/comercios/{id}/productos`, sin token); administrar productos es solo de `COMERCIO`.
 - **Los avisos** (`GET /api/notificaciones`, `PUT /api/notificaciones/{id}/leida`) son para cualquier rol con token. El query string (`?estado=todas&limite=5`) viaja tal cual al servicio, que lo valida contra su contrato.
+- **Los avisos al celular** (Fase 19) son solo para CLIENTE y REPARTIDOR:
+  - `POST /api/notificaciones/dispositivos`;
+  - `DELETE /api/notificaciones/dispositivos/{token}` (el token viaja codificado tal cual);
+  - `GET`/`PUT /api/notificaciones/preferencias`.
 - **Despacho:** el repartidor informa su ubicación y consulta su pedido; el comercio carga su ubicación; el cliente consulta el seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
 - **Seguimiento en vivo (WebSocket `/api/seguimiento`):** la app abre el socket, manda `{"tipo":"autenticar","token":"..."}` (tiene 5 s; si no, se cierra con código 4401) y después `{"tipo":"seguir","pedido_id":"..."}`. El gateway le pregunta a despacho con el token de la persona, responde `siguiendo` y reenvía cada posición que despacho publica en Redis Pub/Sub. Contrato: [`contracts/events/seguimiento.asyncapi.yaml`](../../contracts/events/seguimiento.asyncapi.yaml). El token va en un mensaje y no en la URL para que no quede escrito en logs; la conexión se corta cuando el token vence.
 - **Pagos:** solo un `CLIENTE` puede pagar (`POST /api/pagos`). El gateway reenvía el header `Idempotency-Key` (sin él, pagos no reconocería un reintento) y devuelve `Idempotent-Replayed` tal cual.

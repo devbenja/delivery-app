@@ -32,6 +32,23 @@ WS  /api/seguimiento                → posición del repartidor en vivo (cada v
 - **Tiles:** usa los servidores de OpenStreetMap, que sirven para desarrollo. En producción hay que usar un proveedor de tiles propio o pago (su política de uso no permite tráfico alto).
 - Un pedido hecho en otro momento se abre pegando su número en "¿Ya pediste?" (todavía no hay una lista "mis pedidos").
 
+## Avisos al celular (Fase 19, `docs/adr/015-notificaciones-push.md`)
+
+- **Al entrar**, la app pide permiso, obtiene el token de Expo Push y registra el celular. Lo vuelve a registrar cada vez que se abre.
+- **Al salir** (o al cerrar todas las sesiones), lo da de baja antes de cerrar la sesión.
+- **Tocar un aviso** abre el seguimiento de ese pedido.
+- **🔔 Avisos** (en el inicio): un interruptor por tipo de aviso. La bandeja los guarda igual.
+- **Dónde está cada parte:**
+  - `src/push.ts`: la lógica, probada en Node con un `Notificador` falso;
+  - `src/push-expo.ts`: lo que habla con `expo-notifications`;
+  - `src/push-expo.web.ts`: el navegador, sin avisos.
+- **Para recibirlos de verdad** hace falta:
+  - una *development build* (Expo Go en Android no recibe push);
+  - `extra.eas.projectId` en `app.json`;
+  - las credenciales de FCM/APNs en EAS.
+
+  Sin eso, la app funciona igual y la pantalla de avisos explica por qué no suenan.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

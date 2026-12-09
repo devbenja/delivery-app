@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Despacho
-  version: 0.5.0
+  version: 0.6.0
   description: |
     El microservicio `despacho`:
     1. **Consume** de RabbitMQ, en su cola `despacho.pedidos`:
@@ -10,8 +10,10 @@ info:
        - `pedido.cancelado.v1` (v0.3.0): el comercio rechazó un pedido pagado; se libera al repartidor asignado.
     2. **Publica** en RabbitMQ (v0.3.0), con una outbox en Redis:
        - `pedido.retirado.v1`: el repartidor retiró el pedido del comercio;
-       - `pedido.entregado.v1`: el repartidor lo entregó.
-       Pedidos los consume para pasar el pedido a `EN_CAMINO` y `ENTREGADO`.
+       - `pedido.entregado.v1`: el repartidor lo entregó;
+       - `pedido.asignado.v1` (v0.6.0): el pedido tiene repartidor (también al reasignarlo a otro).
+       Pedidos consume los dos primeros para pasar el pedido a `EN_CAMINO` y `ENTREGADO`. Notificaciones
+       (Fase 19) consume los tres para avisar al cliente y al repartidor.
     3. **Publica** la posición del repartidor de cada pedido en un canal de **Redis Pub/Sub**, que el
        API Gateway reenvía por WebSocket a quien sigue el pedido (`contracts/events/seguimiento.asyncapi.yaml`).
 
@@ -47,12 +49,16 @@ info:
             └──── pedido.cancelado.v1 ─┴──► CANCELADO (el repartidor queda libre)
     ```
 
+    **Asignación (v0.6.0).** El último paso de la asignación (el script Lua que pasa el pedido a `ASIGNADO`)
+    deja `pedido.asignado.v1` en la outbox en el mismo paso atómico. Si el pedido se reasigna, sale otro
+    `pedido.asignado.v1` con el repartidor nuevo y un `event_id` nuevo.
+
     **Repartidor que se desconecta (v0.4.0).** Si el repartidor de un pedido `ASIGNADO` deja de mandar su
     ubicación (más de 60 s, ver `despacho.openapi.yaml`), despacho le quita el pedido: vuelve a
     `BUSCANDO_REPARTIDOR` (conserva su lugar en la fila y la marca de "listo") y se asigna al siguiente
     repartidor libre y conectado. Se revisa cada 15 s. Un pedido `EN_CAMINO` **no** se reasigna: la comida ya
-    la tiene esa persona. El cambio es interno de despacho y no publica eventos: para `pedidos` el pedido
-    sigue en el mismo estado.
+    la tiene esa persona. Quitarle el pedido no publica nada: para `pedidos` el pedido
+    sigue en el mismo estado. Lo que sí sale es el `pedido.asignado.v1` del repartidor siguiente (v0.6.0).
 
     ## 3. La outbox en Redis (v0.3.0)
 
@@ -146,6 +152,25 @@ channels:
           vhost: /
         bindingVersion: 0.3.0
 
+  pedidoAsignado:
+    address: pedido.asignado.v1
+    servers:
+      - $ref: '#/servers/rabbitmq'
+    description: Routing key `pedido.asignado.v1` en `delivery.events` (v0.6.0). Lo escucha notificaciones (aviso al repartidor).
+    messages:
+      pedidoAsignado:
+        $ref: '#/components/messages/PedidoAsignado'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
   seguimiento:
     address: 'despacho:seguimiento:{pedidoId}'
     servers:
@@ -181,6 +206,14 @@ operations:
     messages:
       - $ref: '#/channels/pedidoEntregado/messages/pedidoEntregado'
 
+  publicarPedidoAsignado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoAsignado'
+    summary: Sale de la outbox de Redis cuando el pedido queda asignado a un repartidor (o reasignado a otro).
+    messages:
+      - $ref: '#/channels/pedidoAsignado/messages/pedidoAsignado'
+
   publicarPosicion:
     action: send
     channel:
@@ -204,6 +237,13 @@ components:
       contentType: application/json
       payload:
         $ref: '#/components/schemas/PedidoEntregadoEvento'
+
+    PedidoAsignado:
+      name: pedido.asignado.v1
+      title: El pedido tiene repartidor
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PedidoAsignadoEvento'
 
     PosicionEnVivo:
       name: despacho.posicion
@@ -274,6 +314,38 @@ components:
               type: string
               format: uuid
             entregado_en:
+              type: string
+              format: date-time
+
+    PedidoAsignadoEvento:
+      type: object
+      description: Sobre estándar de eventos (contracts/events/README.md). v0.6.0.
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.asignado.v1
+        payload:
+          type: object
+          additionalProperties: false
+          required: [pedido_id, repartidor_id, asignado_en]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            repartidor_id:
+              type: string
+              format: uuid
+            asignado_en:
               type: string
               format: date-time
 

@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 18,
-  "phase_title": "Fase 18 — Fotos de productos y comercios (Almacenamiento de objetos)",
-  "last_updated": "2026-12-09T13:39:05.163Z",
+  "current_phase": 19,
+  "phase_title": "Fase 19 — Notificaciones push al celular",
+  "last_updated": "2026-12-09T14:51:10.395Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 18: ¿pasamos a la 19?",
-      "status_label": "Decidiendo",
-      "dialog_bubble": "¡Adiós a los emojis!"
+      "current_task": "Checkpoint de la Fase 19",
+      "status_label": "Revisando",
+      "dialog_bubble": "¿Pasamos a la Fase 20?"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "Fase 18 terminada",
-      "status_label": "Listo",
-      "dialog_bubble": "El pase vence en 5 minutos."
+      "current_task": "Fase 19 lista y probada",
+      "status_label": "Esperando",
+      "dialog_bubble": "Un evento, varias personas, varios celulares."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Fase 18 terminada",
-      "status_label": "Listo",
-      "dialog_bubble": "Firmado con SigV4."
+      "current_task": "Apps con avisos listas",
+      "status_label": "Esperando",
+      "dialog_bubble": "🔔 Ya suena el celular."
     }
   },
   "tasks": [
@@ -1042,13 +1042,69 @@
       "title": "Checkpoint: explicación de la Fase 18 y decidir si pasar a la Fase 19",
       "phase": 18,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-145",
+      "title": "Concepto: el fan-out de notificaciones como un altavoz que avisa a todos los que deben escuchar",
+      "phase": 19,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-146",
+      "title": "Contratos: notificaciones v0.3.0 (dispositivos y preferencias), eventos de pedidos para avisos y pedido.asignado.v1 en despacho",
+      "phase": 19,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-147",
+      "title": "Tests: registro de tokens, fan-out, envío con reintentos, recibos y limpieza de tokens inválidos",
+      "phase": 19,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-148",
+      "title": "notificaciones: dispositivos, preferencias y enviador de Expo Push",
+      "phase": 19,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-149",
+      "title": "despacho: publicar pedido.asignado.v1 con la outbox",
+      "phase": 19,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-150",
+      "title": "Gateway y apps (cliente y repartidor): registrar el celular y elegir los avisos",
+      "phase": 19,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-151",
+      "title": "ADR-015, guía y tablero",
+      "phase": 19,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-152",
+      "title": "Checkpoint: explicación de la Fase 19 y decidir si pasar a la Fase 20",
+      "phase": 19,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "MinIO en Docker; el panel sube las fotos directo con URLs prefirmadas (tipo y tamaño firmados), con miniaturas hechas en el navegador; catálogo confirma revisando los archivos; las apps muestran la foto y el emoji como respaldo.",
-    "condition_pedagogic": "Entender por qué una URL prefirmada es como un pase temporal para dejar un paquete en una bodega sin pasar por recepción.",
+    "condition_technical": "Cada celular registra su token; cada cambio del pedido llega como push (Expo) al cliente y al repartidor según sus preferencias, con reintentos, recibos y limpieza de tokens inválidos.",
+    "condition_pedagogic": "Entender el fan-out: un evento, varias personas, varios celulares, como un altavoz que avisa a todos los que deben escuchar.",
     "passed": false,
-    "phase": 18
+    "phase": 19
   }
 }

@@ -65,7 +65,8 @@ const LUA_LIBERAR = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0`;
 // Último paso de la asignación: solo si el pedido sigue buscando repartidor (pudo cancelarse en el medio).
-// Si no, suelta al repartidor que se había reservado.
+// Si no, suelta al repartidor que se había reservado. Si sí, deja pedido.asignado.v1 en la outbox en el mismo
+// paso atómico (v0.6.0): notificaciones le avisa al repartidor.
 const LUA_ASIGNAR = `
 local estado = redis.call('HGET', KEYS[1], 'estado')
 if estado ~= 'BUSCANDO_REPARTIDOR' then
@@ -75,6 +76,7 @@ if estado ~= 'BUSCANDO_REPARTIDOR' then
 end
 redis.call('HSET', KEYS[1], 'estado', 'ASIGNADO', 'asignado_en', ARGV[2])
 redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('RPUSH', KEYS[4], ARGV[4])
 return 1`;
 // pedido.listo.v1: -1 si despacho todavía no conoce el pedido (llegó antes que pedido.confirmado.v1).
 const LUA_LISTO = `
@@ -270,15 +272,18 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
         await this.r.eval(LUA_LIBERAR, 1, claveOcupado(candidato.id), pedidoId);
         return true;
       }
+      const asignadoEn = new Date().toISOString();
+      const evento = eventoParaOutbox('pedido.asignado.v1', pedidoId, { pedido_id: pedidoId, repartidor_id: candidato.id, asignado_en: asignadoEn });
       const asignado = await this.r.eval(
-        LUA_ASIGNAR, 3, clavePedido(pedidoId), PENDIENTES, claveOcupado(candidato.id),
-        pedidoId, new Date().toISOString(), candidato.id,
+        LUA_ASIGNAR, 4, clavePedido(pedidoId), PENDIENTES, claveOcupado(candidato.id), CLAVE_OUTBOX,
+        pedidoId, asignadoEn, candidato.id, evento,
       );
       if (asignado === 0) {
         this.logger.log(`Pedido ${pedidoId} se canceló mientras se asignaba: ${candidato.id} queda libre`);
         return true;
       }
       this.logger.log(`Pedido ${pedidoId} asignado a ${candidato.id} (a ${Math.round(candidato.distancia)} m)`);
+      this.outbox.avisar();
       const posicion = await this.posicion(candidato.id);
       if (posicion) await this.publicarPosicion(pedidoId, posicion);
       return true;

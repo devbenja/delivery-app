@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { TipoNotificacion } from '../generated/prisma/client';
 
 export interface NotificacionDto {
   id: string;
-  tipo: 'PEDIDO_RECIBIDO' | 'PEDIDO_NUEVO';
+  tipo: TipoNotificacion;
   titulo: string;
   mensaje: string;
   pedido_id: string;

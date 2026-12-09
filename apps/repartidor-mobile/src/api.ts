@@ -1,3 +1,4 @@
+import type { PreferenciaDeAviso } from './push';
 // Las llamadas de la app del repartidor. Solo habla con el API Gateway.
 import { API_URL } from './config';
 
@@ -151,6 +152,12 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
   return {
     /** Cierra todas las sesiones del repartidor, en todos sus dispositivos (usuarios v0.3.0). */
     cerrarTodasLasSesiones: () => pedir<void>('DELETE', '/usuarios/me/sesiones'),
+    // Avisos al celular (Fase 19, src/push.ts): "te tocó un pedido" aunque la app esté cerrada.
+    registrarDispositivo: (token: string, plataforma: 'ios' | 'android') => pedir<void>('POST', '/notificaciones/dispositivos', { token, plataforma }),
+    darDeBajaDispositivo: (token: string) => pedir<void>('DELETE', `/notificaciones/dispositivos/${encodeURIComponent(token)}`),
+    preferenciasDeAvisos: () => pedir<{ preferencias: PreferenciaDeAviso[] }>('GET', '/notificaciones/preferencias').then((r) => r.preferencias),
+    cambiarPreferenciasDeAvisos: (cambios: Record<string, boolean>) =>
+      pedir<{ preferencias: PreferenciaDeAviso[] }>('PUT', '/notificaciones/preferencias', { preferencias: cambios }).then((r) => r.preferencias),
     informarUbicacion: (punto: Punto) => pedir<void>('PUT', '/repartidores/me/ubicacion', { lat: punto.lat, lng: punto.lng }),
     miAsignacion: () => pedir<{ pedido: Asignacion | null }>('GET', '/repartidores/me/asignacion').then((r) => r.pedido),
     marcarRetirado: (pedidoId: string) => pedir<void>('PUT', `/pedidos/${encodeURIComponent(pedidoId)}/retirado`),

@@ -6,7 +6,7 @@ export const COLAS_DLQ_POR_DEFECTO = [
   'catalogo.stock.dlq',
   'pedidos.saga.dlq',
   'pagos.pedido-cancelado.dlq',
-  'notificaciones.pedido-confirmado.dlq',
+  'notificaciones.pedidos.dlq',
   'despacho.pedidos.dlq',
 ];
 

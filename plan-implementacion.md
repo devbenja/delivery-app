@@ -363,10 +363,10 @@
 
 **Objetivo:** Que el cliente y el repartidor se enteren de los cambios del pedido aunque la app esté cerrada.
 
-- [ ] Concepto explicado: *¿Qué es el fan-out de notificaciones y por qué es como un altavoz que avisa a todos los que deben escuchar?*
-- [ ] Registro de los tokens de push de cada dispositivo en `notificaciones`.
-- [ ] Envío con Expo Push al cambiar de estado el pedido, con reintentos y limpieza de tokens inválidos.
-- [ ] Preferencias del usuario para elegir qué avisos recibir.
+- [x] Concepto explicado: *¿Qué es el fan-out de notificaciones y por qué es como un altavoz que avisa a todos los que deben escuchar?*
+- [x] Registro de los tokens de push de cada dispositivo en `notificaciones`.
+- [x] Envío con Expo Push al cambiar de estado el pedido, con reintentos y limpieza de tokens inválidos.
+- [x] Preferencias del usuario para elegir qué avisos recibir.
 
 > **¿Qué aprenderás en esta fase?**
 > Comunicación con servicios externos poco confiables y entrega de mensajes a muchos dispositivos.

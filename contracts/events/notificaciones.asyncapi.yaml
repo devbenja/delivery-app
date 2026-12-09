@@ -1,58 +1,111 @@
 asyncapi: 3.0.0
 info:
   title: Eventos que consume el Servicio de Notificaciones
-  version: 0.4.0
+  version: 0.5.0
   description: |
-    El microservicio `notificaciones` escucha `pedido.confirmado.v1` (el pedido tiene stock y está pagado)
-    y avisa a las dos partes:
-    - al **cliente**: "Recibimos tu pedido".
-    - al **comercio**: "Tienes un pedido nuevo".
+    El microservicio `notificaciones` escucha los cambios del pedido y avisa a quien corresponda: guarda cada
+    aviso en su bandeja (`notificaciones.notificaciones`) y, desde v0.5.0 (Fase 19, docs/adr/015-notificaciones-push.md),
+    lo manda como **push** a cada celular registrado de esa persona.
 
-    Desde v0.2.0 escucha `pedido.confirmado.v1` en vez de `pedido.creado.v1`: la cocina solo se entera de
-    pedidos pagados (docs/adr/004-saga-del-pedido.md). Al arrancar borra la cola vieja `notificaciones.pedido-creado`
-    (y su `.reintento` y `.dlq`) para que no acumule eventos que ya nadie lee.
+    ## 1. Qué avisa (v0.5.0)
 
-    En esta fase el "envío" se simula: cada aviso se guarda en la tabla `notificaciones.notificaciones`
-    y se escribe en el log. El email o push real llega cuando existan las apps.
+    | Evento | Productor | A quién | Tipo | Título |
+    | :--- | :--- | :--- | :--- | :--- |
+    | `pedido.confirmado.v1` | pedidos | cliente | `PEDIDO_RECIBIDO` | Recibimos tu pedido |
+    | `pedido.confirmado.v1` | pedidos | comercio | `PEDIDO_NUEVO` | Tienes un pedido nuevo |
+    | `pedido.asignado.v1` | despacho | repartidor | `PEDIDO_ASIGNADO` | Tienes un pedido para llevar (o "…listo para retirar", si el comercio ya lo terminó) |
+    | `pedido.listo.v1` | pedidos | cliente | `PEDIDO_LISTO` | Tu pedido está listo |
+    | `pedido.listo.v1` | pedidos | repartidor asignado, si hay | `PEDIDO_PARA_RETIRAR` | Pasa a retirar el pedido |
+    | `pedido.retirado.v1` | despacho | cliente | `PEDIDO_EN_CAMINO` | Tu pedido va en camino |
+    | `pedido.entregado.v1` | despacho | cliente | `PEDIDO_ENTREGADO` | ¡Llegó tu pedido! |
+    | `pedido.cancelado.v1` | pedidos | cliente (salvo `CANCELADO_POR_CLIENTE`) | `PEDIDO_CANCELADO` | Tu pedido se canceló |
+    | `pedido.cancelado.v1` | pedidos | repartidor asignado, si hay | `PEDIDO_CANCELADO` | Se canceló el pedido que ibas a retirar |
 
-    ## Topología en RabbitMQ (la declara este servicio al arrancar)
+    **Lo que notificaciones recuerda de cada pedido.** `pedido.retirado.v1`, `pedido.entregado.v1` y
+    `pedido.asignado.v1` no traen al cliente. Por eso el servicio guarda su propia ficha de cada pedido
+    (`notificaciones.pedidos`: cliente, comercio, repartidor y si ya está listo) a partir de los eventos que sí
+    los traen. No le pregunta nada a otro servicio.
+
+    **Si un evento llega antes que `pedido.confirmado.v1`**, notificaciones todavía no sabe de quién es el pedido.
+    Lo normal es que sea por milisegundos: despacho asigna apenas recibe la confirmación, y `pedido.asignado.v1`
+    llega mientras la confirmación todavía se está guardando. Por eso primero se vuelve a mirar tres veces
+    (a los 100, 200 y 300 ms). Si sigue sin aparecer (por ejemplo, un reintento atrasó la confirmación), es una
+    falla transitoria: el mensaje espera en `.reintento` y se vuelve a probar (hasta 3 veces). Si nunca aparece, va
+    a la DLQ con `REINTENTOS_AGOTADOS`.
+
+    ## 2. Topología en RabbitMQ (la declara este servicio al arrancar)
+
+    Desde v0.5.0 la cola se llama `notificaciones.pedidos` porque recibe seis eventos. Al arrancar se borran las
+    colas viejas `notificaciones.pedido-confirmado` (y su `.reintento` y `.dlq`) y `notificaciones.pedido-creado`
+    (y las suyas).
 
     ```text
-    delivery.events (topic) ──pedido.confirmado.v1──► notificaciones.pedido-confirmado ──► consumidor
-                                                      │  ▲                    │
-                                     nack sin requeue │  │ vence el TTL (5 s)  │ falla transitoria
-                                                      ▼  │                    ▼
-                               notificaciones.pedido-confirmado.dlq     notificaciones.pedido-confirmado.reintento
-                               (la recoge `operaciones`)             (sin consumidor: solo espera)
+    delivery.events (topic) ──6 routing keys──► notificaciones.pedidos ──► consumidor
+                                                  │  ▲                    │
+                                 copia con motivo │  │ vence el TTL (5 s)  │ falla transitoria
+                                                  ▼  │                    ▼
+                               notificaciones.pedidos.dlq        notificaciones.pedidos.reintento
+                               (la recoge `operaciones`)         (sin consumidor: solo espera)
     ```
 
     | Cola | Durable | Argumentos |
     | :--- | :--- | :--- |
-    | `notificaciones.pedido-confirmado` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-confirmado.dlq` |
-    | `notificaciones.pedido-confirmado.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedido-confirmado` |
-    | `notificaciones.pedido-confirmado.dlq` | sí | — |
+    | `notificaciones.pedidos` | sí | `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedidos.dlq` |
+    | `notificaciones.pedidos.reintento` | sí | `x-message-ttl: 5000`, `x-dead-letter-exchange: ""`, `x-dead-letter-routing-key: notificaciones.pedidos` |
+    | `notificaciones.pedidos.dlq` | sí | — |
 
-    La cola principal es **durable** y queda enlazada aunque el servicio esté apagado: los eventos
-    esperan ahí hasta que vuelva. (Sin una cola enlazada, RabbitMQ descarta lo que se publica.)
+    Enlaces de `notificaciones.pedidos` en `delivery.events`: `pedido.confirmado.v1`, `pedido.cancelado.v1`,
+    `pedido.listo.v1` (contrato `pedidos.asyncapi.yaml`) y `pedido.asignado.v1`, `pedido.retirado.v1`,
+    `pedido.entregado.v1` (contrato `despacho.asyncapi.yaml`).
 
-    ## Qué hace el consumidor con cada mensaje
+    ## 3. Qué hace el consumidor con cada mensaje
 
     | Situación | Acción | Resultado |
     | :--- | :--- | :--- |
     | Procesado bien | `ack` | se borra de la cola |
     | Ya procesado antes (mismo `event_id`) | `ack` sin hacer nada | duplicado descartado |
-    | JSON roto o no cumple `PedidoConfirmadoEvento` | copia a `.dlq` con `x-motivo` y `x-error`, luego `ack` | va directo a la DLQ (reintentar no lo arregla) |
-    | Falla transitoria (p. ej. Postgres caído) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` | vuelve a la cola principal en 5 s |
+    | JSON roto, `event_type` desconocido o fuera de contrato | copia a `.dlq` con `x-motivo` y `x-error`, luego `ack` | va directo a la DLQ |
+    | Falla transitoria (Postgres caído, pedido todavía desconocido) e intentos < 3 | copia a `.reintento` con `x-intentos + 1`, luego `ack` | vuelve a la cola principal en 5 s |
     | Falla transitoria en el 3.er intento | copia a `.dlq` con `x-motivo: REINTENTOS_AGOTADOS`, luego `ack` | va a la DLQ |
 
-    Si la copia a la DLQ falla, queda el camino anterior: `nack` sin requeue (RabbitMQ la manda a la DLQ sin motivo).
-    Desde la Fase 16 la DLQ ya no se revisa a mano: la recoge el servicio `operaciones` (`operaciones.asyncapi.yaml`).
+    - El tipo de evento se lee de `event_type` del sobre y se valida con el esquema de su productor.
+    - Deduplicación: índice único `(event_id, destinatario_id)` en la bandeja. Cada aviso, sus envíos push y
+      el cambio en la ficha del pedido se guardan en **una sola transacción**.
+    - `prefetch` = 10. El `ack` se manda después de guardar (al menos una vez).
 
-    - `prefetch` = 10: como máximo 10 mensajes sin confirmar a la vez por consumidor.
-    - El `ack` se manda **después** de guardar: si el servicio se cae a mitad de camino, RabbitMQ
-      reentrega el mensaje (al menos una vez) y la deduplicación evita el aviso doble.
-    - Deduplicación: índice único `(event_id, destinatario_id)` en la tabla de notificaciones; los dos
-      avisos de un evento se guardan en una sola transacción.
+    ## 4. El envío push (fan-out)
+
+    Un evento llega a **varias personas**, y cada persona puede tener **varios celulares**. En la misma
+    transacción del aviso se escribe una fila en `notificaciones.envios` por cada celular de esa persona,
+    **si sus preferencias lo permiten** (`notificaciones.openapi.yaml`, preferencias). La bandeja guarda el aviso
+    siempre: las preferencias solo deciden si suena el celular.
+
+    Un trabajador (el "enviador") toma los envíos pendientes en tandas de hasta 100 y los manda a **Expo Push**
+    (`POST {EXPO_PUSH_URL}/send`). Expo los reparte a Apple (APNs) y Google (FCM). Con varias instancias, cada
+    tanda se reserva con `FOR UPDATE SKIP LOCKED`, así dos enviadores nunca toman el mismo envío.
+
+    ```text
+    PENDIENTE ──Expo responde "ok" (ticket)──► ENVIADO ──recibo "ok" (15 min después)──► ENTREGADO
+        │  ▲                                     │
+        │  └── 429, 5xx o sin conexión ──────────┤ recibo MessageRateExceeded: vuelve a PENDIENTE
+        │      (espera 10 s, 20 s, 40 s…)         │
+        ▼                                         ▼
+     FALLIDO ◄── 5 intentos, DeviceNotRegistered u otro error definitivo (ticket o recibo)
+    ```
+
+    | Respuesta de Expo | Qué hace |
+    | :--- | :--- |
+    | Ticket `ok` | `ENVIADO`; guarda el `id` del ticket para pedir el recibo después |
+    | Ticket o recibo con `DeviceNotRegistered` | `FALLIDO` y **borra ese celular**: la app se desinstaló o se revocó el permiso |
+    | Ticket o recibo con `MessageRateExceeded`, HTTP 429, 5xx o sin conexión | se reintenta con espera exponencial; al 5.º intento, `FALLIDO` |
+    | Otro error (`MessageTooBig`, `InvalidCredentials`, HTTP 400…) | `FALLIDO` con el error: reintentar no lo arregla |
+    | Recibo todavía no disponible | se vuelve a preguntar más tarde; a las 24 h sin recibo, `FALLIDO` (`SIN_RECIBO`) |
+
+    Garantía: **al menos una vez**. Si el servicio se cae justo después de que Expo aceptó una tanda y antes de
+    anotarla, esa tanda se manda de nuevo y el celular puede sonar dos veces. Es preferible a un aviso perdido.
+
+    Limpieza: los envíos terminados se borran a los 7 días, y un celular que no se registra de nuevo en 60 días
+    se da de baja (las apps lo registran cada vez que se abren).
 
 servers:
   local:
@@ -62,55 +115,65 @@ servers:
     description: RabbitMQ de desarrollo (infra/docker-compose.yml)
 
 channels:
-  pedidoConfirmado:
-    address: notificaciones.pedido-confirmado
+  pedidos:
+    address: notificaciones.pedidos
     description: |
-      Cola propia de este servicio, enlazada a `delivery.events` con la routing key `pedido.confirmado.v1`.
-      El mensaje es el que define el contrato del productor (`pedidos.asyncapi.yaml`).
+      Cola propia de este servicio, enlazada a `delivery.events` con seis routing keys (sección 2).
+      Cada mensaje es el que define el contrato de su productor.
     messages:
       pedidoConfirmado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
+      pedidoCancelado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+      pedidoListo:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoListo'
+      pedidoAsignado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoAsignado'
+      pedidoRetirado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoRetirado'
+      pedidoEntregado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoEntregado'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-confirmado
+          name: notificaciones.pedidos
           durable: true
           exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoConfirmadoReintento:
-    address: notificaciones.pedido-confirmado.reintento
+  pedidosReintento:
+    address: notificaciones.pedidos.reintento
     description: Sala de espera. Sin consumidores; al vencer el TTL el mensaje vuelve a la cola principal.
     messages:
-      pedidoConfirmadoReintento:
-        $ref: '#/components/messages/PedidoConfirmadoReintento'
+      pedidoReintento:
+        $ref: '#/components/messages/EventoReintento'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-confirmado.reintento
+          name: notificaciones.pedidos.reintento
           durable: true
           exclusive: false
           autoDelete: false
           vhost: /
         bindingVersion: 0.3.0
 
-  pedidoConfirmadoDlq:
-    address: notificaciones.pedido-confirmado.dlq
+  pedidosDlq:
+    address: notificaciones.pedidos.dlq
     description: |
-      Dead Letter Queue: mensajes que no se pudieron procesar, con el motivo en headers. Desde la Fase 16
-      los recoge el servicio `operaciones` y un administrador decide si se reprocesan (`operaciones.asyncapi.yaml`).
+      Dead Letter Queue: mensajes que no se pudieron procesar, con el motivo en headers. Los recoge el servicio
+      `operaciones` y un administrador decide si se reprocesan (`operaciones.asyncapi.yaml`).
     messages:
-      pedidoConfirmadoFallido:
-        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
+      eventoFallido:
+        $ref: '#/components/messages/EventoReintento'
     bindings:
       amqp:
         is: queue
         queue:
-          name: notificaciones.pedido-confirmado.dlq
+          name: notificaciones.pedidos.dlq
           durable: true
           exclusive: false
           autoDelete: false
@@ -118,25 +181,23 @@ channels:
         bindingVersion: 0.3.0
 
 operations:
-  recibirPedidoConfirmado:
+  recibirEventosDelPedido:
     action: receive
     channel:
-      $ref: '#/channels/pedidoConfirmado'
-    summary: Avisa al cliente y al comercio que hay un pedido nuevo.
-    messages:
-      - $ref: '#/channels/pedidoConfirmado/messages/pedidoConfirmado'
+      $ref: '#/channels/pedidos'
+    summary: Guarda los avisos de cada cambio del pedido y deja sus envíos push pendientes.
     bindings:
       amqp:
         ack: true
         bindingVersion: 0.3.0
 
-  reprogramarPedidoConfirmado:
+  reprogramarEvento:
     action: send
     channel:
-      $ref: '#/channels/pedidoConfirmadoReintento'
+      $ref: '#/channels/pedidosReintento'
     summary: Ante una falla transitoria, deja una copia del mensaje esperando 5 s para reintentar.
     messages:
-      - $ref: '#/channels/pedidoConfirmadoReintento/messages/pedidoConfirmadoReintento'
+      - $ref: '#/channels/pedidosReintento/messages/pedidoReintento'
     bindings:
       amqp:
         deliveryMode: 2
@@ -145,10 +206,10 @@ operations:
 
 components:
   messages:
-    PedidoConfirmadoReintento:
-      name: pedido.confirmado.v1
-      title: Pedido confirmado (reintento)
-      summary: El mismo cuerpo original, intacto, con el contador de intentos en un header.
+    EventoReintento:
+      name: evento-reintento
+      title: Evento del pedido (reintento)
+      summary: El mismo cuerpo original, intacto (cualquiera de los seis eventos), con el contador de intentos en un header.
       contentType: application/json
       headers:
         type: object
@@ -163,4 +224,6 @@ components:
             type: string
             description: El del mensaje original, sin cambios (docs/adr/005-observabilidad.md).
       payload:
-        $ref: './pedidos.asyncapi.yaml#/components/schemas/PedidoConfirmadoEvento'
+        type: object
+        required: [event_id, trace_id, timestamp, event_type, payload]
+        description: El sobre estándar (contracts/events/README.md) de uno de los seis eventos.

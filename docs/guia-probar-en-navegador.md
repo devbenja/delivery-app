@@ -197,6 +197,20 @@ Para ver qué viajó: en las herramientas del navegador (F12 → Red), los dos `
 
 Para probar el respaldo, apaga la bodega (`docker stop delivery_minio`) y recarga la app del cliente: vuelven los emojis y se puede seguir pidiendo. `docker start delivery_minio` la devuelve.
 
+## 8. Avisos al celular
+
+En el navegador no hay notificaciones push (el ADR-015 explica por qué). Igual se puede ver todo lo que pasa por dentro:
+
+1. **Las preferencias.** En la app del cliente (http://localhost:8082), toca 🔔 arriba: un interruptor por cada aviso. La app del repartidor (http://localhost:8081) tiene la tarjeta **🔔 Avisos** al final. Un aviso apagado se sigue guardando en la bandeja; solo deja de sonar en el celular.
+2. **El fan-out en el log.** Haz un pedido y llévalo hasta el final (`pnpm demo:pedido`, `pnpm demo:pagar` y `pnpm demo:entregar`). En `.logs/notificaciones.log` aparece una línea `📨` por cada aviso: a quién va y a cuántos celulares sale. Desde el navegador son `0 celulares`, porque solo se registra un celular de verdad.
+3. **Los envíos**, si hay celulares registrados:
+
+   ```
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "select estado, intentos, error from notificaciones.envios order by creado_en desc limit 10"
+   ```
+
+Para que suene un celular de verdad hace falta una *development build* de la app con el `projectId` de EAS (ver el README de `apps/cliente-mobile`).
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.

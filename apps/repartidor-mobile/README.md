@@ -5,7 +5,12 @@ App de React Native (Expo) para repartidores: con el interruptor **Conectado** m
 
 - **GPS real** con `expo-location` (pide permiso al activar "Conectado").
 - **Ubicación simulada** para probar sin GPS: una moto que arranca cerca del centro de Managua y avanza 150 m por vuelta, primero al comercio (si cargó su ubicación) y después a la entrega.
-- La lógica sin pantallas (`src/api.ts`, `src/emisor.ts`, `src/simulador.ts`) tiene tests en `test/` que corren en Node.
+- **Avisos al celular** (Fase 19, `docs/adr/015-notificaciones-push.md`):
+  - avisa "te tocó un pedido", "pasa a retirarlo" y "te quitamos el pedido", aunque la app esté cerrada;
+  - el celular se registra al entrar y se da de baja al salir;
+  - en la tarjeta 🔔 Avisos se elige qué suena;
+  - para recibirlos de verdad hacen falta una *development build* y el `projectId` de EAS, como en la app del cliente.
+- La lógica sin pantallas (`src/api.ts`, `src/emisor.ts`, `src/simulador.ts`, `src/push.ts`) tiene tests en `test/` que corren en Node.
 
 ## Comandos (desde esta carpeta)
 

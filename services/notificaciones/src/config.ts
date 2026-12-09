@@ -18,6 +18,24 @@ export interface AppConfig {
   host: string;
   /** Clave pública RS256 (PEM) del servicio de usuarios: notificaciones verifica los tokens por su cuenta. */
   jwtPublicKeyPem: string;
+
+  // ── Push (Fase 19, docs/adr/015-notificaciones-push.md) ──
+  /** Base de la API de Expo Push (se le agrega /send y /getReceipts). */
+  expoPushUrl: string;
+  /** Opcional: el access token de Expo, si el proyecto exige "enhanced push security". */
+  expoAccessToken: string | undefined;
+  /** Cada cuánto da una vuelta el enviador. 0 = sin trabajador (los tests lo llaman a mano). */
+  pushIntervaloMs: number;
+  /** Cuántos mensajes por solicitud a Expo (su máximo es 100). */
+  pushTanda: number;
+  /** Intentos totales de un envío antes de darlo por FALLIDO. */
+  pushMaxIntentos: number;
+  /** La primera espera antes de reintentar; después se duplica (10 s, 20 s, 40 s…). */
+  pushReintentoBaseMs: number;
+  /** Cuánto esperar para pedir el recibo de un envío (Expo recomienda unos 15 minutos). */
+  pushRecibosMs: number;
+  /** Cuánto queda reservada una tanda para un enviador: si se cae a mitad, otro la retoma después. */
+  pushReservaMs: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -43,5 +61,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 3004),
     host: env.HOST ?? '127.0.0.1',
     jwtPublicKeyPem,
+    expoPushUrl: env.EXPO_PUSH_URL ?? 'https://exp.host/--/api/v2/push',
+    expoAccessToken: env.EXPO_ACCESS_TOKEN || undefined,
+    pushIntervaloMs: Number(env.PUSH_INTERVALO_MS ?? 2000),
+    pushTanda: Math.min(100, Number(env.PUSH_TANDA ?? 100)),
+    pushMaxIntentos: Number(env.PUSH_MAX_INTENTOS ?? 5),
+    pushReintentoBaseMs: Number(env.PUSH_REINTENTO_BASE_MS ?? 10_000),
+    pushRecibosMs: Number(env.PUSH_RECIBOS_MS ?? 15 * 60_000),
+    pushReservaMs: Number(env.PUSH_RESERVA_MS ?? 60_000),
   };
 }

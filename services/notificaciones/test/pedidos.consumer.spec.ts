@@ -1,6 +1,8 @@
-// Tests de integración del consumidor contra contracts/events/notificaciones.asyncapi.yaml
+// Tests de integración del consumidor contra contracts/events/notificaciones.asyncapi.yaml (v0.5.0)
 // RabbitMQ y Postgres son reales (Testcontainers): se prueba el comportamiento de las colas, no un simulacro.
 import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { inject } from 'vitest';
 import { ChannelModel, ConfirmChannel } from 'amqplib';
 import { contratoEventos } from '@delivery/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
@@ -9,19 +11,23 @@ import {
   COLA,
   COLA_DLQ,
   COLA_REINTENTO,
+  COLAS_VIEJAS,
   conectarRabbit,
   cortarConexionDelServicio,
   dormir,
   esperarHasta,
   EXCHANGE,
   eventoPedidoConfirmado,
+  eventos,
   publicar,
+  publicarEvento,
+  ROUTING_KEYS,
   REINTENTO_MS_TEST,
   startApp,
   testDb,
 } from './support/helpers';
 
-describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
+describe('Notificaciones: consumidor de los eventos del pedido', () => {
   let app: INestApplication | undefined;
   let db: PrismaClient;
   let conexion: ChannelModel;
@@ -69,6 +75,26 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
         await canalPrueba.assertQueue(nombre, { durable: true, arguments: argumentos });
       } finally {
         await canalPrueba.close().catch(() => undefined);
+      }
+    });
+
+    it('la cola recibe los seis eventos del pedido (un enlace por routing key)', async () => {
+      const base = inject('rabbitmqHttpUrl');
+      const auth = { authorization: `Basic ${Buffer.from('guest:guest').toString('base64')}` };
+      const enlaces = (await (await fetch(`${base}/api/exchanges/%2F/${EXCHANGE}/bindings/source`, { headers: auth })).json()) as { destination: string; routing_key: string }[];
+
+      const propios = enlaces.filter((e) => e.destination === COLA).map((e) => e.routing_key);
+      expect(propios.sort()).toEqual([...ROUTING_KEYS].sort());
+    });
+
+    it('al arrancar borra las colas de antes de v0.5.0', async () => {
+      const canalPrueba = await conexion.createChannel();
+      canalPrueba.on('error', () => undefined);
+      try {
+        await canalPrueba.checkQueue(COLAS_VIEJAS[0]);
+        expect.fail('la cola vieja sigue existiendo');
+      } catch (err) {
+        expect((err as Error).message).toMatch(/NOT_FOUND/);
       }
     });
   });
@@ -119,7 +145,7 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
         return original(texto as string, ...(resto as []));
       });
       const delRecorrido = () =>
-        lineas.filter((l) => l.startsWith('{') && l.includes('[simulado]')).map((l) => JSON.parse(l)).filter((l) => l.trace_id === traceId);
+        lineas.filter((l) => l.startsWith('{') && l.includes('📨')).map((l) => JSON.parse(l)).filter((l) => l.trace_id === traceId);
       try {
         await publicar(canal, evento, evento.event_id, { traceparent: `00-${traceId}-4444444444444444-01` });
         await esperarHasta(() => (delRecorrido().length >= 2 ? true : undefined));
@@ -147,6 +173,141 @@ describe('Notificaciones: consumidor de pedido.confirmado.v1', () => {
 
       expect(await avisosDe(evento.payload.pedido_id)).toHaveLength(2);
       expect(await buscarEnDlq(canal, evento.event_id, 300)).toBeUndefined(); // el duplicado no es un error
+    });
+  });
+
+  describe('los cambios del pedido (v0.5.0)', () => {
+    /** Confirma un pedido (así notificaciones guarda su ficha) y devuelve sus datos. */
+    async function pedidoConfirmado() {
+      const evento = eventoPedidoConfirmado();
+      await publicar(canal, evento, evento.event_id);
+      await esperarAvisos(evento.payload.pedido_id, 2);
+      const { pedido_id, cliente_id, comercio_id } = evento.payload;
+      return { pedido_id, cliente_id, comercio_id };
+    }
+    const avisosA = (destinatarioId: string, pedidoId: string) => db.notificacion.findMany({ where: { destinatarioId, pedidoId }, orderBy: { creadoEn: 'asc' } });
+    const esperarAvisosA = (destinatarioId: string, pedidoId: string, cantidad: number) =>
+      esperarHasta(async () => {
+        const avisos = await avisosA(destinatarioId, pedidoId);
+        return avisos.length === cantidad ? avisos : undefined;
+      });
+
+    it('el recorrido completo: el repartidor sabe que tiene un pedido y cuándo retirarlo; el cliente, cada paso', async () => {
+      const p = await pedidoConfirmado();
+      const repartidor = randomUUID();
+
+      await publicarEvento(canal, eventos.asignado(p, repartidor));
+      const [asignado] = await esperarAvisosA(repartidor, p.pedido_id, 1);
+      await publicarEvento(canal, eventos.listo(p));
+      await esperarAvisosA(repartidor, p.pedido_id, 2);
+      await publicarEvento(canal, eventos.retirado(p, repartidor));
+      await publicarEvento(canal, eventos.entregado(p, repartidor));
+
+      const cliente = await esperarAvisosA(p.cliente_id, p.pedido_id, 4);
+      expect(cliente.map((a) => [a.tipo, a.destinatarioTipo, a.titulo])).toEqual([
+        ['PEDIDO_RECIBIDO', 'CLIENTE', 'Recibimos tu pedido'],
+        ['PEDIDO_LISTO', 'CLIENTE', 'Tu pedido está listo'],
+        ['PEDIDO_EN_CAMINO', 'CLIENTE', 'Tu pedido va en camino'],
+        ['PEDIDO_ENTREGADO', 'CLIENTE', '¡Llegó tu pedido!'],
+      ]);
+      expect(asignado).toMatchObject({ tipo: 'PEDIDO_ASIGNADO', destinatarioTipo: 'REPARTIDOR', titulo: 'Tienes un pedido para llevar' });
+      expect((await avisosA(repartidor, p.pedido_id))[1]).toMatchObject({ tipo: 'PEDIDO_PARA_RETIRAR', titulo: 'Pasa a retirar el pedido' });
+      // Retiro y entrega son del repartidor: a él no se le avisa lo que él mismo hizo.
+      expect(await avisosA(repartidor, p.pedido_id)).toHaveLength(2);
+      // El comercio solo recibió el "pedido nuevo".
+      expect(await avisosA(p.comercio_id, p.pedido_id)).toHaveLength(1);
+    });
+
+    it('si el comercio lo terminó antes de que hubiera repartidor, el aviso de asignación ya dice que está listo', async () => {
+      const p = await pedidoConfirmado();
+      const repartidor = randomUUID();
+
+      await publicarEvento(canal, eventos.listo(p));
+      await esperarAvisosA(p.cliente_id, p.pedido_id, 2);
+      await publicarEvento(canal, eventos.asignado(p, repartidor));
+
+      const [aviso] = await esperarAvisosA(repartidor, p.pedido_id, 1);
+      expect(aviso).toMatchObject({ tipo: 'PEDIDO_ASIGNADO', titulo: 'Tienes un pedido listo para retirar' });
+    });
+
+    it('al reasignar, avisa al repartidor nuevo; una cancelación después le llega solo a él', async () => {
+      const p = await pedidoConfirmado();
+      const [primero, segundo] = [randomUUID(), randomUUID()];
+
+      await publicarEvento(canal, eventos.asignado(p, primero));
+      await esperarAvisosA(primero, p.pedido_id, 1);
+      await publicarEvento(canal, eventos.asignado(p, segundo));
+      await esperarAvisosA(segundo, p.pedido_id, 1);
+      await publicarEvento(canal, eventos.cancelado(p));
+
+      const [cancelado] = await esperarAvisosA(segundo, p.pedido_id, 2).then((a) => a.slice(1));
+      expect(cancelado).toMatchObject({ tipo: 'PEDIDO_CANCELADO', destinatarioTipo: 'REPARTIDOR', titulo: 'Se canceló el pedido que ibas a retirar' });
+      const [alCliente] = await esperarAvisosA(p.cliente_id, p.pedido_id, 2).then((a) => a.slice(1));
+      expect(alCliente).toMatchObject({ tipo: 'PEDIDO_CANCELADO', titulo: 'Tu pedido se canceló' });
+      expect(alCliente.mensaje).toMatch(/comercio/i);
+      expect(await avisosA(primero, p.pedido_id)).toHaveLength(1);
+    });
+
+    it('si el cliente mismo lo canceló, no se le avisa', async () => {
+      const p = await pedidoConfirmado();
+      const cancelado = eventos.cancelado(p, 'CANCELADO_POR_CLIENTE');
+
+      await publicarEvento(canal, cancelado);
+      await dormir(600);
+
+      expect(await avisosA(p.cliente_id, p.pedido_id)).toHaveLength(1);
+      expect(await buscarEnDlq(canal, cancelado.event_id, 200)).toBeUndefined();
+    });
+
+    it('un evento de un pedido que todavía no conoce espera (reintento) y se procesa cuando llega la confirmación', async () => {
+      const confirmado = eventoPedidoConfirmado();
+      const { pedido_id, cliente_id, comercio_id } = confirmado.payload;
+      const repartidor = randomUUID();
+
+      await publicarEvento(canal, eventos.asignado({ pedido_id, cliente_id, comercio_id }, repartidor));
+      await esperarHasta(async () => ((await canal.checkQueue(COLA_REINTENTO)).messageCount === 1 ? true : undefined));
+      await publicar(canal, confirmado, confirmado.event_id);
+
+      await esperarAvisosA(repartidor, pedido_id, 1);
+    });
+
+    it('la asignación casi a la vez que la confirmación (lo normal: despacho asigna en milisegundos) no pasa por la sala de espera', async () => {
+      const confirmado = eventoPedidoConfirmado();
+      const { pedido_id, cliente_id, comercio_id } = confirmado.payload;
+      const repartidor = randomUUID();
+      const inicio = Date.now();
+
+      await publicarEvento(canal, eventos.asignado({ pedido_id, cliente_id, comercio_id }, repartidor));
+      await dormir(100);
+      await publicar(canal, confirmado, confirmado.event_id);
+
+      await esperarAvisosA(repartidor, pedido_id, 1);
+      // Sin esperar los 400 ms de la cola de reintento (en producción, 5 s).
+      expect(Date.now() - inicio).toBeLessThan(REINTENTO_MS_TEST + 100);
+      expect((await canal.checkQueue(COLA_REINTENTO)).messageCount).toBe(0);
+    });
+
+    it('un evento repetido no avisa dos veces', async () => {
+      const p = await pedidoConfirmado();
+      const listo = eventos.listo(p);
+
+      await publicarEvento(canal, listo);
+      await publicarEvento(canal, listo);
+      await esperarAvisosA(p.cliente_id, p.pedido_id, 2);
+      await dormir(500);
+
+      expect(await avisosA(p.cliente_id, p.pedido_id)).toHaveLength(2);
+    });
+
+    it('un event_type que el servicio no conoce va a la DLQ como FUERA_DE_CONTRATO', async () => {
+      const p = await pedidoConfirmado();
+      const raro = { ...eventos.listo(p), event_type: 'pedido.teletransportado.v1' };
+
+      canal.publish(EXCHANGE, 'pedido.listo.v1', Buffer.from(JSON.stringify(raro)), { persistent: true, messageId: raro.event_id });
+      await canal.waitForConfirms();
+
+      const enDlq = await buscarEnDlq(canal, raro.event_id);
+      expect(enDlq?.properties.headers).toMatchObject({ 'x-motivo': 'FUERA_DE_CONTRATO', 'x-cola-origen': COLA });
     });
   });
 

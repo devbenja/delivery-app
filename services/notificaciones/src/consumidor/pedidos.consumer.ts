@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } f
 import amqp, { ChannelModel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { consumirConTraza, contratoEventos, headersDeFalla, marcarErrorActual, type MotivoFalla } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from '../config';
-import { PedidoConfirmadoEvento } from '../notificaciones/eventos';
+import { ESQUEMAS, type EventoDelPedido } from '../notificaciones/eventos';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { COLA, COLA_DLQ, COLA_REINTENTO, declararTopologia } from '../topologia';
 
@@ -10,11 +10,12 @@ import { COLA, COLA_DLQ, COLA_REINTENTO, declararTopologia } from '../topologia'
 const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-queue', 'x-first-death-reason'];
 
 /**
- * El "cartero que reparte": escucha la cola notificaciones.pedido-confirmado y decide qué hacer con cada
- * carta (contracts/events/notificaciones.asyncapi.yaml):
+ * El "cartero que reparte": escucha la cola notificaciones.pedidos (los seis eventos del pedido) y decide qué
+ * hacer con cada carta (contracts/events/notificaciones.asyncapi.yaml v0.5.0):
  *   - procesada bien o repetida      → ack
  *   - ilegible o fuera de contrato    → a la DLQ con su motivo (reintentar no la arregla)
  *   - falla transitoria               → copia a la sala de espera con x-intentos + 1, y ack
+ *     (también un evento de un pedido que todavía no se conoce: su confirmación puede venir atrás)
  *   - falla en el último intento      → a la DLQ con REINTENTOS_AGOTADOS
  *
  * "A la DLQ con su motivo" (Fase 16, contracts/events/operaciones.asyncapi.yaml): una copia con headers que dicen
@@ -23,9 +24,8 @@ const HEADERS_DEL_BROKER = ['x-death', 'x-first-death-exchange', 'x-first-death-
  * Si RabbitMQ está caído o se corta la conexión, reintenta conectarse cada `reconexionMs`.
  */
 @Injectable()
-export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly logger = new Logger(ConsumidorPedidoConfirmado.name);
-  private readonly contrato = contratoEventos('pedidos.asyncapi.yaml');
+export class ConsumidorPedidos implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(ConsumidorPedidos.name);
 
   private conexion?: ChannelModel;
   private canal?: ConfirmChannel;
@@ -140,7 +140,11 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
   }
 
   private async procesar(canal: ConfirmChannel, msg: ConsumeMessage, id: string, evento: unknown): Promise<void> {
-    const validacion = this.contrato.validar('PedidoConfirmadoEvento', evento);
+    const tipo = (evento as { event_type?: unknown } | null)?.event_type;
+    const esquema = typeof tipo === 'string' ? ESQUEMAS[tipo as EventoDelPedido['event_type']] : undefined;
+    const validacion = esquema
+      ? contratoEventos(esquema.contrato).validar(esquema.esquema, evento)
+      : { ok: false as const, errores: [{ campo: 'event_type', mensaje: `no es un evento que escuche este servicio: ${String(tipo)}` }] };
     if (!validacion.ok) {
       const errores = JSON.stringify(validacion.errores);
       this.logger.warn(`Mensaje ${id} no cumple el contrato → DLQ: ${errores}`);
@@ -149,7 +153,7 @@ export class ConsumidorPedidoConfirmado implements OnApplicationBootstrap, OnMod
     }
 
     try {
-      await this.notificaciones.avisarPedidoConfirmado(evento as PedidoConfirmadoEvento);
+      await this.notificaciones.procesar(evento as EventoDelPedido);
       canal.ack(msg); // recién ahora: si nos caemos antes, RabbitMQ lo reentrega
     } catch (err) {
       marcarErrorActual(err);

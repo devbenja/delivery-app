@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.15.0
+  version: 0.16.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -40,6 +40,8 @@ info:
     | `GET  /api/comercios/fotos` | catalogo | `GET  /comercios/fotos` | Pública: la foto de cada comercio (v0.15.0) |
     | `GET  /api/notificaciones`  | notificaciones   | `GET  /notificaciones`  | Cualquier usuario con token (solo los suyos) |
     | `PUT  /api/notificaciones/{id}/leida` | notificaciones | `PUT /notificaciones/{id}/leida` | Cualquier usuario con token (solo los suyos) |
+    | `POST /api/notificaciones/dispositivos`, `DELETE /api/notificaciones/dispositivos/{token}` | notificaciones | igual, sin `/api` | Roles `CLIENTE` y `REPARTIDOR`: el celular que recibe los avisos push (v0.16.0) |
+    | `GET` / `PUT /api/notificaciones/preferencias` | notificaciones | `GET` / `PUT /notificaciones/preferencias` | Roles `CLIENTE` y `REPARTIDOR`: qué avisos suenan (v0.16.0) |
     | `PUT  /api/repartidores/me/ubicacion` | despacho | `PUT /repartidores/me/ubicacion` | Solo rol `REPARTIDOR` |
     | `GET  /api/repartidores/me/asignacion` | despacho | `GET /repartidores/me/asignacion` | Solo rol `REPARTIDOR` |
     | `GET  /api/repartidores/cercanos` | despacho | `GET /repartidores/cercanos` | Solo rol `ADMIN` |
@@ -1016,6 +1018,117 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '404':
           $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/notificaciones/dispositivos:
+    post:
+      operationId: gatewayRegistrarDispositivo
+      summary: Registrar el celular para recibir avisos push (→ notificaciones)
+      tags: [notificaciones]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, REPARTIDOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './notificaciones.openapi.yaml#/components/schemas/RegistrarDispositivoRequest'
+      responses:
+        '204':
+          description: Celular registrado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/notificaciones/dispositivos/{token}:
+    delete:
+      operationId: gatewayDarDeBajaDispositivo
+      summary: Dar de baja el celular al cerrar sesión (→ notificaciones)
+      tags: [notificaciones]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, REPARTIDOR]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El push token codificado para URL.
+          schema:
+            $ref: './notificaciones.openapi.yaml#/components/schemas/PushToken'
+      responses:
+        '204':
+          description: Ese celular ya no recibe avisos de este usuario
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/notificaciones/preferencias:
+    get:
+      operationId: gatewayLeerPreferencias
+      summary: Qué avisos suenan en el celular (→ notificaciones)
+      tags: [notificaciones]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, REPARTIDOR]
+      responses:
+        '200':
+          description: Preferencias del usuario
+          content:
+            application/json:
+              schema:
+                $ref: './notificaciones.openapi.yaml#/components/schemas/Preferencias'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+    put:
+      operationId: gatewayCambiarPreferencias
+      summary: Activar o silenciar tipos de aviso (→ notificaciones)
+      tags: [notificaciones]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, REPARTIDOR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './notificaciones.openapi.yaml#/components/schemas/CambiarPreferenciasRequest'
+      responses:
+        '200':
+          description: Preferencias después del cambio
+          content:
+            application/json:
+              schema:
+                $ref: './notificaciones.openapi.yaml#/components/schemas/Preferencias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':

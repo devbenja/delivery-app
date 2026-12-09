@@ -6,15 +6,19 @@ import { contratoEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery/s
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
-import { ConsumidorPedidoConfirmado } from '../../src/consumidor/pedido-confirmado.consumer';
+import { ConsumidorPedidos } from '../../src/consumidor/pedidos.consumer';
 
 // Nombres tomados del contrato (contracts/events/notificaciones.asyncapi.yaml), no del código:
 // si el código se aparta del contrato, los tests lo detectan.
 export const EXCHANGE = 'delivery.events';
 export const ROUTING_KEY = 'pedido.confirmado.v1';
-export const COLA = 'notificaciones.pedido-confirmado';
-export const COLA_REINTENTO = 'notificaciones.pedido-confirmado.reintento';
-export const COLA_DLQ = 'notificaciones.pedido-confirmado.dlq';
+/** Desde v0.5.0 (Fase 19) una sola cola recibe los seis eventos del pedido. */
+export const COLA = 'notificaciones.pedidos';
+export const COLA_REINTENTO = 'notificaciones.pedidos.reintento';
+export const COLA_DLQ = 'notificaciones.pedidos.dlq';
+export const ROUTING_KEYS = ['pedido.confirmado.v1', 'pedido.cancelado.v1', 'pedido.listo.v1', 'pedido.asignado.v1', 'pedido.retirado.v1', 'pedido.entregado.v1'];
+/** Las colas de antes de v0.5.0: se borran al arrancar. */
+export const COLAS_VIEJAS = ['notificaciones.pedido-confirmado', 'notificaciones.pedido-confirmado.reintento', 'notificaciones.pedido-confirmado.dlq'];
 
 /** En los tests la sala de espera dura 400 ms en vez de 5 s. */
 export const REINTENTO_MS_TEST = 400;
@@ -37,6 +41,15 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     port: 0,
     host: '127.0.0.1',
     jwtPublicKeyPem: claves.publicKey,
+    // Push (Fase 19): por defecto a ninguna parte y sin trabajador; los tests de push usan un Expo falso.
+    expoPushUrl: 'http://127.0.0.1:9/--/api/v2/push',
+    expoAccessToken: undefined,
+    pushIntervaloMs: 0,
+    pushTanda: 100,
+    pushMaxIntentos: 5,
+    pushReintentoBaseMs: 10_000,
+    pushRecibosMs: 15 * 60_000,
+    pushReservaMs: 60_000,
     ...overrides,
   };
 }
@@ -45,7 +58,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
 export async function startApp(overrides: Partial<AppConfig> = {}): Promise<INestApplication> {
   const app = await buildApp(testConfig(overrides));
   await app.init();
-  await app.get(ConsumidorPedidoConfirmado).listo();
+  await app.get(ConsumidorPedidos).listo();
   return app;
 }
 
@@ -66,6 +79,7 @@ export function testDb(): PrismaClient {
 }
 
 const contrato = contratoEventos('pedidos.asyncapi.yaml');
+const contratoDespacho = contratoEventos('despacho.asyncapi.yaml');
 
 /** Un `pedido.confirmado.v1` como lo publica el servicio de pedidos (se valida contra su contrato). */
 export function eventoPedidoConfirmado() {
@@ -76,7 +90,7 @@ export function eventoPedidoConfirmado() {
     event_type: 'pedido.confirmado.v1',
     payload: {
       pedido_id: randomUUID(),
-      cliente_id: randomUUID(),
+      cliente_id: randomUUID() as string,
       comercio_id: randomUUID(),
       items: [
         { producto_id: randomUUID(), nombre: 'Pizza muzzarella', cantidad: 2, precio_unitario_centavos: 1250 },
@@ -92,6 +106,46 @@ export function eventoPedidoConfirmado() {
   const validacion = contrato.validar('PedidoConfirmadoEvento', evento);
   if (!validacion.ok) throw new Error(`El evento de prueba no cumple el contrato: ${JSON.stringify(validacion.errores)}`);
   return evento;
+}
+
+function sobre<T extends object>(eventType: string, payload: T) {
+  return { event_id: randomUUID(), trace_id: randomBytes(16).toString('hex'), timestamp: new Date().toISOString(), event_type: eventType, payload };
+}
+
+function validado<E extends object>(c: ReturnType<typeof contratoEventos>, esquema: string, evento: E): E {
+  const v = c.validar(esquema, evento);
+  if (!v.ok) throw new Error(`El evento de prueba no cumple ${esquema}: ${JSON.stringify(v.errores)}`);
+  return evento;
+}
+
+export interface PedidoDePrueba {
+  pedido_id: string;
+  cliente_id: string;
+  comercio_id: string;
+}
+
+/** Los otros cinco eventos del pedido (Fase 19), validados contra el contrato de su productor. */
+export const eventos = {
+  cancelado: (p: PedidoDePrueba, motivo = 'RECHAZADO_POR_COMERCIO') =>
+    validado(contrato, 'PedidoCanceladoEvento', sobre('pedido.cancelado.v1', { ...p, motivo, cancelado_en: new Date().toISOString() })),
+  listo: (p: PedidoDePrueba) => validado(contrato, 'PedidoListoEvento', sobre('pedido.listo.v1', { ...p, listo_en: new Date().toISOString() })),
+  asignado: (p: PedidoDePrueba, repartidorId: string) =>
+    validado(contratoDespacho, 'PedidoAsignadoEvento', sobre('pedido.asignado.v1', { pedido_id: p.pedido_id, repartidor_id: repartidorId, asignado_en: new Date().toISOString() })),
+  retirado: (p: PedidoDePrueba, repartidorId: string) =>
+    validado(contratoDespacho, 'PedidoRetiradoEvento', sobre('pedido.retirado.v1', { pedido_id: p.pedido_id, repartidor_id: repartidorId, retirado_en: new Date().toISOString() })),
+  entregado: (p: PedidoDePrueba, repartidorId: string) =>
+    validado(contratoDespacho, 'PedidoEntregadoEvento', sobre('pedido.entregado.v1', { pedido_id: p.pedido_id, repartidor_id: repartidorId, entregado_en: new Date().toISOString() })),
+};
+
+/** Publica un evento con su `event_type` como routing key, como hacen pedidos y despacho. */
+export async function publicarEvento(canal: ConfirmChannel, evento: { event_id: string; event_type: string }) {
+  canal.publish(EXCHANGE, evento.event_type, Buffer.from(JSON.stringify(evento)), {
+    persistent: true,
+    contentType: 'application/json',
+    messageId: evento.event_id,
+    type: evento.event_type,
+  });
+  await canal.waitForConfirms();
 }
 
 /** Conexión de prueba a RabbitMQ que actúa "como el servicio de pedidos". */

@@ -39,7 +39,7 @@ describe('retiro y entrega', () => {
     redis = testRedis();
     rabbit = await conectarRabbit();
     bus = await BusDePrueba.abrir(inject('rabbitmqUrl'));
-    await bus.escuchar('pedido.retirado.v1', 'pedido.entregado.v1');
+    await bus.escuchar('pedido.retirado.v1', 'pedido.entregado.v1', 'pedido.asignado.v1');
   });
   beforeEach(() => redis.flushdb());
   afterAll(async () => {
@@ -81,6 +81,18 @@ describe('retiro y entrega', () => {
     return a;
   }
 
+  describe('pedido.asignado.v1 (v0.6.0)', () => {
+    it('al asignar el pedido publica pedido.asignado.v1 con el repartidor, una sola vez', async () => {
+      const { pedidoId, repartidor } = await asignado();
+
+      const evento = await bus.esperar((e) => e.event_type === 'pedido.asignado.v1' && e.payload.pedido_id === pedidoId);
+      expect(eventos.validar('PedidoAsignadoEvento', evento)).toEqual({ ok: true });
+      expect(evento.payload).toMatchObject({ pedido_id: pedidoId, repartidor_id: repartidor });
+      await dormir(400);
+      expect(bus.delPedido(pedidoId).filter((e) => e.event_type === 'pedido.asignado.v1')).toHaveLength(1);
+    });
+  });
+
   describe('GET /repartidores/me/asignacion', () => {
     it('dice en qué paso está el pedido y si el comercio ya lo tiene listo', async () => {
       const { confirmado, repartidor } = await asignado();
@@ -108,7 +120,7 @@ describe('retiro y entrega', () => {
       expect(res.status).toBe(409);
       expect(api.validar('Problema', res.body)).toEqual({ ok: true });
       await dormir(400);
-      expect(bus.delPedido(pedidoId)).toHaveLength(0);
+      expect(bus.delPedido(pedidoId).filter((e) => e.event_type === 'pedido.retirado.v1')).toHaveLength(0);
     });
 
     it('con el pedido listo → 204, EN_CAMINO con ETA y publica pedido.retirado.v1 (una sola vez aunque se repita)', async () => {
@@ -127,7 +139,7 @@ describe('retiro y entrega', () => {
       expect(eventos.validar('PedidoRetiradoEvento', evento)).toEqual({ ok: true });
       expect(evento.payload.repartidor_id).toBe(repartidor);
       await dormir(400);
-      expect(bus.delPedido(pedidoId)).toHaveLength(1);
+      expect(bus.delPedido(pedidoId).filter((e) => e.event_type === 'pedido.retirado.v1')).toHaveLength(1);
     });
 
     it('otro repartidor → 404; un CLIENTE → 403; id inválido → 400', async () => {
@@ -163,7 +175,7 @@ describe('retiro y entrega', () => {
       const s = await esperarEstado(siguiente.payload.pedido_id, 'ASIGNADO');
       expect(s.repartidor.repartidor_id).toBe(repartidor);
       await dormir(400);
-      expect(bus.delPedido(pedidoId).map((e) => e.event_type)).toEqual(['pedido.retirado.v1', 'pedido.entregado.v1']);
+      expect(bus.delPedido(pedidoId).map((e) => e.event_type)).toEqual(['pedido.asignado.v1', 'pedido.retirado.v1', 'pedido.entregado.v1']);
     });
   });
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: Servicio de Notificaciones (API de lectura)
-  version: 0.1.0
+  title: Servicio de Notificaciones
+  version: 0.2.0
   description: |
     API REST del microservicio `notificaciones`: cada persona consulta **sus** avisos y los marca como leídos.
     Los avisos los genera el consumidor de eventos (ver `contracts/events/notificaciones.asyncapi.yaml`);
@@ -16,6 +16,22 @@ info:
       (`destinatario_id` = `sub` del token). Un aviso ajeno responde 404, igual que uno inexistente.
     - Marcar como leído es **idempotente**: repetirlo responde 204 y no cambia la fecha de la primera lectura.
 
+    ## Celulares y preferencias (v0.2.0, Fase 19, docs/adr/015-notificaciones-push.md)
+
+    Las apps del **cliente** y del **repartidor** registran el *push token* de Expo del celular
+    (`POST /notificaciones/dispositivos`) cada vez que se abren con la sesión iniciada, y lo dan de baja al
+    cerrar sesión (`DELETE /notificaciones/dispositivos/{token}`). Con eso, cada aviso nuevo también suena
+    en el celular (fan-out: `contracts/events/notificaciones.asyncapi.yaml`, sección 4).
+
+    - **Un token es de un solo usuario.** Si otro usuario inicia sesión en el mismo celular, el token pasa a
+      él: el anterior deja de recibir avisos en ese celular.
+    - Como mucho **10 celulares por usuario**: al registrar el 11.º se da de baja el que hace más tiempo no
+      se registra.
+    - **Preferencias:** cada persona elige qué tipos de aviso suenan en su celular. Por defecto suenan todos.
+      La bandeja (`GET /notificaciones`) guarda todos los avisos igual.
+    - Celulares y preferencias son solo para `CLIENTE` y `REPARTIDOR` (otro rol → 403): el comercio usa el
+      panel web, que consulta la bandeja.
+
     Convenciones: fechas ISO 8601 UTC; errores en Problem Details (RFC 9457).
 
 servers:
@@ -24,6 +40,8 @@ servers:
 
 tags:
   - name: notificaciones
+  - name: push
+    description: Celulares y preferencias (v0.2.0)
 
 security:
   - bearerAuth: []
@@ -85,6 +103,99 @@ paths:
         '404':
           $ref: '#/components/responses/NoEncontrado'
 
+  /notificaciones/dispositivos:
+    post:
+      operationId: registrarDispositivo
+      summary: Registrar (o volver a registrar) el celular del usuario autenticado
+      description: |
+        Idempotente: registrar el mismo token otra vez solo actualiza la plataforma y la fecha. Si el token
+        estaba registrado a otro usuario, pasa a este.
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrarDispositivoRequest'
+      responses:
+        '204':
+          description: Celular registrado
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/RolNoPermitido'
+
+  /notificaciones/dispositivos/{token}:
+    delete:
+      operationId: darDeBajaDispositivo
+      summary: Dar de baja el celular (al cerrar sesión)
+      description: |
+        Idempotente: un token que no existe, o que es de otro usuario, responde 204 sin cambiar nada (nadie
+        puede dar de baja el celular de otro).
+      tags: [push]
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El push token, codificado para URL (`ExponentPushToken%5B...%5D`).
+          schema:
+            $ref: '#/components/schemas/PushToken'
+      responses:
+        '204':
+          description: Ese celular ya no recibe avisos de este usuario
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/RolNoPermitido'
+
+  /notificaciones/preferencias:
+    get:
+      operationId: leerPreferencias
+      summary: Qué avisos suenan en el celular
+      description: Los tipos de aviso que puede recibir el rol del usuario, con su descripción y si están activos.
+      tags: [push]
+      responses:
+        '200':
+          description: Preferencias del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferencias'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/RolNoPermitido'
+    put:
+      operationId: cambiarPreferencias
+      summary: Activar o silenciar tipos de aviso
+      description: |
+        Cambia solo los tipos enviados; el resto queda como estaba. Un tipo que no es del rol del usuario
+        (por ejemplo, `PEDIDO_ASIGNADO` para un cliente) responde 400.
+      tags: [push]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CambiarPreferenciasRequest'
+      responses:
+        '200':
+          description: Preferencias después del cambio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferencias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/RolNoPermitido'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -115,9 +226,7 @@ components:
           type: string
           format: uuid
         tipo:
-          type: string
-          enum: [PEDIDO_RECIBIDO, PEDIDO_NUEVO]
-          description: '`PEDIDO_RECIBIDO` llega al cliente; `PEDIDO_NUEVO` llega al comercio.'
+          $ref: '#/components/schemas/TipoAviso'
         titulo:
           type: string
           example: Tienes un pedido nuevo
@@ -134,6 +243,71 @@ components:
           type: [string, 'null']
           format: date-time
           description: Cuándo se marcó como leído; `null` si todavía no.
+
+    TipoAviso:
+      type: string
+      description: |
+        Qué pasó (`contracts/events/notificaciones.asyncapi.yaml`, sección 1).
+        - Cliente: `PEDIDO_RECIBIDO`, `PEDIDO_LISTO`, `PEDIDO_EN_CAMINO`, `PEDIDO_ENTREGADO`, `PEDIDO_CANCELADO`.
+        - Repartidor (v0.2.0): `PEDIDO_ASIGNADO`, `PEDIDO_PARA_RETIRAR`, `PEDIDO_CANCELADO`.
+        - Comercio: `PEDIDO_NUEVO`.
+      enum: [PEDIDO_RECIBIDO, PEDIDO_NUEVO, PEDIDO_LISTO, PEDIDO_EN_CAMINO, PEDIDO_ENTREGADO, PEDIDO_CANCELADO, PEDIDO_ASIGNADO, PEDIDO_PARA_RETIRAR]
+
+    PushToken:
+      type: string
+      description: El token de Expo Push del celular (`Notifications.getExpoPushTokenAsync`).
+      pattern: '^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,200}\]$'
+      maxLength: 220
+      example: ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]
+
+    RegistrarDispositivoRequest:
+      type: object
+      additionalProperties: false
+      required: [token, plataforma]
+      properties:
+        token:
+          $ref: '#/components/schemas/PushToken'
+        plataforma:
+          type: string
+          enum: [ios, android]
+
+    Preferencia:
+      type: object
+      required: [tipo, descripcion, activa]
+      properties:
+        tipo:
+          $ref: '#/components/schemas/TipoAviso'
+        descripcion:
+          type: string
+          description: Para mostrar en la app, en español.
+          example: Cuando tu pedido sale del comercio
+        activa:
+          type: boolean
+          description: Si este tipo de aviso suena en el celular.
+
+    Preferencias:
+      type: object
+      required: [preferencias]
+      properties:
+        preferencias:
+          type: array
+          description: Los tipos del rol del usuario, siempre en el mismo orden.
+          items:
+            $ref: '#/components/schemas/Preferencia'
+
+    CambiarPreferenciasRequest:
+      type: object
+      additionalProperties: false
+      required: [preferencias]
+      properties:
+        preferencias:
+          type: object
+          minProperties: 1
+          description: '`{ "PEDIDO_LISTO": false }`: tipo → si suena.'
+          propertyNames:
+            $ref: '#/components/schemas/TipoAviso'
+          additionalProperties:
+            type: boolean
 
     Problema:
       type: object
@@ -180,6 +354,12 @@ components:
           schema:
             type: string
             example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    RolNoPermitido:
+      description: Celulares y preferencias son solo para clientes y repartidores
       content:
         application/problem+json:
           schema:

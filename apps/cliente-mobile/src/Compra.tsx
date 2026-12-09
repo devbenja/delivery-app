@@ -44,6 +44,7 @@ export function Inicio({
   alElegirComercio,
   alSeguir,
   alMisPedidos,
+  alAvisos,
   alSalir,
   alCerrarTodas,
 }: {
@@ -53,6 +54,8 @@ export function Inicio({
   alElegirComercio: (c: Comercio, productoId?: string) => void;
   alSeguir: (pedidoId: string) => void;
   alMisPedidos: () => void;
+  /** (Fase 19) Qué avisos suenan en el celular. */
+  alAvisos: () => void;
   alSalir: () => void;
   /** Cerrar la sesión en todos los dispositivos (si perdiste el teléfono o entraste en uno ajeno). */
   alCerrarTodas: () => void;
@@ -119,6 +122,7 @@ export function Inicio({
         </View>
         <View style={e.fila}>
           <Boton texto="🧾 Mis pedidos" alTocar={alMisPedidos} variante="secundario" chico />
+          <BotonRedondo simbolo="🔔" etiqueta="Avisos" alTocar={alAvisos} />
           <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
           <View style={[s.avatar, { backgroundColor: tonoDe(usuario.nombre) }]} aria-hidden>
             <Text style={s.avatarTexto}>{iniciales(usuario.nombre)}</Text>

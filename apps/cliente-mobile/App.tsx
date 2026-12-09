@@ -3,17 +3,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
+import { Avisos } from './src/Avisos';
 import { MisPedidos } from './src/MisPedidos';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
 import { textoMotivo } from './src/pedido-flujo';
+import { desactivarAvisos } from './src/push';
+import { useAvisos } from './src/push-expo';
 import { conPosicion, momentoDelPedido, type ClaveMomento } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
 
-/** Dónde está el cliente: el inicio, sus pedidos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
-type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido; destacado?: string } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
+/** Dónde está el cliente: el inicio, sus pedidos, sus avisos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
+type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'avisos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido; destacado?: string } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
 
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
@@ -133,9 +136,14 @@ function Cliente({
   alVencer: () => void;
 }) {
   const api = useApi(manejo);
+  // Avisos al celular (Fase 19): se activan al entrar; tocar uno abre el seguimiento de su pedido.
+  const avisos = useAvisos(api, (pedidoId) => irA({ tipo: 'seguimiento', pedidoId }));
+  const tokenDeEsteCelular = avisos?.estado === 'activos' ? avisos.token : null;
+  // Al salir, este celular deja de recibir los avisos de esta cuenta (antes de cerrar: hace falta el token).
+  const salir = () => void desactivarAvisos(api, tokenDeEsteCelular).finally(alSalir);
   const cerrarTodas = () =>
-    api
-      .cerrarTodasLasSesiones()
+    desactivarAvisos(api, tokenDeEsteCelular)
+      .then(() => api.cerrarTodasLasSesiones())
       .then(alCerradas)
       .catch((err) => err instanceof SesionVencida && alVencer());
   const inicio = () => irA({ tipo: 'inicio' });
@@ -148,10 +156,13 @@ function Cliente({
           alElegirComercio={(comercio, destacado) => irA({ tipo: 'menu', comercio, destacado })}
           alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
           alMisPedidos={() => irA({ tipo: 'mis-pedidos' })}
-          alSalir={alSalir}
+          alAvisos={() => irA({ tipo: 'avisos' })}
+          alSalir={salir}
           alCerrarTodas={cerrarTodas}
         />
       );
+    case 'avisos':
+      return <Avisos api={api} estado={avisos} alVolver={inicio} alVencer={alVencer} />;
     case 'mis-pedidos':
       return (
         <MisPedidos

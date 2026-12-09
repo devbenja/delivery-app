@@ -131,6 +131,18 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/notificaciones/${m[1]}/leida`,
     acceso: TODOS,
   },
+  // Push (Fase 19): el celular de cada cliente o repartidor y qué avisos suenan. El comercio usa el panel web.
+  { metodo: 'POST', patron: /^\/api\/notificaciones\/dispositivos$/, servicio: 'notificaciones', destino: () => '/notificaciones/dispositivos', acceso: ['CLIENTE', 'REPARTIDOR'] },
+  {
+    metodo: 'DELETE',
+    // El token llega codificado para URL (ExponentPushToken%5B...%5D) y se reenvía igual: lo valida notificaciones.
+    patron: /^\/api\/notificaciones\/dispositivos\/([A-Za-z0-9%_\-[\]]+)$/,
+    servicio: 'notificaciones',
+    destino: (m) => `/notificaciones/dispositivos/${m[1]}`,
+    acceso: ['CLIENTE', 'REPARTIDOR'],
+  },
+  { metodo: 'GET', patron: /^\/api\/notificaciones\/preferencias$/, servicio: 'notificaciones', destino: () => '/notificaciones/preferencias', acceso: ['CLIENTE', 'REPARTIDOR'] },
+  { metodo: 'PUT', patron: /^\/api\/notificaciones\/preferencias$/, servicio: 'notificaciones', destino: () => '/notificaciones/preferencias', acceso: ['CLIENTE', 'REPARTIDOR'] },
   // Despacho: ubicaciones, asignación y seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
   { metodo: 'PUT', patron: /^\/api\/repartidores\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/repartidores/me/ubicacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/me\/asignacion$/, servicio: 'despacho', destino: () => '/repartidores/me/asignacion', acceso: ['REPARTIDOR'] },

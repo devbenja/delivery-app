@@ -440,6 +440,41 @@ describe('API Gateway', () => {
     });
   });
 
+  describe('push (Fase 19): el celular y las preferencias de clientes y repartidores', () => {
+    const token = 'ExponentPushToken%5BabcDEF123_-%5D';
+    const registro = { token: 'ExponentPushToken[abcDEF123_-]', plataforma: 'android' };
+
+    it.each([
+      ['POST', '/api/notificaciones/dispositivos', '/notificaciones/dispositivos', registro, 204, 'CLIENTE'],
+      ['DELETE', `/api/notificaciones/dispositivos/${token}`, `/notificaciones/dispositivos/${token}`, undefined, 204, 'REPARTIDOR'],
+      ['GET', '/api/notificaciones/preferencias', '/notificaciones/preferencias', undefined, 200, 'CLIENTE'],
+      ['PUT', '/api/notificaciones/preferencias', '/notificaciones/preferencias', { preferencias: { PEDIDO_LISTO: false } }, 200, 'REPARTIDOR'],
+    ] as const)('%s %s → notificaciones', async (metodo, publica, interna, cuerpo, status, rol) => {
+      const { token: jwt } = await tokenDe(rol);
+      notificaciones.responder({ status, ...(status === 204 ? {} : { body: { preferencias: [] } }) });
+
+      let req = http()[metodo.toLowerCase() as 'post' | 'put' | 'delete' | 'get'](publica).set('Authorization', `Bearer ${jwt}`);
+      if (cuerpo) req = req.send(cuerpo);
+      const res = await req;
+
+      expect(res.status).toBe(status);
+      expect(notificaciones.recibidas[0]).toMatchObject({ method: metodo, url: interna, ...(cuerpo ? { body: cuerpo } : {}) });
+    });
+
+    it.each(['COMERCIO', 'ADMIN'])('rol %s → 403, sin llegar a notificaciones', async (rol) => {
+      const { token: jwt } = await tokenDe(rol);
+
+      esperarProblema(await http().post('/api/notificaciones/dispositivos').set('Authorization', `Bearer ${jwt}`).send(registro), 403);
+      esperarProblema(await http().get('/api/notificaciones/preferencias').set('Authorization', `Bearer ${jwt}`), 403);
+      expect(notificaciones.recibidas).toHaveLength(0);
+    });
+
+    it('sin token → 401', async () => {
+      esperarProblema(await http().delete(`/api/notificaciones/dispositivos/${token}`), 401);
+      expect(notificaciones.recibidas).toHaveLength(0);
+    });
+  });
+
   describe('notificaciones', () => {
     it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'])(
       'GET /api/notificaciones → notificaciones, con el query string intacto (rol %s)',

@@ -2,6 +2,7 @@
 import { API_URL } from './config';
 import type { ProductoMenu } from './carrito';
 import type { Foto } from './fotos';
+import type { PreferenciaDeAviso } from './push';
 import type { Semana } from './envio';
 import type { EstadoPedido, MotivoCancelacion, MotivoRechazo } from './pedido-flujo';
 import type { SeguimientoInicial } from './seguimiento-socket';
@@ -238,6 +239,12 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
   return {
     /** Cierra todas las sesiones del cliente, en todos sus dispositivos (usuarios v0.3.0). */
     cerrarTodasLasSesiones: () => pedir<void>('/usuarios/me/sesiones', { method: 'DELETE' }),
+    // Avisos al celular (Fase 19, src/push.ts).
+    registrarDispositivo: (token: string, plataforma: 'ios' | 'android') => pedir<void>('/notificaciones/dispositivos', { method: 'POST', body: { token, plataforma } }),
+    darDeBajaDispositivo: (token: string) => pedir<void>(`/notificaciones/dispositivos/${encodeURIComponent(token)}`, { method: 'DELETE' }),
+    preferenciasDeAvisos: async () => (await pedir<{ preferencias: PreferenciaDeAviso[] }>('/notificaciones/preferencias')).preferencias,
+    cambiarPreferenciasDeAvisos: async (cambios: Record<string, boolean>) =>
+      (await pedir<{ preferencias: PreferenciaDeAviso[] }>('/notificaciones/preferencias', { method: 'PUT', body: { preferencias: cambios } })).preferencias,
     seguimiento: (pedidoId: string) => pedir<SeguimientoInicial>(`/pedidos/${id(pedidoId)}/seguimiento`),
     comercios: async () => (await pedir<{ comercios: Comercio[] }>('/comercios')).comercios,
     menu: async (comercioId: string) => (await pedir<{ productos: ProductoMenu[] }>(`/comercios/${id(comercioId)}/productos`)).productos,

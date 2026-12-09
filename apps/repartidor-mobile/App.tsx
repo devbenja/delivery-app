@@ -6,6 +6,8 @@ import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, type Asi
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
 import { destinoDe, etapaDe } from './src/etapa';
+import { desactivarAvisos, type EstadoAvisos, type PreferenciaDeAviso } from './src/push';
+import { useAvisos } from './src/push-expo';
 import { avanzar } from './src/simulador';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
 
@@ -122,9 +124,14 @@ function Panel({
   alVencer: () => void;
 }) {
   const api = useMemo(() => crearApi(manejo), [manejo]);
+  // Avisos al celular (Fase 19): "te tocó un pedido" aunque la app esté cerrada. Tocar uno solo abre la app:
+  // el pedido asignado ya se ve en esta pantalla.
+  const avisos = useAvisos(api, () => undefined);
+  const tokenDeEsteCelular = avisos?.estado === 'activos' ? avisos.token : null;
+  const salir = () => void desactivarAvisos(api, tokenDeEsteCelular).finally(alSalir);
   const cerrarTodas = () =>
-    api
-      .cerrarTodasLasSesiones()
+    desactivarAvisos(api, tokenDeEsteCelular)
+      .then(() => api.cerrarTodasLasSesiones())
       .then(alCerradas)
       .catch((err) => err instanceof SesionVencida && alVencer());
   const [conectado, setConectado] = useState(false);
@@ -247,7 +254,7 @@ function Panel({
             <Text style={texto.tituloMd}>{nombre}</Text>
           </View>
         </View>
-        <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
+        <Boton texto="Salir" alTocar={salir} variante="fantasma" chico />
       </View>
 
       {/* Estado de conexión: lo más importante de la pantalla. */}
@@ -346,8 +353,65 @@ function Panel({
         </View>
       </Tarjeta>
 
+      <TarjetaAvisos api={api} estado={avisos} alVencer={alVencer} />
+
       <Boton texto="Cerrar sesión en todos los dispositivos" alTocar={cerrarTodas} variante="fantasma" chico />
     </ScrollView>
+  );
+}
+
+const POR_QUE_NO: Record<Exclude<EstadoAvisos['estado'], 'activos'>, string> = {
+  'sin-permiso': 'Sin permiso para avisos: actívalo en Ajustes → Notificaciones.',
+  'no-disponible': 'Este dispositivo no recibe avisos (por ejemplo, en el navegador). Las preferencias igual se guardan.',
+};
+
+/** (Fase 19) Qué avisos suenan en el celular. La bandeja de notificaciones los guarda igual. */
+function TarjetaAvisos({ api, estado, alVencer }: { api: ReturnType<typeof crearApi>; estado: EstadoAvisos | null; alVencer: () => void }) {
+  const [lista, setLista] = useState<PreferenciaDeAviso[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fallar = (err: unknown, mensaje: string) => (err instanceof SesionVencida ? alVencer() : setError(mensaje));
+
+  useEffect(() => {
+    let vivo = true;
+    api
+      .preferenciasDeAvisos()
+      .then((l) => vivo && setLista(l))
+      .catch((err) => vivo && fallar(err, 'No se pudieron leer tus avisos.'));
+    return () => {
+      vivo = false;
+    };
+  }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function cambiar(tipo: string, activa: boolean) {
+    setError(null);
+    const antes = lista;
+    setLista((l) => l?.map((p) => (p.tipo === tipo ? { ...p, activa } : p)) ?? l);
+    try {
+      setLista(await api.cambiarPreferenciasDeAvisos({ [tipo]: activa }));
+    } catch (err) {
+      setLista(antes);
+      fallar(err, 'No se pudo guardar el cambio.');
+    }
+  }
+
+  return (
+    <Tarjeta estilo={{ gap: espacio.sm }}>
+      <Text style={[texto.tituloMd, { fontSize: 15 }]}>🔔 Avisos</Text>
+      {estado && estado.estado !== 'activos' && <Text style={[texto.pequeno, { color: color.aviso500 }]}>{POR_QUE_NO[estado.estado]}</Text>}
+      {error && <Text style={[texto.pequeno, { color: color.peligro500 }]}>{error}</Text>}
+      {lista?.map((p) => (
+        <View key={p.tipo} style={s.entre}>
+          <Text style={[texto.pequeno, { flex: 1, paddingRight: espacio.md }]}>{p.descripcion}</Text>
+          <Switch
+            value={p.activa}
+            onValueChange={(v) => void cambiar(p.tipo, v)}
+            accessibilityLabel={p.descripcion}
+            trackColor={{ false: color.tinta300, true: color.marca500 }}
+            thumbColor={color.blanco}
+          />
+        </View>
+      ))}
+    </Tarjeta>
   );
 }
 

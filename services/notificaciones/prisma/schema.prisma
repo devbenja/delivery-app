@@ -15,6 +15,7 @@ datasource db {
 enum TipoDestinatario {
   CLIENTE
   COMERCIO
+  REPARTIDOR // Fase 19
 
   @@map("tipo_destinatario")
 }
@@ -22,11 +23,18 @@ enum TipoDestinatario {
 enum TipoNotificacion {
   PEDIDO_RECIBIDO // al cliente: "Recibimos tu pedido"
   PEDIDO_NUEVO // al comercio: "Tienes un pedido nuevo"
+  // Fase 19 (contracts/events/notificaciones.asyncapi.yaml v0.5.0, sección 1)
+  PEDIDO_LISTO // al cliente
+  PEDIDO_EN_CAMINO // al cliente
+  PEDIDO_ENTREGADO // al cliente
+  PEDIDO_CANCELADO // al cliente y al repartidor asignado
+  PEDIDO_ASIGNADO // al repartidor
+  PEDIDO_PARA_RETIRAR // al repartidor
 
   @@map("tipo_notificacion")
 }
 
-// Cada fila es un aviso "enviado" a una persona. En esta fase el envío es simulado (log).
+// Cada fila es un aviso a una persona (su bandeja). Desde la Fase 19 cada aviso puede tener envíos push.
 model Notificacion {
   id               String           @id @db.Uuid
   // Evento que originó el aviso. Junto con el destinatario es único: así un evento repetido no avisa dos veces.
@@ -41,8 +49,89 @@ model Notificacion {
   creadoEn         DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
   // Cuándo la persona lo marcó como leído (null = sin leer). Se fija una sola vez.
   leidaEn          DateTime?        @map("leida_en") @db.Timestamptz(3)
+  envios           Envio[]
 
   @@unique([eventId, destinatarioId])
   @@index([destinatarioId, creadoEn])
   @@map("notificaciones")
+}
+
+// ── Fase 19: push (docs/adr/015-notificaciones-push.md) ──────────────────────────────────────────────────
+
+// La ficha que notificaciones guarda de cada pedido: los eventos de despacho no traen al cliente.
+model Pedido {
+  pedidoId      String    @id @map("pedido_id") @db.Uuid
+  clienteId     String    @map("cliente_id") @db.Uuid
+  comercioId    String    @map("comercio_id") @db.Uuid
+  entregaCalle  String    @map("entrega_calle")
+  // El repartidor asignado ahora (cambia si se reasigna; null si no hay).
+  repartidorId  String?   @map("repartidor_id") @db.Uuid
+  // Cuándo se asignó: una asignación más vieja que llega tarde no pisa a la nueva.
+  asignadoEn    DateTime? @map("asignado_en") @db.Timestamptz(3)
+  listo         Boolean   @default(false)
+  actualizadoEn DateTime  @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("pedidos")
+}
+
+enum Plataforma {
+  ios
+  android
+
+  @@map("plataforma")
+}
+
+// Un celular que recibe avisos. Un token es de un solo usuario: si otro inicia sesión ahí, pasa a él.
+model Dispositivo {
+  token      String           @id
+  usuarioId  String           @map("usuario_id") @db.Uuid
+  rol        TipoDestinatario
+  plataforma Plataforma
+  creadoEn   DateTime         @default(now()) @map("creado_en") @db.Timestamptz(3)
+  // La última vez que la app lo registró (al abrirse). Sin registrarse en 60 días, se da de baja.
+  vistoEn    DateTime         @default(now()) @map("visto_en") @db.Timestamptz(3)
+
+  @@index([usuarioId, vistoEn])
+  @@map("dispositivos")
+}
+
+// Un tipo de aviso que la persona silenció o volvió a activar. Sin fila = activo.
+model Preferencia {
+  usuarioId String           @map("usuario_id") @db.Uuid
+  tipo      TipoNotificacion
+  activa    Boolean
+
+  @@id([usuarioId, tipo])
+  @@map("preferencias")
+}
+
+enum EstadoEnvio {
+  PENDIENTE // por mandar a Expo (o esperando su próximo intento)
+  ENVIADO // Expo lo aceptó (ticket); falta el recibo
+  ENTREGADO // el recibo dice que Expo se lo pasó a Apple o Google
+  FALLIDO // no se manda más (ver `error`)
+
+  @@map("estado_envio")
+}
+
+// Un push de un aviso a un celular (el fan-out). Es la "outbox" del enviador.
+model Envio {
+  id               String       @id @db.Uuid
+  notificacionId   String       @map("notificacion_id") @db.Uuid
+  notificacion     Notificacion @relation(fields: [notificacionId], references: [id], onDelete: Cascade)
+  // El token, no una referencia al celular: el envío sigue existiendo si el celular se da de baja.
+  token            String
+  estado           EstadoEnvio  @default(PENDIENTE)
+  intentos         Int          @default(0)
+  // Cuándo le toca: el próximo intento (PENDIENTE) o pedir el recibo (ENVIADO).
+  proximoIntentoEn DateTime     @default(now()) @map("proximo_intento_en") @db.Timestamptz(3)
+  ticketId         String?      @map("ticket_id")
+  enviadoEn        DateTime?    @map("enviado_en") @db.Timestamptz(3)
+  error            String?
+  creadoEn         DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn    DateTime     @default(now()) @map("actualizado_en") @db.Timestamptz(3)
+
+  @@index([estado, proximoIntentoEn])
+  @@index([notificacionId])
+  @@map("envios")
 }

@@ -48,8 +48,9 @@ describe('outbox en Redis', () => {
       // El estado cambió y el evento quedó guardado al lado, en la misma operación atómica.
       expect(await redis.hget(`despacho:pedido:${pedidoId}`, 'estado')).toBe('EN_CAMINO');
       const pendientes = (await redis.lrange('despacho:outbox', 0, -1)).map((e) => JSON.parse(e));
-      expect(pendientes).toHaveLength(1);
-      expect(pendientes[0].payload).toMatchObject({ event_type: 'pedido.retirado.v1', payload: { pedido_id: pedidoId } });
+      // Dos: la asignación (v0.6.0) y el retiro, en el orden en que pasaron.
+      expect(pendientes.map((p) => p.payload.event_type)).toEqual(['pedido.asignado.v1', 'pedido.retirado.v1']);
+      expect(pendientes[1].payload).toMatchObject({ event_type: 'pedido.retirado.v1', payload: { pedido_id: pedidoId } });
       await new Promise((r) => setTimeout(r, 400));
       expect(bus.delPedido(pedidoId)).toHaveLength(0);
     } finally {

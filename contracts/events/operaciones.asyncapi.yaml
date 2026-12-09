@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Mensajes fallidos (Dead Letter Queues) que recoge el Servicio de Operaciones
-  version: 0.1.0
+  version: 0.1.1
   description: |
     Fase 16. Cada consumidor de eventos tiene su DLQ (`<cola>.dlq`): ahí terminan los mensajes que no se
     pudieron procesar. Hasta la Fase 15 nadie las miraba y el mensaje llegaba sin decir por qué falló.
@@ -47,7 +47,7 @@ info:
     | `catalogo.stock.dlq` | catalogo |
     | `pedidos.saga.dlq` | pedidos |
     | `pagos.pedido-cancelado.dlq` | pagos |
-    | `notificaciones.pedido-confirmado.dlq` | notificaciones |
+    | `notificaciones.pedidos.dlq` | notificaciones |
     | `despacho.pedidos.dlq` | despacho |
 
     `operaciones` no declara esas colas con argumentos: cada dueño las declara al arrancar. Solo las confirma
