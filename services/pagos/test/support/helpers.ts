@@ -34,6 +34,8 @@ export interface PedidoFalso {
   comercio_id: string;
   estado: string;
   total_centavos: number;
+  /** (Fase 21) El costo de envío; pagos lo guarda al cobrar para anotar la ganancia de la entrega. */
+  costo_envio_centavos?: number;
   moneda: string;
   /** (Fase 20) Quién lo entregó y cuándo; solo en los ENTREGADO. */
   repartidor_id?: string | null;
@@ -84,6 +86,7 @@ export class PedidosFalso {
       comercio_id: randomUUID(),
       estado: 'PENDIENTE_PAGO',
       total_centavos: 145050,
+      costo_envio_centavos: 3000,
       moneda: 'NIO',
       ...cambios,
     };
@@ -111,6 +114,7 @@ export function testConfig(pedidosUrl: string, overrides: Partial<AppConfig> = {
     pasarelaLatenciaMs: 0,
     claveVidaMs: 24 * 60 * 60 * 1000,
     claveBloqueoMs: 30_000,
+    comisionEnvioPct: 20,
     ...overrides,
   };
 }

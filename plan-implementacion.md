@@ -391,9 +391,9 @@
 
 **Objetivo:** Que cada repartidor vea cuánto ganó por entrega, por día y en total, con números que siempre cuadren.
 
-- [ ] Concepto explicado: *¿Qué es la contabilidad de doble entrada y por qué es como una balanza donde lo que sale de un lado entra al otro?*
-- [ ] Libro contable inmutable: cada entrega y cada propina generan movimientos que nunca se editan, solo se compensan.
-- [ ] Pantalla de ganancias en la app del repartidor y reporte en el panel de administración.
+- [x] Concepto explicado: *¿Qué es la contabilidad de doble entrada y por qué es como una balanza donde lo que sale de un lado entra al otro?*
+- [x] Libro contable inmutable: cada entrega y cada propina generan movimientos que nunca se editan, solo se compensan.
+- [x] Pantalla de ganancias en la app del repartidor y reporte en el panel de administración.
 
 > **¿Qué aprenderás en esta fase?**
 > Modelar dinero de forma auditable, como lo hacen los sistemas financieros reales.

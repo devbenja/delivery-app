@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pagos
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API REST del microservicio `pagos`: cobra un pedido con una tarjeta **tokenizada** y garantiza que
     un mismo intento de pago nunca se cobre dos veces.
@@ -79,6 +79,34 @@ info:
     - Si el pedido se cancelara (no puede: ya está entregado), la propina **no** se reembolsa sola.
     - El repartidor ve las suyas en `GET /pagos/propinas/recibidas`.
 
+    ## Ganancias del repartidor: el libro contable (v0.4.0, docs/adr/017-libro-contable.md)
+
+    Cada peso que gana un repartidor queda anotado en un **libro de doble entrada**: cada hecho es un
+    **asiento** con dos o más **movimientos** entre cuentas, y los movimientos de un asiento **suman cero**
+    (lo que sale de una cuenta entra en otra). Los montos son enteros en centavos, con signo: positivo es lo
+    que la cuenta gana.
+
+    | Cuenta | Qué representa |
+    |---|---|
+    | `REPARTIDOR:{id}` | Lo que la plataforma le debe al repartidor (sus ganancias) |
+    | `PLATAFORMA:ENVIOS` | Los costos de envío cobrados a los clientes |
+    | `PLATAFORMA:COMISIONES` | Lo que se queda la plataforma de cada envío |
+    | `PLATAFORMA:PROPINAS` | Las propinas cobradas a los clientes |
+
+    | Asiento | Cuándo | Movimientos |
+    |---|---|---|
+    | `ENTREGA` | Llega `pedido.entregado.v1` | `PLATAFORMA:ENVIOS` −envío · `REPARTIDOR` +(envío − comisión) · `PLATAFORMA:COMISIONES` +comisión |
+    | `PROPINA` | Se aprueba una propina (misma transacción) | `PLATAFORMA:PROPINAS` −monto · `REPARTIDOR` +monto |
+
+    - La **comisión** es un porcentaje del envío (`COMISION_ENVIO_PCT`, 20 % por defecto), redondeada hacia
+      arriba: el centavo del redondeo queda en la plataforma y el asiento sigue sumando cero.
+    - **Inmutable:** un asiento nunca se edita ni se borra (la base lo impide). Para corregir uno, un ADMIN lo
+      **revierte**: se anota un asiento nuevo, del mismo tipo, con los mismos movimientos y el signo al revés
+      (`revierte_a` apunta al original). Un asiento se revierte una sola vez, y una reversa no se revierte.
+    - **Una sola vez por hecho:** cada asiento tiene un origen único (la entrega de un pedido, una propina o la
+      reversa de un asiento). Un evento repetido no anota nada.
+    - Los **días** se cuentan en la hora de Managua (`America/Managua`).
+
     Quién puede qué:
 
     | Operación | Sin token | CLIENTE | REPARTIDOR | ADMIN | COMERCIO |
@@ -86,6 +114,9 @@ info:
     | `POST /pagos` | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 | 403 |
     | `POST /pagos/propinas` (v0.3.0) | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 | 403 |
     | `GET /pagos/propinas/recibidas` (v0.3.0) | 401 | 403 | ✅ las suyas | 403 | 403 |
+    | `GET /ganancias/me` (v0.4.0) | 401 | 403 | ✅ las suyas | 403 | 403 |
+    | `GET /ganancias/reporte` (v0.4.0) | 401 | 403 | 403 | ✅ | 403 |
+    | `POST /ganancias/asientos/{id}/reversa` (v0.4.0) | 401 | 403 | 403 | ✅ | 403 |
     | `GET /pagos/{pagoId}` | 401 | ✅ solo los suyos (ajeno → 404) | 403 | ✅ | 403 |
 
 servers:
@@ -98,6 +129,8 @@ security:
 tags:
   - name: pagos
     description: Cobro de pedidos con idempotencia
+  - name: ganancias
+    description: El libro contable de las ganancias de los repartidores (v0.4.0)
 
 paths:
   /pagos:
@@ -242,6 +275,115 @@ paths:
         '403':
           $ref: '#/components/responses/Prohibido'
 
+  /ganancias/me:
+    get:
+      operationId: misGanancias
+      summary: Las ganancias del repartidor (v0.4.0)
+      description: |
+        El saldo (todo lo que ganó), lo de hoy, el total de cada uno de los últimos `dias` días (incluido hoy,
+        del más nuevo al más viejo; un día sin movimientos va en 0) y sus últimos 50 movimientos.
+      tags: [ganancias]
+      parameters:
+        - name: dias
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 31
+            default: 7
+      responses:
+        '200':
+          description: Ganancias del repartidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MisGanancias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /ganancias/reporte:
+    get:
+      operationId: reporteGanancias
+      summary: Reporte del libro para la administración (v0.4.0)
+      description: |
+        Los totales del período (`desde` y `hasta` inclusive, días de Managua; hasta 92 días), lo de cada
+        repartidor, si el libro **cuadra** (la suma de todos los movimientos del período da cero) y los últimos
+        100 asientos del período. Sin fechas: los últimos 7 días, incluido hoy.
+      tags: [ganancias]
+      parameters:
+        - name: desde
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hasta
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Reporte del período
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReporteGanancias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /ganancias/asientos/{asientoId}/reversa:
+    post:
+      operationId: revertirAsiento
+      summary: Compensar un asiento con su reversa (v0.4.0)
+      description: |
+        Anota un asiento nuevo con los movimientos del original y el signo al revés. El original no cambia.
+      tags: [ganancias]
+      parameters:
+        - name: asientoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversaRequest'
+      responses:
+        '201':
+          description: La reversa anotada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asiento'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El asiento ya se revirtió, o es una reversa.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
   /pagos/{pagoId}:
     get:
       operationId: obtenerPago
@@ -365,6 +507,194 @@ components:
               recibida_en:
                 type: string
                 format: date-time
+
+    TipoAsiento:
+      type: string
+      enum: [ENTREGA, PROPINA]
+      description: Una reversa tiene el tipo del asiento que revierte.
+
+    Movimiento:
+      type: object
+      additionalProperties: false
+      required: [cuenta, monto_centavos]
+      properties:
+        cuenta:
+          type: string
+          pattern: '^(REPARTIDOR:[0-9a-f-]{36}|PLATAFORMA:(ENVIOS|COMISIONES|PROPINAS))$'
+          example: PLATAFORMA:ENVIOS
+        monto_centavos:
+          type: integer
+          not:
+            const: 0
+          description: Con signo. Los de un asiento suman cero.
+
+    Asiento:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, pedido_id, repartidor_id, moneda, revierte_a, motivo, creado_en, movimientos]
+      properties:
+        id:
+          type: string
+          format: uuid
+        tipo:
+          $ref: '#/components/schemas/TipoAsiento'
+        pedido_id:
+          type: string
+          format: uuid
+        repartidor_id:
+          type: string
+          format: uuid
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        revierte_a:
+          description: Si es una reversa, el asiento que compensa.
+          type: [string, 'null']
+          format: uuid
+        motivo:
+          description: Por qué se revirtió (solo en las reversas).
+          type: [string, 'null']
+        creado_en:
+          type: string
+          format: date-time
+        movimientos:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/Movimiento'
+
+    ReversaRequest:
+      type: object
+      additionalProperties: false
+      required: [motivo]
+      properties:
+        motivo:
+          type: string
+          minLength: 5
+          maxLength: 300
+          example: El cliente nunca recibió el pedido
+
+    MisGanancias:
+      type: object
+      additionalProperties: false
+      required: [moneda, zona_horaria, saldo_centavos, hoy_centavos, por_dia, movimientos]
+      properties:
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        zona_horaria:
+          type: string
+          const: America/Managua
+        saldo_centavos:
+          type: integer
+          description: Todo lo que ganó (la suma de su cuenta). Una reversa lo puede bajar.
+        hoy_centavos:
+          type: integer
+        por_dia:
+          type: array
+          maxItems: 31
+          items:
+            type: object
+            additionalProperties: false
+            required: [dia, total_centavos, entregas, propinas]
+            properties:
+              dia:
+                type: string
+                format: date
+              total_centavos:
+                type: integer
+              entregas:
+                type: integer
+                description: Entregas anotadas ese día, menos las revertidas ese día.
+              propinas:
+                type: integer
+        movimientos:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [asiento_id, tipo, pedido_id, monto_centavos, revierte_a, creado_en]
+            properties:
+              asiento_id:
+                type: string
+                format: uuid
+              tipo:
+                $ref: '#/components/schemas/TipoAsiento'
+              pedido_id:
+                type: string
+                format: uuid
+              monto_centavos:
+                type: integer
+                description: Lo que ese asiento le sumó (o restó, si es una reversa) al repartidor.
+              revierte_a:
+                type: [string, 'null']
+                format: uuid
+              creado_en:
+                type: string
+                format: date-time
+
+    ReporteGanancias:
+      type: object
+      additionalProperties: false
+      required: [moneda, zona_horaria, desde, hasta, cuadra, totales, repartidores, asientos]
+      properties:
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        zona_horaria:
+          type: string
+          const: America/Managua
+        desde:
+          type: string
+          format: date
+        hasta:
+          type: string
+          format: date
+        cuadra:
+          type: boolean
+          description: La suma de todos los movimientos del período da cero.
+        totales:
+          type: object
+          additionalProperties: false
+          required: [envios_centavos, comisiones_centavos, propinas_centavos, a_repartidores_centavos]
+          properties:
+            envios_centavos:
+              type: integer
+              description: Costos de envío cobrados (en positivo).
+            comisiones_centavos:
+              type: integer
+            propinas_centavos:
+              type: integer
+            a_repartidores_centavos:
+              type: integer
+              description: Lo que ganaron los repartidores (envíos menos comisión, más propinas).
+        repartidores:
+          type: array
+          description: De quien más ganó a quien menos.
+          items:
+            type: object
+            additionalProperties: false
+            required: [repartidor_id, entregas, envios_centavos, propinas_centavos, total_centavos]
+            properties:
+              repartidor_id:
+                type: string
+                format: uuid
+              entregas:
+                type: integer
+              envios_centavos:
+                type: integer
+                description: Su parte de los envíos (sin la comisión).
+              propinas_centavos:
+                type: integer
+              total_centavos:
+                type: integer
+        asientos:
+          type: array
+          maxItems: 100
+          description: Los últimos asientos del período, del más nuevo al más viejo.
+          items:
+            $ref: '#/components/schemas/Asiento'
 
     ConceptoPago:
       type: string

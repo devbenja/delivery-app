@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pagos
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Paso 3 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **cobrar** y, si el pedido se canceló,
     **reembolsar** (la compensación).
@@ -14,9 +14,12 @@ info:
     Un pago `RECHAZADO` no publica nada: el pedido sigue esperando y el cliente puede probar otra tarjeta
     (decisión de la Fase 7).
 
-    ## Qué consume (cola `pagos.pedido-cancelado`)
+    ## Qué consume (cola `pagos.pedidos`)
 
-    Enlazada a `pedido.cancelado.v1`, con `pagos.pedido-cancelado.reintento` (TTL 5 s) y `pagos.pedido-cancelado.dlq`.
+    Enlazada a `pedido.cancelado.v1` y, desde v0.4.0, a `pedido.entregado.v1` (la publica despacho), con
+    `pagos.pedidos.reintento` (TTL 5 s) y `pagos.pedidos.dlq`. Hasta v0.3.0 se llamaba `pagos.pedido-cancelado`;
+    las colas viejas se borran al arrancar (si tenían mensajes, se pierden: con la outbox de cada productor,
+    lo pendiente vuelve a salir).
     Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
     (ver `operaciones.asyncapi.yaml`).
 
@@ -27,6 +30,20 @@ info:
 
     La misma revisión (paso 2) corre al terminar cada cobro. Así, si la cancelación llegó **mientras** se
     cobraba, el dinero vuelve igual: nunca queda cobrado un pedido cancelado.
+
+    ### `pedido.entregado.v1` → el libro contable (v0.4.0, docs/adr/017-libro-contable.md)
+
+    Anota en el libro el asiento de la entrega: lo que el repartidor gana por el envío y la comisión de la
+    plataforma (ver "Ganancias del repartidor" en `contracts/api/pagos.openapi.yaml`).
+
+    - El costo del envío **no viaja en el evento**: sale del pago `APROBADO` del pedido, que lo guardó al cobrar
+      (lo leyó de pedidos).
+    - **Una sola vez por pedido:** el asiento tiene un origen único (`ENTREGA:{pedido_id}`). Un evento repetido
+      no anota nada.
+    - Si el pedido no tiene un pago aprobado con costo de envío (por ejemplo, uno cobrado antes de la Fase 21),
+      no se anota nada y queda en el log: no es un error que reintentar.
+
+    Una **propina** aprobada no publica eventos: su asiento se anota en la misma transacción que la aprueba.
 
 servers:
   local:
@@ -41,22 +58,24 @@ channels:
     messages:
       pagoAprobado:
         $ref: '#/components/messages/PagoAprobado'
-  pedidoCancelado:
-    address: pagos.pedido-cancelado
-    description: Cola propia de pagos, enlazada a `pedido.cancelado.v1`.
+  pedidos:
+    address: pagos.pedidos
+    description: Cola propia de pagos, enlazada a `pedido.cancelado.v1` y `pedido.entregado.v1` (v0.4.0).
     messages:
       pedidoCancelado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+      pedidoEntregado:
+        $ref: './despacho.asyncapi.yaml#/components/messages/PedidoEntregado'
 
 operations:
   publicarPagoAprobado:
     action: send
     channel:
       $ref: '#/channels/pagoAprobado'
-  recibirPedidoCancelado:
+  recibirEventosDePedidos:
     action: receive
     channel:
-      $ref: '#/channels/pedidoCancelado'
+      $ref: '#/channels/pedidos'
 
 components:
   messages:

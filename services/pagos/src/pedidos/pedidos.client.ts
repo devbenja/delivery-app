@@ -9,6 +9,8 @@ export interface PedidoParaCobrar {
   cliente_id: string;
   estado: string;
   total_centavos: number;
+  /** El costo del envío (Pedido.costo_envio_centavos en pedidos.openapi.yaml), incluido en el total. Pagos lo guarda para anotar la ganancia de la entrega. */
+  costo_envio_centavos?: number;
   moneda: string;
   /** (pedidos v0.8.0) Quién lo entregó y cuándo; null hasta ENTREGADO. */
   repartidor_id?: string | null;

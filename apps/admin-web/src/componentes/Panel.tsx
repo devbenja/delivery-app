@@ -6,6 +6,7 @@ import { Auditoria } from './Auditoria';
 import { Comercios } from './Comercios';
 import { IconoSalir, Logo } from './Iconos';
 import { MensajesFallidos } from './MensajesFallidos';
+import { Ganancias } from './Ganancias';
 import { Metricas } from './Metricas';
 import { PedidosEnCurso } from './PedidosEnCurso';
 import { Repartidores } from './Repartidores';
@@ -23,6 +24,7 @@ const SECCIONES = [
   ['pedidos', 'Pedidos'],
   ['repartidores', 'Repartidores'],
   ['comercios', 'Comercios'],
+  ['ganancias', 'Ganancias'],
   ['mensajes', 'Mensajes fallidos'],
   ['auditoria', 'Auditoría'],
 ] as const;
@@ -112,6 +114,7 @@ export function Panel({ sesion, manejo, alSalir, alVencer, alCerrarTodas }: Prop
           <Repartidores api={api} alVencer={alVencer} />
         </div>
         <Comercios api={api} alVencer={alVencer} />
+        <Ganancias api={api} alVencer={alVencer} />
         <MensajesFallidos api={api} alVencer={alVencer} alResolver={() => setVersionAuditoria((v) => v + 1)} />
         <Auditoria api={api} alVencer={alVencer} version={versionAuditoria} />
       </main>

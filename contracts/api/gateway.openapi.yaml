@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.17.0
+  version: 0.18.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -57,6 +57,9 @@ info:
     | `POST /api/pagos`           | pagos            | `POST /pagos`           | Solo rol `CLIENTE` (con `Idempotency-Key`) |
     | `POST /api/pagos/propinas`  | pagos            | `POST /pagos/propinas`  | Solo rol `CLIENTE` (con `Idempotency-Key`; v0.17.0) |
     | `GET  /api/pagos/propinas/recibidas` | pagos   | `GET /pagos/propinas/recibidas` | Solo rol `REPARTIDOR` (v0.17.0) |
+    | `GET  /api/ganancias/me` | pagos | `GET /ganancias/me` (query intacto) | Solo rol `REPARTIDOR` (v0.18.0) |
+    | `GET  /api/ganancias/reporte` | pagos | `GET /ganancias/reporte` (query intacto) | Solo rol `ADMIN` (v0.18.0) |
+    | `POST /api/ganancias/asientos/{id}/reversa` | pagos | `POST /ganancias/asientos/{id}/reversa` | Solo rol `ADMIN` (v0.18.0) |
     | `GET  /api/pagos/{id}`      | pagos            | `GET  /pagos/{id}`      | Roles `CLIENTE` y `ADMIN` (pagos decide si es suyo) |
 
     Además, `ws://localhost:3000/api/seguimiento` es un **WebSocket** para ver moverse al repartidor de un pedido
@@ -110,6 +113,7 @@ tags:
   - name: notificaciones
   - name: despacho
   - name: pagos
+  - name: ganancias
   - name: admin
 
 paths:
@@ -2028,6 +2032,103 @@ paths:
           $ref: '#/components/responses/NoAutenticado'
         '403':
           $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/ganancias/me:
+    get:
+      operationId: gatewayMisGanancias
+      summary: Las ganancias del repartidor (→ pagos, v0.18.0)
+      description: El query string (`?dias=`) viaja tal cual; lo valida pagos.
+      tags: [ganancias]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      responses:
+        '200':
+          description: Ganancias del repartidor
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/MisGanancias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/ganancias/reporte:
+    get:
+      operationId: gatewayReporteGanancias
+      summary: Reporte del libro contable (→ pagos, v0.18.0)
+      description: El query string (`?desde=&hasta=`) viaja tal cual; lo valida pagos.
+      tags: [ganancias]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      responses:
+        '200':
+          description: Reporte del período
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/ReporteGanancias'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/ganancias/asientos/{asientoId}/reversa:
+    post:
+      operationId: gatewayRevertirAsiento
+      summary: Compensar un asiento con su reversa (→ pagos, v0.18.0)
+      tags: [ganancias]
+      security:
+        - bearerAuth: []
+      x-roles: [ADMIN]
+      parameters:
+        - name: asientoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './pagos.openapi.yaml#/components/schemas/ReversaRequest'
+      responses:
+        '201':
+          description: La reversa anotada
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Asiento'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':

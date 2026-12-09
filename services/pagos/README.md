@@ -44,6 +44,23 @@ POST /pagos/propinas  (Idempotency-Key: <uuid>, { pedido_id, monto_centavos, tok
 - **Los reembolsos** (saga) solo devuelven pagos con concepto `PEDIDO`.
 - `GET /pagos/propinas/recibidas` (solo REPARTIDOR): el total, la cantidad y las 50 propinas aprobadas más nuevas.
 
+## Libro contable de las ganancias (Fase 21, [`docs/adr/017-libro-contable.md`](../../docs/adr/017-libro-contable.md))
+
+```text
+pedido.entregado.v1 (cola pagos.pedidos) ──► asiento ENTREGA   ENVIOS −envío · REPARTIDOR +(envío − comisión) · COMISIONES +comisión
+propina APROBADA (misma transacción)      ──► asiento PROPINA   PROPINAS −monto · REPARTIDOR +monto
+POST /ganancias/asientos/{id}/reversa     ──► el mismo asiento con el signo al revés (solo ADMIN, con motivo)
+```
+
+- **Doble entrada:** los movimientos de cada asiento suman cero. Postgres lo comprueba al confirmar la transacción (trigger diferido `libro_cuadra`).
+- **Inmutable:** triggers impiden `UPDATE`, `DELETE` y `TRUNCATE` en `asientos` y `movimientos`. Un error se compensa con una reversa; un asiento se revierte una sola vez.
+- **Una vez por hecho:** cada asiento tiene un `origen` único (`ENTREGA:{pedido}`, `PROPINA:{pago}`, `REVERSA:{asiento}`). Un evento repetido no anota nada.
+- **El costo del envío** se guarda en el pago del pedido al cobrarlo (`costo_envio_centavos`, leído de pedidos). Una entrega cuyo pago no lo tiene (de antes de la Fase 21) no se anota; queda un aviso en el log.
+- **Comisión:** `COMISION_ENVIO_PCT` (20 por defecto), redondeada hacia arriba. El centavo del redondeo es de la plataforma.
+- `GET /ganancias/me` (REPARTIDOR, `?dias=1..31`): saldo, hoy, cada día (hora de Managua) y los últimos 50 movimientos.
+- `GET /ganancias/reporte` (ADMIN, `?desde=&hasta=`, hasta 92 días): totales, cada repartidor, si el libro cuadra y los últimos 100 asientos.
+- La cola se llama ahora `pagos.pedidos` (antes `pagos.pedido-cancelado`; las viejas se borran al arrancar).
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

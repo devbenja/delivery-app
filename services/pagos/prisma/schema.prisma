@@ -30,23 +30,26 @@ enum ConceptoPago {
 }
 
 model Pago {
-  id              String       @id @db.Uuid
-  pedidoId        String       @map("pedido_id") @db.Uuid
-  clienteId       String       @map("cliente_id") @db.Uuid
+  id                 String       @id @db.Uuid
+  pedidoId           String       @map("pedido_id") @db.Uuid
+  clienteId          String       @map("cliente_id") @db.Uuid
   /// (Fase 20) El índice único parcial es por pedido Y concepto: un pago y una propina vigentes por pedido.
-  concepto        ConceptoPago @default(PEDIDO)
+  concepto           ConceptoPago @default(PEDIDO)
   /// (Fase 20) Quién recibe la propina (lo dice pedidos: quien entregó el pedido). Null en el cobro de un pedido.
-  repartidorId    String?      @map("repartidor_id") @db.Uuid
-  estado          EstadoPago
-  montoCentavos   Int        @map("monto_centavos")
-  moneda          String     @db.Char(3)
-  tarjetaMarca    String?    @map("tarjeta_marca")
-  tarjetaUltimos4 String?    @map("tarjeta_ultimos4") @db.Char(4)
-  autorizacion    String?
-  motivoRechazo   String?    @map("motivo_rechazo")
-  reembolsadoEn   DateTime?  @map("reembolsado_en") @db.Timestamptz(3)
-  creadoEn        DateTime   @default(now()) @map("creado_en") @db.Timestamptz(3)
-  actualizadoEn   DateTime   @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  repartidorId       String?      @map("repartidor_id") @db.Uuid
+  estado             EstadoPago
+  montoCentavos      Int          @map("monto_centavos")
+  /// (Fase 21) Del cobro de un pedido: su costo de envío, leído de pedidos al cobrar. Con él se anota la
+  /// ganancia de la entrega en el libro. Null en las propinas y en los pagos de antes de la Fase 21.
+  costoEnvioCentavos Int?         @map("costo_envio_centavos")
+  moneda             String       @db.Char(3)
+  tarjetaMarca       String?      @map("tarjeta_marca")
+  tarjetaUltimos4    String?      @map("tarjeta_ultimos4") @db.Char(4)
+  autorizacion       String?
+  motivoRechazo      String?      @map("motivo_rechazo")
+  reembolsadoEn      DateTime?    @map("reembolsado_en") @db.Timestamptz(3)
+  creadoEn           DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn      DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 
   @@index([pedidoId])
   @@index([repartidorId, creadoEn(sort: Desc)])
@@ -108,4 +111,47 @@ model OutboxEvent {
   @@index([publishedAt, seq])
   @@index([aggregateId])
   @@map("outbox_events")
+}
+
+/// (Fase 21, docs/adr/017-libro-contable.md) Qué hecho anota un asiento. Una reversa tiene el tipo del original.
+enum TipoAsiento {
+  ENTREGA
+  PROPINA
+}
+
+/// Un hecho del libro contable. Sus movimientos suman cero. Nunca se edita ni se borra (lo impide la base):
+/// para corregirlo se anota otro asiento que lo revierte.
+model Asiento {
+  id           String       @id @db.Uuid
+  tipo         TipoAsiento
+  /// Qué lo originó, único: "ENTREGA:{pedido}", "PROPINA:{pago}" o "REVERSA:{asiento}". Un evento repetido no anota dos veces.
+  origen       String       @unique
+  pedidoId     String       @map("pedido_id") @db.Uuid
+  repartidorId String       @map("repartidor_id") @db.Uuid
+  moneda       String       @db.Char(3)
+  /// Si es una reversa, el asiento que compensa (cada asiento se revierte una sola vez).
+  revierteA    String?      @unique @map("revierte_a") @db.Uuid
+  revertido    Asiento?     @relation("Reversa", fields: [revierteA], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversa      Asiento?     @relation("Reversa")
+  motivo       String?
+  creadoEn     DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
+  movimientos  Movimiento[]
+
+  @@index([creadoEn])
+  @@index([pedidoId])
+  @@map("asientos")
+}
+
+/// Un lado de un asiento: cuánto gana (positivo) o cede (negativo) una cuenta.
+model Movimiento {
+  id            BigInt  @id @default(autoincrement())
+  asientoId     String  @map("asiento_id") @db.Uuid
+  asiento       Asiento @relation(fields: [asientoId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// "REPARTIDOR:{id}", "PLATAFORMA:ENVIOS", "PLATAFORMA:COMISIONES" o "PLATAFORMA:PROPINAS".
+  cuenta        String
+  montoCentavos Int     @map("monto_centavos")
+
+  @@index([cuenta, asientoId])
+  @@index([asientoId])
+  @@map("movimientos")
 }

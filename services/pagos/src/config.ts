@@ -23,6 +23,8 @@ export interface AppConfig {
   claveVidaMs: number;
   /** Mientras se procesa, la clave queda reservada este tiempo; si el proceso se cae, se libera sola. */
   claveBloqueoMs: number;
+  /** (Fase 21) Qué porcentaje del costo de envío se queda la plataforma; el resto es del repartidor. */
+  comisionEnvioPct: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -51,5 +53,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pasarelaLatenciaMs: Number(env.PASARELA_LATENCIA_MS ?? 300),
     claveVidaMs: Number(env.CLAVE_VIDA_MS ?? 24 * 60 * 60 * 1000),
     claveBloqueoMs: Number(env.CLAVE_BLOQUEO_MS ?? 30_000),
+    comisionEnvioPct: porcentaje(env.COMISION_ENVIO_PCT ?? '20'),
   };
+}
+
+function porcentaje(valor: string): number {
+  const pct = Number(valor);
+  if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new Error(`COMISION_ENVIO_PCT debe ser un entero de 0 a 100 (es "${valor}")`);
+  return pct;
 }

@@ -7,6 +7,7 @@ import { PedidosClient } from '../pedidos/pedidos.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdempotenciaService } from './idempotencia.service';
 import { ReembolsosService } from './reembolsos.service';
+import { GananciasService } from '../ganancias/ganancias.service';
 import type { PagarDto, PagoDto, PropinaDto, PropinasRecibidasDto } from './pagos.types';
 
 export interface ResultadoPagar {
@@ -50,6 +51,7 @@ export class PagosService {
     private readonly pedidos: PedidosClient,
     @Inject(PASARELA) private readonly pasarela: Pasarela,
     private readonly reembolsos: ReembolsosService,
+    private readonly ganancias: GananciasService,
   ) {}
 
   /** Lo conecta el módulo: para publicar `pago.aprobado.v1` enseguida en vez de esperar al próximo ciclo. */
@@ -155,6 +157,8 @@ export class PagosService {
             clienteId,
             estado: 'PENDIENTE',
             montoCentavos: pedido.total_centavos,
+            // (Fase 21) Para anotar en el libro la ganancia de la entrega, cuando llegue pedido.entregado.v1.
+            costoEnvioCentavos: pedido.costo_envio_centavos ?? null,
             moneda: pedido.moneda,
           },
         });
@@ -222,10 +226,15 @@ export class PagosService {
     }
 
     // Una propina aprobada no tiene evento: la saga del pedido no se entera, y no hay nada que reembolsar.
+    // (Fase 21) Su asiento en el libro va en la MISMA transacción: no hay propina aprobada sin anotar, ni al revés.
     if (pago.concepto === 'PROPINA') {
-      const aprobada = await this.prisma.pago.update({
-        where: { id: pago.id },
-        data: { estado: 'APROBADO', tarjetaMarca: resultado.tarjeta.marca, tarjetaUltimos4: resultado.tarjeta.ultimos4, autorizacion: resultado.autorizacion },
+      const aprobada = await this.prisma.$transaction(async (tx) => {
+        const actualizada = await tx.pago.update({
+          where: { id: pago.id },
+          data: { estado: 'APROBADO', tarjetaMarca: resultado.tarjeta.marca, tarjetaUltimos4: resultado.tarjeta.ultimos4, autorizacion: resultado.autorizacion },
+        });
+        await this.ganancias.anotarPropina(tx, actualizada);
+        return actualizada;
       });
       this.logger.log(`Propina ${pago.id}: ${pago.montoCentavos} centavos para el repartidor ${pago.repartidorId} (pedido ${pago.pedidoId})`);
       return aprobada;

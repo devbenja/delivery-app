@@ -93,6 +93,30 @@ export interface EntradaAuditoria {
 }
 
 /** Lo que responden el login y la renovación (LoginResponse de contracts/api/usuarios.openapi.yaml v0.3.0). */
+/** (Fase 21) El libro contable (pagos v0.4.0). */
+export interface Asiento {
+  id: string;
+  tipo: 'ENTREGA' | 'PROPINA';
+  pedido_id: string;
+  repartidor_id: string;
+  moneda: string;
+  revierte_a: string | null;
+  motivo: string | null;
+  creado_en: string;
+  movimientos: { cuenta: string; monto_centavos: number }[];
+}
+
+export interface ReporteGanancias {
+  moneda: string;
+  zona_horaria: string;
+  desde: string;
+  hasta: string;
+  cuadra: boolean;
+  totales: { envios_centavos: number; comisiones_centavos: number; propinas_centavos: number; a_repartidores_centavos: number };
+  repartidores: { repartidor_id: string; entregas: number; envios_centavos: number; propinas_centavos: number; total_centavos: number }[];
+  asientos: Asiento[];
+}
+
 export interface LoginRespuesta {
   access_token: string;
   expires_in: number;
@@ -222,6 +246,9 @@ export function crearApi(manejo: ManejoDeSesion) {
     descartar: (id: string, nota: string) => pedir<MensajeFallido>('POST', `/api/operaciones/mensajes-fallidos/${encodeURIComponent(id)}/descartar`, { nota }),
     auditoria: (cursor?: string | null) => pedir<{ entradas: EntradaAuditoria[]; siguiente_cursor: string | null }>('GET', `/api/operaciones/auditoria${consulta({ cursor })}`),
     cerrarTodasLasSesiones: () => pedir<void>('DELETE', '/api/usuarios/me/sesiones'),
+    // Libro contable (Fase 21).
+    reporteGanancias: (desde?: string, hasta?: string) => pedir<ReporteGanancias>('GET', `/api/ganancias/reporte${consulta({ desde, hasta })}`),
+    revertirAsiento: (id: string, motivo: string) => pedir<Asiento>('POST', `/api/ganancias/asientos/${encodeURIComponent(id)}/reversa`, { motivo }),
   };
 }
 

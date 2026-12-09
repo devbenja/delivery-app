@@ -97,6 +97,10 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
     conectados: [] as { repartidor_id: string; lat: number; lng: number; actualizado_en: string; ocupado: boolean; pedido_id: string | null }[],
     mensajes: [] as ReturnType<typeof mensaje>[],
     auditoria: [] as { id: string; actor_id: string; accion: string; objetivo: string; nota: string | null; trace_id: string | null; creado_en: string }[],
+    /** (Fase 21) Lo que responde GET /api/ganancias/reporte. */
+    reporte: reporteVacio(),
+    /** Si es true, revertir responde 409 (ya se revirtió). */
+    yaRevertido: false,
     /** Si es true, reprocesar responde 503 (RabbitMQ no aceptó el mensaje). */
     rabbitCaido: false,
     llamadas: [] as Llamada[],
@@ -186,6 +190,23 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
         return json(200, m);
       }
     }
+    if (metodo === 'GET' && ruta.pathname === '/api/ganancias/reporte') {
+      return json(200, { ...estado.reporte, desde: q.get('desde') ?? estado.reporte.desde, hasta: q.get('hasta') ?? estado.reporte.hasta });
+    }
+    const reversa = ruta.pathname.match(/^\/api\/ganancias\/asientos\/([^/]+)\/reversa$/);
+    if (metodo === 'POST' && reversa) {
+      const original = estado.reporte.asientos.find((a) => a.id === reversa[1]);
+      if (!original) return problema(404, 'No encontrado');
+      if (typeof body?.motivo !== 'string' || body.motivo.length < 5) {
+        return json(400, { type: 'about:blank', title: 'Datos inválidos', status: 400, detail: 'La solicitud no cumple el contrato', errores: [{ campo: 'motivo', mensaje: 'debe tener al menos 5 caracteres' }] });
+      }
+      if (estado.yaRevertido || original.revierte_a || estado.reporte.asientos.some((a) => a.revierte_a === original.id)) {
+        return problema(409, 'Conflicto', `El asiento ${original.id} ya se revirtió`);
+      }
+      const nueva = { ...original, id: nuevoId(), revierte_a: original.id, motivo: body.motivo, creado_en: new Date().toISOString(), movimientos: original.movimientos.map((m) => ({ ...m, monto_centavos: -m.monto_centavos })) };
+      estado.reporte.asientos.unshift(nueva);
+      return json(201, nueva);
+    }
     if (metodo === 'GET' && ruta.pathname === '/api/operaciones/auditoria') {
       return json(200, { entradas: [...estado.auditoria].reverse(), siguiente_cursor: null });
     }
@@ -196,6 +217,35 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
   return {
     estado,
     llamadasA: (metodo: string, prefijo: string) => estado.llamadas.filter((l) => l.metodo === metodo && l.url.startsWith(prefijo)),
+  };
+}
+
+/** (Fase 21) Un asiento del libro: por defecto, la entrega de un envío de C$30 (C$24 al repartidor, C$6 de comisión). */
+export function asiento(repartidorId: string, { tipo = 'ENTREGA' as 'ENTREGA' | 'PROPINA', envio = 3000, revierteA = null as string | null } = {}) {
+  const movimientos =
+    tipo === 'ENTREGA'
+      ? [
+          { cuenta: 'PLATAFORMA:ENVIOS', monto_centavos: -envio },
+          { cuenta: `REPARTIDOR:${repartidorId}`, monto_centavos: envio - Math.ceil(envio / 5) },
+          { cuenta: 'PLATAFORMA:COMISIONES', monto_centavos: Math.ceil(envio / 5) },
+        ]
+      : [
+          { cuenta: 'PLATAFORMA:PROPINAS', monto_centavos: -envio },
+          { cuenta: `REPARTIDOR:${repartidorId}`, monto_centavos: envio },
+        ];
+  return { id: nuevoId(), tipo, pedido_id: nuevoId(), repartidor_id: repartidorId, moneda: 'NIO', revierte_a: revierteA, motivo: revierteA ? 'Corrección' : null, creado_en: new Date().toISOString(), movimientos };
+}
+
+export function reporteVacio() {
+  return {
+    moneda: 'NIO',
+    zona_horaria: 'America/Managua',
+    desde: '2026-12-03',
+    hasta: '2026-12-09',
+    cuadra: true,
+    totales: { envios_centavos: 0, comisiones_centavos: 0, propinas_centavos: 0, a_repartidores_centavos: 0 },
+    repartidores: [] as { repartidor_id: string; entregas: number; envios_centavos: number; propinas_centavos: number; total_centavos: number }[],
+    asientos: [] as ReturnType<typeof asiento>[],
   };
 }
 

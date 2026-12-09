@@ -191,6 +191,17 @@ export const RUTAS: Ruta[] = [
   // Van antes de /api/pagos/{id} para que "propinas" no se tome por un id.
   { metodo: 'POST', patron: /^\/api\/pagos\/propinas$/, servicio: 'pagos', destino: () => '/pagos/propinas', acceso: ['CLIENTE'] },
   { metodo: 'GET', patron: /^\/api\/pagos\/propinas\/recibidas$/, servicio: 'pagos', destino: () => '/pagos/propinas/recibidas', acceso: ['REPARTIDOR'] },
+  // Libro contable (Fase 21): el repartidor ve sus ganancias; el ADMIN, el reporte y las reversas.
+  // El query string (?dias=, ?desde=&hasta=) viaja tal cual y lo valida pagos.
+  { metodo: 'GET', patron: /^\/api\/ganancias\/me$/, servicio: 'pagos', destino: () => '/ganancias/me', acceso: ['REPARTIDOR'] },
+  { metodo: 'GET', patron: /^\/api\/ganancias\/reporte$/, servicio: 'pagos', destino: () => '/ganancias/reporte', acceso: ['ADMIN'] },
+  {
+    metodo: 'POST',
+    patron: /^\/api\/ganancias\/asientos\/([A-Za-z0-9-]+)\/reversa$/,
+    servicio: 'pagos',
+    destino: (m) => `/ganancias/asientos/${m[1]}/reversa`,
+    acceso: ['ADMIN'],
+  },
   {
     metodo: 'GET',
     patron: /^\/api\/pagos\/([A-Za-z0-9-]+)$/,

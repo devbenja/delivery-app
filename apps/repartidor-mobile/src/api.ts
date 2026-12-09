@@ -1,7 +1,7 @@
 import type { PreferenciaDeAviso } from './push';
 // Las llamadas de la app del repartidor. Solo habla con el API Gateway.
 import { API_URL } from './config';
-import type { MiCalificacion, PropinasRecibidas } from './ganancias';
+import type { MiCalificacion, MisGanancias, PropinasRecibidas } from './ganancias';
 
 export interface Punto {
   lat: number;
@@ -164,6 +164,8 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
     miCalificacion: () => pedir<MiCalificacion>('GET', '/repartidores/me/calificacion'),
     /** (Fase 20) El total y la lista de las propinas que recibió. */
     misPropinas: () => pedir<PropinasRecibidas>('GET', '/pagos/propinas/recibidas'),
+    /** (Fase 21) Lo que dice el libro contable: saldo, hoy, cada día y los últimos movimientos. */
+    misGanancias: (dias = 7) => pedir<MisGanancias>('GET', `/ganancias/me?dias=${dias}`),
     miAsignacion: () => pedir<{ pedido: Asignacion | null }>('GET', '/repartidores/me/asignacion').then((r) => r.pedido),
     marcarRetirado: (pedidoId: string) => pedir<void>('PUT', `/pedidos/${encodeURIComponent(pedidoId)}/retirado`),
     marcarEntregado: (pedidoId: string) => pedir<void>('PUT', `/pedidos/${encodeURIComponent(pedidoId)}/entregado`),

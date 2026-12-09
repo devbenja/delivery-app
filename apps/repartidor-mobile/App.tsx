@@ -6,7 +6,7 @@ import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, type Asi
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
 import { destinoDe, etapaDe } from './src/etapa';
-import { textoCalificacion, textoPropinas, type MiCalificacion, type PropinasRecibidas } from './src/ganancias';
+import { anchosDeBarras, cordobas, nombreDelDia, textoCalificacion, textoMovimiento, type MiCalificacion, type MisGanancias } from './src/ganancias';
 import { desactivarAvisos, type EstadoAvisos, type PreferenciaDeAviso } from './src/push';
 import { useAvisos } from './src/push-expo';
 import { avanzar } from './src/simulador';
@@ -368,23 +368,23 @@ const POR_QUE_NO: Record<Exclude<EstadoAvisos['estado'], 'activos'>, string> = {
   'no-disponible': 'Este dispositivo no recibe avisos (por ejemplo, en el navegador). Las preferencias igual se guardan.',
 };
 
-/** Cada cuánto se refrescan la calificación y las propinas (llegan después de cada entrega, cuando el cliente quiere). */
+/** Cada cuánto se refrescan la calificación y las ganancias (las propinas llegan cuando el cliente quiere). */
 const INTERVALO_GANANCIAS_MS = 60_000;
 
-/** (Fase 20) Cómo te califican y cuánto recibiste de propina. */
+/** (Fase 20 y 21) Cómo te califican y cuánto ganaste, según el libro contable: hoy, cada día y cada movimiento. */
 function TarjetaGanancias({ api, alVencer }: { api: ReturnType<typeof crearApi>; alVencer: () => void }) {
   const [calificacion, setCalificacion] = useState<MiCalificacion | null>(null);
-  const [propinas, setPropinas] = useState<PropinasRecibidas | null>(null);
+  const [ganancias, setGanancias] = useState<MisGanancias | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     const leer = () =>
-      Promise.all([api.miCalificacion(), api.misPropinas()])
-        .then(([c, p]) => {
+      Promise.all([api.miCalificacion(), api.misGanancias(7)])
+        .then(([c, g]) => {
           if (!vivo) return;
           setCalificacion(c);
-          setPropinas(p);
+          setGanancias(g);
           setError(false);
         })
         .catch((err) => (err instanceof SesionVencida ? alVencer() : vivo && setError(true)));
@@ -396,12 +396,49 @@ function TarjetaGanancias({ api, alVencer }: { api: ReturnType<typeof crearApi>;
     };
   }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const hoy = ganancias?.por_dia[0]?.dia ?? '';
+  const anchos = ganancias ? anchosDeBarras(ganancias.por_dia) : [];
+
   return (
-    <Tarjeta estilo={{ gap: espacio.sm }}>
-      <Text style={[texto.tituloMd, { fontSize: 15 }]}>⭐ Tu calificación y propinas</Text>
+    <Tarjeta estilo={{ gap: espacio.md }}>
+      <Text style={[texto.tituloMd, { fontSize: 15 }]}>💰 Tus ganancias</Text>
       {error && <Text style={[texto.pequeno, { color: color.peligro500 }]}>No se pudieron leer.</Text>}
-      {calificacion && <Text style={[texto.cuerpo, numeros, { color: color.tinta900, fontWeight: '700' }]}>{textoCalificacion(calificacion)}</Text>}
-      {propinas && <Text style={[texto.pequeno, numeros]}>💵 {textoPropinas(propinas)}</Text>}
+      {ganancias && (
+        <>
+          <View style={s.entre}>
+            <View style={{ gap: 2 }}>
+              <Text style={texto.pequeno}>Hoy</Text>
+              <Text style={[texto.tituloMd, numeros, { fontSize: 24 }]}>{cordobas(ganancias.hoy_centavos)}</Text>
+            </View>
+            <View style={{ gap: 2, alignItems: 'flex-end' }}>
+              <Text style={texto.pequeno}>En total</Text>
+              <Text style={[texto.tituloMd, numeros]}>{cordobas(ganancias.saldo_centavos)}</Text>
+            </View>
+          </View>
+          <View style={{ gap: 6 }} accessibilityLabel="Ganancias de los últimos 7 días">
+            {ganancias.por_dia.map((d, i) => (
+              <View key={d.dia} style={[s.entre, { gap: espacio.sm }]}>
+                <Text style={[texto.pequeno, { width: 76 }]}>{nombreDelDia(d.dia, hoy)}</Text>
+                <View style={{ flex: 1, height: 8, borderRadius: radio.full, backgroundColor: color.tinta100, overflow: 'hidden' }}>
+                  <View style={{ width: `${Math.round(anchos[i] * 100)}%`, height: '100%', backgroundColor: color.exito500 }} />
+                </View>
+                <Text style={[texto.pequeno, numeros, { width: 92, textAlign: 'right', color: color.tinta900 }]}>{cordobas(d.total_centavos)}</Text>
+              </View>
+            ))}
+          </View>
+          {ganancias.movimientos.slice(0, 5).map((m) => (
+            <View key={`${m.asiento_id}`} style={s.entre}>
+              <Text style={[texto.pequeno, { flex: 1 }]}>{textoMovimiento(m)}</Text>
+              <Text style={[texto.pequeno, numeros, { color: m.monto_centavos < 0 ? color.peligro500 : color.exito500, fontWeight: '700' }]}>
+                {m.monto_centavos > 0 ? '+' : ''}
+                {cordobas(m.monto_centavos)}
+              </Text>
+            </View>
+          ))}
+          {ganancias.movimientos.length === 0 && <Text style={texto.pequeno}>Todavía no hay movimientos: tu primera entrega aparece aquí.</Text>}
+        </>
+      )}
+      {calificacion && <Text style={[texto.pequeno, numeros]}>⭐ {textoCalificacion(calificacion)}</Text>}
     </Tarjeta>
   );
 }

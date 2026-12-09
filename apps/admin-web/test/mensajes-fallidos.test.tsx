@@ -43,11 +43,11 @@ describe('mensajes fallidos', () => {
   });
 
   it('el detalle muestra el error, los intentos y el contenido como texto (nunca como HTML)', async () => {
-    const { seccion, user } = await abrirPanel((gw) => gw.estado.mensajes.push(mensaje('pagos.pedido-cancelado', { contenido: '<img src=x onerror=alert(1)>' })));
+    const { seccion, user } = await abrirPanel((gw) => gw.estado.mensajes.push(mensaje('pagos.pedidos', { contenido: '<img src=x onerror=alert(1)>' })));
 
     await user.click(await within(seccion).findByRole('button', { name: 'Ver detalle' }));
 
-    const detalle = await screen.findByRole('dialog', { name: /pagos\.pedido-cancelado/ });
+    const detalle = await screen.findByRole('dialog', { name: /pagos\.pedidos/ });
     expect(within(detalle).getByText('connect ECONNREFUSED 127.0.0.1:5432')).toBeInTheDocument();
     expect(within(detalle).getByText('3')).toBeInTheDocument();
     expect(within(detalle).getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();

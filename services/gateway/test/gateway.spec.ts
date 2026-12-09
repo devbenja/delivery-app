@@ -537,6 +537,44 @@ describe('API Gateway', () => {
     });
   });
 
+  describe('libro contable (Fase 21)', () => {
+    const asiento = randomUUID();
+
+    it.each([
+      ['GET', '/api/ganancias/me?dias=14', '/ganancias/me?dias=14', undefined, 200, 'REPARTIDOR'],
+      ['GET', '/api/ganancias/reporte?desde=2026-12-01&hasta=2026-12-09', '/ganancias/reporte?desde=2026-12-01&hasta=2026-12-09', undefined, 200, 'ADMIN'],
+      ['POST', `/api/ganancias/asientos/${asiento}/reversa`, `/ganancias/asientos/${asiento}/reversa`, { motivo: 'Pedido nunca entregado' }, 201, 'ADMIN'],
+    ] as const)('%s %s → pagos, con el query string intacto', async (metodo, publica, interna, cuerpo, status, rol) => {
+      const { token: jwt } = await tokenDe(rol);
+      pagos.responder({ status, body: {} });
+
+      let req = http()[metodo.toLowerCase() as 'post' | 'get'](publica).set('Authorization', `Bearer ${jwt}`);
+      if (cuerpo) req = req.send(cuerpo);
+      const res = await req;
+
+      expect(res.status).toBe(status);
+      expect(pagos.recibidas[0]).toMatchObject({ method: metodo, url: interna, ...(cuerpo ? { body: cuerpo } : {}) });
+    });
+
+    it.each([
+      ['GET', '/api/ganancias/me', ['CLIENTE', 'COMERCIO', 'ADMIN']],
+      ['GET', '/api/ganancias/reporte', ['CLIENTE', 'COMERCIO', 'REPARTIDOR']],
+      ['POST', `/api/ganancias/asientos/${asiento}/reversa`, ['CLIENTE', 'COMERCIO', 'REPARTIDOR']],
+    ] as const)('%s %s con otro rol → 403, sin llegar a pagos', async (metodo, ruta, roles) => {
+      for (const rol of roles) {
+        const { token: jwt } = await tokenDe(rol);
+        esperarProblema(await http()[metodo.toLowerCase() as 'post' | 'get'](ruta).set('Authorization', `Bearer ${jwt}`).send({}), 403);
+      }
+      expect(pagos.recibidas).toHaveLength(0);
+    });
+
+    it('sin token → 401', async () => {
+      esperarProblema(await http().get('/api/ganancias/me'), 401);
+      esperarProblema(await http().get('/api/ganancias/reporte'), 401);
+      expect(pagos.recibidas).toHaveLength(0);
+    });
+  });
+
   describe('notificaciones', () => {
     it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'])(
       'GET /api/notificaciones → notificaciones, con el query string intacto (rol %s)',

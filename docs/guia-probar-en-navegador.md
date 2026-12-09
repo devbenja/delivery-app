@@ -226,6 +226,21 @@ Para que suene un celular de verdad hace falta una *development build* de la app
 
    La tabla tiene `suma` y `cantidad`, no las calificaciones una por una: esas viven en `pedidos.calificaciones`.
 
+## 10. Las ganancias del repartidor (el libro contable)
+
+1. Lleva un pedido hasta el final (`pnpm demo:pedido`, `pnpm demo:pagar` y `pnpm demo:entregar`) y, si quieres, déjale propina desde la app del cliente (sección 9).
+2. En la app del repartidor (http://localhost:8081), la tarjeta **💰 Tus ganancias** muestra lo de hoy, el total, una barra por día y cada movimiento: la entrega (el envío menos el 20 % de comisión) y la propina completa.
+3. En el panel de administración (http://localhost:5174), la sección **Ganancias de los repartidores** muestra los totales del período, lo de cada repartidor y **✓ El libro cuadra**.
+4. **Una corrección.** En "Últimos asientos", toca **Revertir** en la entrega, escribe el motivo y anota la reversa. El original no cambia: aparece una reversa con los signos al revés, y la ganancia del repartidor baja. El libro sigue cuadrando.
+5. **El libro por dentro, e intentar hacer trampa:**
+
+   ```
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "select a.tipo, a.revierte_a is not null as reversa, m.cuenta, m.monto_centavos from pagos.asientos a join pagos.movimientos m on m.asiento_id = a.id order by a.creado_en desc, m.id limit 12"
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "update pagos.movimientos set monto_centavos = 999999"
+   ```
+
+   El `update` falla: *El libro contable no se edita ni se borra*.
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.

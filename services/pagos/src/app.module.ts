@@ -16,15 +16,18 @@ import { ReembolsosService } from './pagos/reembolsos.service';
 import { PASARELA, PasarelaSimulada } from './pasarela/pasarela';
 import { PedidosClient } from './pedidos/pedidos.client';
 import { PrismaService } from './prisma/prisma.service';
+import { GananciasController } from './ganancias/ganancias.controller';
+import { GananciasService } from './ganancias/ganancias.service';
 
 const pedidos = contratoEventos('pedidos.asyncapi.yaml');
+const despacho = contratoEventos('despacho.asyncapi.yaml');
 
 @Module({})
 export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [PagosController],
+      controllers: [PagosController, GananciasController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         PrismaService,
@@ -32,6 +35,7 @@ export class AppModule {
         PedidosClient,
         PagosService,
         ReembolsosService,
+        GananciasService,
         // Para cambiar a una pasarela real alcanza con otra clase que cumpla la interfaz `Pasarela`.
         { provide: PASARELA, useFactory: () => new PasarelaSimulada(config.pasarelaLatenciaMs) },
         JwtAuthGuard,
@@ -50,14 +54,17 @@ export class AppModule {
         },
         {
           provide: ConsumidorEventos,
-          inject: [ReembolsosService],
-          useFactory: (reembolsos: ReembolsosService) =>
+          inject: [ReembolsosService, GananciasService],
+          useFactory: (reembolsos: ReembolsosService, ganancias: GananciasService) =>
             new ConsumidorEventos({
               nombre: 'pagos',
               rabbitmqUrl: config.rabbitmqUrl,
-              cola: 'pagos.pedido-cancelado',
+              // v0.4.0: antes "pagos.pedido-cancelado"; ahora también recibe las entregas (libro contable).
+              cola: 'pagos.pedidos',
+              colasViejas: ['pagos.pedido-cancelado', 'pagos.pedido-cancelado.reintento', 'pagos.pedido-cancelado.dlq'],
               eventos: {
                 'pedido.cancelado.v1': { validar: (e) => pedidos.validar('PedidoCanceladoEvento', e), manejar: (e) => reembolsos.registrarCancelacion(e) },
+                'pedido.entregado.v1': { validar: (e) => despacho.validar('PedidoEntregadoEvento', e), manejar: (e) => ganancias.anotarEntrega(e) },
               },
             }),
         },

@@ -5,7 +5,7 @@ import path from 'node:path';
 export const COLAS_DLQ_POR_DEFECTO = [
   'catalogo.pedidos.dlq',
   'pedidos.saga.dlq',
-  'pagos.pedido-cancelado.dlq',
+  'pagos.pedidos.dlq',
   'notificaciones.pedidos.dlq',
   'despacho.pedidos.dlq',
 ];

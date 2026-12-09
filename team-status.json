@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 20,
-  "phase_title": "Calificaciones y propinas",
-  "last_updated": "2026-12-09T18:20:09.374Z",
+  "current_phase": 21,
+  "phase_title": "Ganancias del repartidor (libro contable)",
+  "last_updated": "2026-12-09T19:02:09.894Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 20",
+      "current_task": "Checkpoint de la Fase 21",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Pasamos a la Fase 21?"
+      "dialog_bubble": "¿Pasamos a la Fase 22?"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "Fase 20 documentada y probada",
+      "current_task": "Fase 21 documentada y probada",
       "status_label": "Esperando",
-      "dialog_bubble": "El marcador no se recalcula: se suma."
+      "dialog_bubble": "Lo que sale de un plato entra al otro."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Calificaciones y propinas implementadas",
+      "current_task": "Pantallas de ganancias listas",
       "status_label": "Esperando",
-      "dialog_bubble": "⭐⭐⭐⭐⭐"
+      "dialog_bubble": "💰"
     }
   },
   "tasks": [
@@ -1154,13 +1154,62 @@
       "title": "Checkpoint: explicación de la Fase 20 y decidir si pasar a la Fase 21",
       "phase": 20,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-161",
+      "title": "Concepto: doble entrada, la balanza de dos platos",
+      "phase": 21,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-162",
+      "title": "Contratos: libro contable (pagos), gateway y eventos",
+      "phase": 21,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-163",
+      "title": "Pagos: libro inmutable con asientos que suman cero",
+      "phase": 21,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-164",
+      "title": "Pagos: asientos por entrega y por propina, y reversas",
+      "phase": 21,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-165",
+      "title": "Gateway, app del repartidor y panel de administración",
+      "phase": 21,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-166",
+      "title": "ADR-017, guía y tablero",
+      "phase": 21,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-167",
+      "title": "Checkpoint: explicación de la Fase 21 y decidir si pasar a la Fase 22",
+      "phase": 21,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "El cliente califica una vez cada pedido entregado; los promedios del comercio y del repartidor se actualizan por eventos sin contar dos veces; la propina es un cobro idempotente asignado al repartidor.",
-    "condition_pedagogic": "Entender los datos precalculados: llevar el marcador en vez de volver a ver todo el partido.",
+    "condition_technical": "Cada entrega y cada propina dejan un asiento que suma cero; el libro no se edita (solo se compensa con reversas); el repartidor ve sus ganancias por entrega, por día y en total, y el admin un reporte que cuadra.",
+    "condition_pedagogic": "Entender la doble entrada: una balanza donde lo que sale de un plato entra al otro.",
     "passed": false,
-    "phase": 20
+    "phase": 21
   }
 }
