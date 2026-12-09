@@ -211,6 +211,21 @@ En el navegador no hay notificaciones push (el ADR-015 explica por qué). Igual 
 
 Para que suene un celular de verdad hace falta una *development build* de la app con el `projectId` de EAS (ver el README de `apps/cliente-mobile`).
 
+## 9. Calificar y dejar propina
+
+1. Lleva un pedido hasta el final: `pnpm demo:pedido`, `pnpm demo:pagar` y `pnpm demo:entregar`.
+2. En la app del cliente (http://localhost:8082) abre **Mis pedidos**: el pedido entregado tiene el botón **★ Calificar**. Te lleva al seguimiento, donde aparece **¿Cómo te fue?**. Elige las estrellas para el comercio y el repartidor (el comentario es opcional) y toca **Enviar calificación**. Si vuelves a intentarlo, el servidor responde que ya está calificado.
+3. Abajo aparece **¿Una propina para tu repartidor?**: elige el monto y una tarjeta de prueba. Con "sin fondos" o "vencida" el cobro se rechaza y puedes probar con otra tarjeta. Una vez aprobada, no se puede dejar otra propina para ese pedido.
+4. **Las estrellas en la lista.** Vuelve al inicio: el comercio muestra "★ 5.0 (1)" (o lo que hayas puesto). Los demás dicen "Nuevo".
+5. **Del lado del repartidor** (http://localhost:8081), la tarjeta **⭐ Tu calificación y propinas** muestra su promedio y el total recibido. Se refresca cada minuto.
+6. **El marcador por dentro:**
+
+   ```
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "select * from catalogo.calificaciones_comercio"
+   ```
+
+   La tabla tiene `suma` y `cantidad`, no las calificaciones una por una: esas viven en `pedidos.calificaciones`.
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.

@@ -10,6 +10,9 @@ export interface PedidoParaCobrar {
   estado: string;
   total_centavos: number;
   moneda: string;
+  /** (pedidos v0.8.0) Quién lo entregó y cuándo; null hasta ENTREGADO. */
+  repartidor_id?: string | null;
+  entregado_en?: string | null;
 }
 
 @Injectable()

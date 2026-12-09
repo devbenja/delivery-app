@@ -1,7 +1,9 @@
-import type { Pedido, PedidoItem } from '../generated/prisma/client';
-import { DireccionDto, MotivoCancelacion, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';
+import type { Calificacion, Pedido, PedidoItem } from '../generated/prisma/client';
+import { CalificacionDto, DireccionDto, MotivoCancelacion, PEDIDO_CREADO_V1, PedidoDto } from './pedidos.types';
 
-type PedidoConItems = Pedido & { items: PedidoItem[] };
+/** Lo que hay que traer de la base para armar un PedidoDto completo. */
+export const CON_DETALLE = { items: true, calificacion: true } as const;
+type PedidoConItems = Pedido & { items: PedidoItem[]; calificacion: Calificacion | null };
 
 function direccion(p: Pedido): DireccionDto {
   return {
@@ -35,8 +37,25 @@ export function aPedidoDto(p: PedidoConItems): PedidoDto {
     notas: p.notas,
     motivo_cancelacion: p.motivoCancelacion as MotivoCancelacion | null,
     vence_pago_en: p.vencePagoEn.toISOString(),
+    repartidor_id: p.repartidorId,
+    entregado_en: p.entregadoEn?.toISOString() ?? null,
+    calificacion: p.calificacion
+      ? { comercio: p.calificacion.estrellasComercio, repartidor: p.calificacion.estrellasRepartidor, creada_en: p.calificacion.creadaEn.toISOString() }
+      : null,
     creado_en: p.creadoEn.toISOString(),
     actualizado_en: p.actualizadoEn.toISOString(),
+  };
+}
+
+/** Una calificación de la base → la respuesta de la API (v0.8.0). */
+export function aCalificacionDto(c: Calificacion): CalificacionDto {
+  return {
+    pedido_id: c.pedidoId,
+    comercio_id: c.comercioId,
+    repartidor_id: c.repartidorId,
+    comercio: { estrellas: c.estrellasComercio, comentario: c.comentarioComercio },
+    repartidor: { estrellas: c.estrellasRepartidor, comentario: c.comentarioRepartidor },
+    creada_en: c.creadaEn.toISOString(),
   };
 }
 

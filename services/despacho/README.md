@@ -34,6 +34,10 @@ Cliente   ── GET /pedidos/{id}/seguimiento ──► posición del repartido
 - **Quién ve qué:** el seguimiento lo ve el cliente dueño, el repartidor asignado o un ADMIN; para cualquier otro, el pedido "no existe" (404).
 - **ETA:** se pide a OSRM (`OSRM_URL`, ver [`infra/osrm`](../../infra/osrm/README.md)) con 800 ms de espera máxima. Si falla, se estima en línea recta a 20 km/h con un 40 % extra por las vueltas (`fuente: ESTIMADA`) y no se le vuelve a preguntar a OSRM durante 30 s.
 - **Límites conocidos:** la ETA es del repartidor a la entrega (no suma el tramo hasta el comercio); un pedido que nadie toma queda pendiente hasta que se conecte un repartidor cerca.
+- **Promedio del repartidor** (Fase 20, [`docs/adr/016-calificaciones-y-propinas.md`](../../docs/adr/016-calificaciones-y-propinas.md)):
+  - `pedido.calificado.v1` suma las estrellas en Redis (`despacho:repartidor:{id}:calificacion`: `suma` y `cantidad`);
+  - un script Lua marca el pedido como sumado (`despacho:calificado:{pedido}`, 30 días) y suma en el mismo paso, así un evento repetido no cuenta dos veces;
+  - el promedio sale en el seguimiento (`calificacion_repartidor`) y en `GET /repartidores/me/calificacion`.
 
 ## Comandos (desde esta carpeta)
 

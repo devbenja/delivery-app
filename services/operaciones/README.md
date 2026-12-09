@@ -33,7 +33,7 @@ consumidor ──falla──► <cola>.dlq  (con x-motivo, x-error, x-intentos�
 
 **La auditoría es de solo agregar:** un trigger de Postgres rechaza `UPDATE`, `DELETE` y `TRUNCATE` sobre `operaciones.auditoria`.
 
-**DLQ que escucha** (`COLAS_DLQ`, separadas por coma): por defecto, `catalogo.stock.dlq`, `pedidos.saga.dlq`, `pagos.pedido-cancelado.dlq`, `notificaciones.pedidos.dlq` y `despacho.pedidos.dlq`. La cola de origen sale del nombre de la DLQ (sin `.dlq`), así que reprocesar solo publica en esas colas.
+**DLQ que escucha** (`COLAS_DLQ`, separadas por coma): por defecto, `catalogo.pedidos.dlq`, `pedidos.saga.dlq`, `pagos.pedido-cancelado.dlq`, `notificaciones.pedidos.dlq` y `despacho.pedidos.dlq`. La cola de origen sale del nombre de la DLQ (sin `.dlq`), así que reprocesar solo publica en esas colas.
 
 ## Comandos (desde esta carpeta)
 

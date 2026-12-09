@@ -4,12 +4,15 @@ import { CotizacionRechazada, filaOutbox, NoProcesable, type Sobre, ValidacionFa
 import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
-import { aPedidoDto, datosDelPedido, sobrePedidoCreado } from './pedidos.mapper';
+import { aCalificacionDto, aPedidoDto, CON_DETALLE, datosDelPedido, sobrePedidoCreado } from './pedidos.mapper';
 import { codificarCursor, type Marcapaginas } from './cursor';
 import { anterioresA, origenesDe, puedePasar } from './maquina-estados';
 import {
+  CalificacionDto,
+  CalificarPedidoDto,
   CrearPedidoDto,
   MotivoCancelacion,
+  PEDIDO_CALIFICADO_V1,
   PEDIDO_CANCELADO_V1,
   PEDIDO_CONFIRMADO_V1,
   PEDIDO_CREADO_V1,
@@ -25,6 +28,18 @@ const CANCELABLE: EstadoPedido[] = ['CREADO', 'PENDIENTE_PAGO'];
 /** Pagados y todavía sin entregar: los que el comercio tiene "en la cocina" (GET /pedidos/activos). */
 const ACTIVOS: EstadoPedido[] = ['CONFIRMADO', 'EN_PREPARACION', 'LISTO_PARA_RETIRO', 'EN_CAMINO'];
 const MAX_ACTIVOS = 100;
+/** (Fase 20) Hasta cuándo se puede calificar un pedido después de entregarlo. */
+export const PLAZO_CALIFICAR_MS = 7 * 24 * 3_600_000;
+
+export type ResultadoCalificar =
+  | { tipo: 'ok'; calificacion: CalificacionDto }
+  | { tipo: 'no-existe' }
+  | { tipo: 'no-se-puede'; motivo: string };
+
+/** Lo que se guarda junto con un cambio de estado. */
+type DatosExtra = { motivoCancelacion?: MotivoCancelacion; repartidorId?: string; entregadoEn?: Date };
+
+const esClaveRepetida = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 
 /**
  * Managua está en UTC−6 todo el año (Nicaragua no usa horario de verano): el día local empieza a las 06:00 UTC.
@@ -176,7 +191,7 @@ export class PedidosService {
             })),
           },
         },
-        include: { items: true },
+        include: CON_DETALLE,
       });
       const respuesta = aPedidoDto(pedido);
 
@@ -201,7 +216,7 @@ export class PedidosService {
   }
 
   async obtener(id: string): Promise<PedidoDto | null> {
-    const pedido = await this.prisma.pedido.findUnique({ where: { id }, include: { items: true } });
+    const pedido = await this.prisma.pedido.findUnique({ where: { id }, include: CON_DETALLE });
     return pedido ? aPedidoDto(pedido) : null;
   }
 
@@ -211,7 +226,7 @@ export class PedidosService {
       where: { comercioId, estado: { in: ACTIVOS } },
       orderBy: [{ creadoEn: 'asc' }, { id: 'asc' }],
       take: MAX_ACTIVOS,
-      include: { items: true },
+      include: CON_DETALLE,
     });
     return pedidos.map(aPedidoDto);
   }
@@ -242,7 +257,7 @@ export class PedidosService {
       where: { AND: condiciones },
       orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }],
       take: f.limite + 1,
-      include: { items: true },
+      include: CON_DETALLE,
     });
     const pagina = filas.slice(0, f.limite);
     const hayMas = filas.length > f.limite;
@@ -346,7 +361,7 @@ export class PedidosService {
         if (cambio && regla.a === 'LISTO_PARA_RETIRO') await this.publicarListo(tx, pedidoId, traceId);
       }
 
-      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: { items: true } }));
+      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: CON_DETALLE }));
       const yaEstaba = pedido.estado === regla.a && (regla.motivo === undefined || pedido.motivo_cancelacion === regla.motivo);
       if (cambio) this.logger.log(`Pedido ${pedidoId}: el comercio lo marcó ${regla.a}`);
       if (cambio || yaEstaba) return { tipo: 'ok' as const, pedido };
@@ -378,7 +393,7 @@ export class PedidosService {
     const pedidoId = evento.payload.pedido_id;
     const confirmado = await this.prisma.$transaction(async (tx) => {
       if (!(await this.pasar(tx, pedidoId, ['PENDIENTE_PAGO'], 'CONFIRMADO'))) return false;
-      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: { items: true } }));
+      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: CON_DETALLE }));
       await tx.outboxEvent.create({
         data: filaOutbox({
           eventType: PEDIDO_CONFIRMADO_V1,
@@ -399,8 +414,75 @@ export class PedidosService {
   }
 
   /** Despacho avisa que el repartidor lo entregó: EN_CAMINO → ENTREGADO. */
-  async pedidoEntregado(evento: Sobre<{ pedido_id: string; repartidor_id: string }>): Promise<void> {
-    await this.avanzarPorEvento(evento.payload.pedido_id, 'ENTREGADO', `entregado por ${evento.payload.repartidor_id}`);
+  async pedidoEntregado(evento: Sobre<{ pedido_id: string; repartidor_id: string; entregado_en: string }>): Promise<void> {
+    const { pedido_id, repartidor_id, entregado_en } = evento.payload;
+    // (Fase 20) Se guarda quién lo entregó y cuándo: lo usan la calificación y la propina.
+    await this.avanzarPorEvento(pedido_id, 'ENTREGADO', `entregado por ${repartidor_id}`, { repartidorId: repartidor_id, entregadoEn: new Date(entregado_en) });
+  }
+
+  // ───── Calificaciones (v0.8.0, docs/adr/016-calificaciones-y-propinas.md) ─────
+
+  /**
+   * Una sola vez por pedido entregado, hasta 7 días después. La calificación y `pedido.calificado.v1` se guardan
+   * en la misma transacción (outbox). Si dos llegan juntas, la clave primaria (el pedido) deja pasar una sola.
+   */
+  async calificar(clienteId: string, pedidoId: string, cuerpo: CalificarPedidoDto, traceId: string): Promise<ResultadoCalificar> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const pedido = await tx.pedido.findUnique({ where: { id: pedidoId }, include: { calificacion: true } });
+        if (!pedido || pedido.clienteId !== clienteId) return { tipo: 'no-existe' as const };
+        if (pedido.calificacion) return { tipo: 'no-se-puede' as const, motivo: 'ya está calificado' };
+        if (pedido.estado !== 'ENTREGADO' || !pedido.repartidorId || !pedido.entregadoEn) {
+          return { tipo: 'no-se-puede' as const, motivo: `todavía no se entregó (está ${pedido.estado})` };
+        }
+        if (Date.now() - pedido.entregadoEn.getTime() > PLAZO_CALIFICAR_MS) {
+          return { tipo: 'no-se-puede' as const, motivo: 'pasaron más de 7 días desde la entrega' };
+        }
+
+        const c = await tx.calificacion.create({
+          data: {
+            pedidoId,
+            clienteId,
+            comercioId: pedido.comercioId,
+            repartidorId: pedido.repartidorId,
+            estrellasComercio: cuerpo.comercio.estrellas,
+            comentarioComercio: cuerpo.comercio.comentario ?? null,
+            estrellasRepartidor: cuerpo.repartidor.estrellas,
+            comentarioRepartidor: cuerpo.repartidor.comentario ?? null,
+          },
+        });
+        // Solo las estrellas: los comentarios se quedan en pedidos.
+        await tx.outboxEvent.create({
+          data: filaOutbox({
+            eventType: PEDIDO_CALIFICADO_V1,
+            aggregateType: 'pedido',
+            aggregateId: pedidoId,
+            traceId,
+            ocurrioEn: c.creadaEn,
+            payload: {
+              pedido_id: pedidoId,
+              comercio_id: c.comercioId,
+              repartidor_id: c.repartidorId,
+              estrellas_comercio: c.estrellasComercio,
+              estrellas_repartidor: c.estrellasRepartidor,
+              calificado_en: c.creadaEn.toISOString(),
+            },
+          }),
+        });
+        this.logger.log(`Pedido ${pedidoId}: calificado (comercio ${c.estrellasComercio}★, repartidor ${c.estrellasRepartidor}★)`);
+        return { tipo: 'ok' as const, calificacion: aCalificacionDto(c) };
+      });
+    } catch (err) {
+      // Otra solicitud la creó entre la lectura y la escritura.
+      if (esClaveRepetida(err)) return { tipo: 'no-se-puede', motivo: 'ya está calificado' };
+      throw err;
+    }
+  }
+
+  /** La calificación de un pedido, con el cliente dueño para filtrar (`undefined` = no existe o no se ve). */
+  async calificacionDe(pedidoId: string): Promise<{ clienteId: string; calificacion: CalificacionDto } | undefined> {
+    const c = await this.prisma.calificacion.findUnique({ where: { pedidoId } });
+    return c ? { clienteId: c.clienteId, calificacion: aCalificacionDto(c) } : undefined;
   }
 
   /** El cliente cancela su pedido antes de pagarlo. Repetirlo devuelve el mismo pedido cancelado. */
@@ -411,7 +493,7 @@ export class PedidosService {
       if (!actual || actual.clienteId !== clienteId) return { tipo: 'no-existe' as const };
 
       const cancelado = await this.cancelar(tx, pedidoId, CANCELABLE, 'CANCELADO_POR_CLIENTE', traceId);
-      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: { items: true } }));
+      const pedido = aPedidoDto(await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId }, include: CON_DETALLE }));
       if (cancelado || pedido.motivo_cancelacion === 'CANCELADO_POR_CLIENTE') return { tipo: 'cancelado' as const, pedido };
       return { tipo: 'no-cancelable' as const, estado: pedido.estado };
     });
@@ -444,7 +526,7 @@ export class PedidosService {
     pedidoId: string,
     desde: readonly EstadoPedido[],
     a: EstadoPedido,
-    extra: { motivoCancelacion?: MotivoCancelacion } = {},
+    extra: DatosExtra = {},
   ): Promise<boolean> {
     const prohibido = desde.find((d) => !puedePasar(d, a));
     if (prohibido) throw new Error(`La máquina de estados no permite ${prohibido} → ${a}`);
@@ -456,9 +538,9 @@ export class PedidosService {
    * Para los eventos de despacho: si el pedido no estaba en el estado de origen, o ya pasó (evento repetido →
    * se ignora), o todavía no llegó (evento adelantado → se reintenta desde la sala de espera).
    */
-  private async avanzarPorEvento(pedidoId: string, a: EstadoPedido, que: string): Promise<void> {
+  private async avanzarPorEvento(pedidoId: string, a: EstadoPedido, que: string, extra: DatosExtra = {}): Promise<void> {
     const desde = origenesDe(a);
-    if (await this.pasar(this.prisma, pedidoId, desde, a)) return this.registrar(1, pedidoId, `${que} → ${a}`);
+    if (await this.pasar(this.prisma, pedidoId, desde, a, extra)) return this.registrar(1, pedidoId, `${que} → ${a}`);
 
     const actual = await this.prisma.pedido.findUnique({ where: { id: pedidoId }, select: { estado: true } });
     const antes = new Set(desde.flatMap(anterioresA));

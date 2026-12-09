@@ -6,6 +6,7 @@ import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio,
 import { agruparPorComercio, debeBuscar, ESPERA_BUSQUEDA_MS, separarDestacado, textoABuscar } from './busqueda';
 import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
 import { carritoParaRepetir } from './mis-pedidos';
+import { textoPromedio } from './calificar';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
 import {
   BARRIOS_MANAGUA,
@@ -65,6 +66,8 @@ export function Inicio({
   const [horarios, setHorarios] = useState<Map<string, Semana> | null>(null);
   /** (Fase 18) La foto de cada comercio. Si no se pudo leer, se muestran los íconos. */
   const [fotos, setFotos] = useState<Map<string, Foto>>(new Map());
+  /** (Fase 20) Promedio de estrellas por comercio; los que nadie calificó no están (se muestran como "Nuevo"). */
+  const [estrellas, setEstrellas] = useState<Map<string, { promedio: number; cantidad: number }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [numero, setNumero] = useState('');
@@ -105,6 +108,10 @@ export function Inicio({
       .fotosDeComercios()
       .then((lista) => setFotos(porComercio(lista)))
       .catch(() => undefined);
+    api
+      .calificacionesDeComercios()
+      .then((lista) => setEstrellas(new Map(lista.map((c) => [c.comercio_id, { promedio: c.promedio, cantidad: c.cantidad }]))))
+      .catch(() => setEstrellas(null));
   }, [api]);
 
   const filtro = normalizar(busqueda.trim());
@@ -210,7 +217,7 @@ export function Inicio({
         return (
           <Pressable
             key={c.id}
-            onPress={() => alElegirComercio({ ...c, foto: fotos.get(c.id) ?? null })}
+            onPress={() => alElegirComercio({ ...c, foto: fotos.get(c.id) ?? null, ...(estrellas ? { calificacion: estrellas.get(c.id) ? { comercio_id: c.id, ...estrellas.get(c.id)! } : null } : {}) })}
             accessibilityRole="button"
             aria-label={`Ver el menú de ${c.nombre}${apertura ? ` (${apertura.texto})` : ''}`}
             style={({ pressed }) => [s.comercio, apertura?.abierto === false && { opacity: 0.7 }, pressed && { transform: [{ scale: 0.99 }], opacity: 0.95 }]}
@@ -224,7 +231,10 @@ export function Inicio({
               )}
             </View>
             <View style={{ padding: espacio.lg, gap: 4 }}>
-              <Text style={texto.tituloMd}>{c.nombre}</Text>
+              <View style={e.entre}>
+                <Text style={[texto.tituloMd, { flex: 1 }]}>{c.nombre}</Text>
+                {estrellas && <Text style={[texto.pequeno, numeros, { color: color.tinta900, fontWeight: '700' }]}>{textoPromedio(estrellas.get(c.id))}</Text>}
+              </View>
               <Text style={texto.pequeno}>🛵 Delivery en Managua · 💳 Pago con tarjeta</Text>
             </View>
           </Pressable>
@@ -494,6 +504,7 @@ export function Menu({
             <Text style={texto.tituloLg}>{comercio.nombre}</Text>
             <View style={[e.fila, { flexWrap: 'wrap', gap: espacio.sm }]}>
               {apertura && <InsigniaApertura apertura={apertura} />}
+              {comercio.calificacion !== undefined && <Insignia texto={textoPromedio(comercio.calificacion)} tono={comercio.calificacion ? 'aviso' : 'neutro'} />}
               <Insignia texto="Delivery en Managua" />
               <Insignia texto="Pago con tarjeta" />
             </View>

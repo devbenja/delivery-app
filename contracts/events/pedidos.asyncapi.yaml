@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -32,6 +32,9 @@ info:
       - `POST /pedidos/{id}/aceptar`: `CONFIRMADO` → `EN_PREPARACION` (no publica nada);
       - `POST /pedidos/{id}/rechazar`: `CONFIRMADO` → `CANCELADO` (`RECHAZADO_POR_COMERCIO`) y publica `pedido.cancelado.v1`;
       - `POST /pedidos/{id}/listo`: `EN_PREPARACION` → `LISTO_PARA_RETIRO` y publica `pedido.listo.v1`.
+    - Desde v0.7.0, `POST /pedidos/{id}/calificacion` (el cliente, con el pedido `ENTREGADO`) no cambia el estado:
+      guarda la calificación y publica `pedido.calificado.v1`.
+    - Desde v0.7.0, `pedido.entregado.v1` además guarda quién lo entregó y cuándo (`repartidor_id`, `entregado_en`).
 
     Toda transición, venga de un evento o de HTTP, pasa por la misma tabla de transiciones permitidas
     (la máquina de estados de contracts/api/pedidos.openapi.yaml v0.4.0).
@@ -44,6 +47,19 @@ info:
     Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
     (ver `operaciones.asyncapi.yaml`).
     Un mensaje roto o fuera de contrato va a la DLQ; una falla transitoria se reintenta hasta 3 veces.
+
+    ## pedido.calificado.v1 y los promedios (v0.7.0, docs/adr/016-calificaciones-y-propinas.md)
+
+    Cada calificación viaja **con sus estrellas**, sin los comentarios (esos quedan en pedidos). Con ese evento:
+
+    | Lo escucha | Qué actualiza |
+    | :--- | :--- |
+    | `catalogo` (cola `catalogo.pedidos`) | el promedio del comercio (`GET /comercios/calificaciones`) |
+    | `despacho` (cola `despacho.pedidos`) | el promedio del repartidor (en el seguimiento y en `GET /repartidores/me/calificacion`) |
+
+    Cada uno guarda la **suma** de las estrellas y la **cantidad** de calificaciones; el promedio es suma ÷ cantidad.
+    Para no sumar dos veces un evento repetido, cada uno anota el `pedido_id` en la misma operación que suma
+    (cada pedido se califica una sola vez).
 
 servers:
   local:
@@ -130,6 +146,25 @@ channels:
           vhost: /
         bindingVersion: 0.3.0
 
+  pedidoCalificado:
+    address: pedido.calificado.v1
+    description: |
+      (v0.7.0) El cliente calificó al comercio y al repartidor de un pedido entregado. Lo escuchan catálogo y
+      despacho para actualizar los promedios.
+    messages:
+      pedidoCalificado:
+        $ref: '#/components/messages/PedidoCalificado'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: delivery.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+
   saga:
     address: pedidos.saga
     description: Cola propia de pedidos, enlazada a `stock.reservado.v1`, `stock.rechazado.v1`, `pago.aprobado.v1`, `pedido.retirado.v1` y `pedido.entregado.v1`.
@@ -192,6 +227,14 @@ operations:
     summary: Se registra en la outbox en la misma transacción que pasa el pedido a LISTO_PARA_RETIRO.
     messages:
       - $ref: '#/channels/pedidoListo/messages/pedidoListo'
+
+  publicarPedidoCalificado:
+    action: send
+    channel:
+      $ref: '#/channels/pedidoCalificado'
+    summary: Se registra en la outbox en la misma transacción que guarda la calificación.
+    messages:
+      - $ref: '#/channels/pedidoCalificado/messages/pedidoCalificado'
 
   recibirSaga:
     action: receive
@@ -259,6 +302,15 @@ components:
         $ref: '#/components/schemas/CabecerasAmqp'
       payload:
         $ref: '#/components/schemas/PedidoListoEvento'
+
+    PedidoCalificado:
+      name: pedido.calificado.v1
+      title: Pedido calificado
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/CabecerasAmqp'
+      payload:
+        $ref: '#/components/schemas/PedidoCalificadoEvento'
 
   schemas:
     CabecerasAmqp:
@@ -384,6 +436,46 @@ components:
               type: string
               format: uuid
             listo_en:
+              type: string
+              format: date-time
+
+    PedidoCalificadoEvento:
+      type: object
+      required: [event_id, trace_id, timestamp, event_type, payload]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/EventId'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+        timestamp:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+          const: pedido.calificado.v1
+        payload:
+          type: object
+          additionalProperties: false
+          required: [pedido_id, comercio_id, repartidor_id, estrellas_comercio, estrellas_repartidor, calificado_en]
+          properties:
+            pedido_id:
+              type: string
+              format: uuid
+            comercio_id:
+              type: string
+              format: uuid
+            repartidor_id:
+              type: string
+              format: uuid
+            estrellas_comercio:
+              type: integer
+              minimum: 1
+              maximum: 5
+            estrellas_repartidor:
+              type: integer
+              minimum: 1
+              maximum: 5
+            calificado_en:
               type: string
               format: date-time
 

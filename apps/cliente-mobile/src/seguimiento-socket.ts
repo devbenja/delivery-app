@@ -21,6 +21,8 @@ export interface SeguimientoInicial {
   repartidor: PosicionRepartidor | null;
   entrega: Punto & { calle: string };
   eta: { distancia_m: number; duracion_s: number; fuente: 'OSRM' | 'ESTIMADA' } | null;
+  /** (despacho v0.6.0) El promedio de estrellas del repartidor asignado; null si no hay o nadie lo calificó. */
+  calificacion_repartidor?: { promedio: number; cantidad: number } | null;
 }
 
 export interface PosicionEnVivo extends PosicionRepartidor {

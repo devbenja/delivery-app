@@ -3,11 +3,11 @@ import type { Response } from 'express';
 import { contratoApi, JwtAuthGuard, RequestAutenticado, ValidacionFallida } from '@delivery/shared';
 import { ClaveEnProceso } from './idempotencia.service';
 import { PagosService } from './pagos.service';
-import type { PagarDto, PagoDto } from './pagos.types';
+import type { PagarDto, PagoDto, PropinaDto, PropinasRecibidasDto } from './pagos.types';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
 
-/** Reglas de contracts/api/pagos.openapi.yaml (v0.1.0). */
+/** Reglas de contracts/api/pagos.openapi.yaml (v0.3.0). */
 @Controller('pagos')
 @UseGuards(JwtAuthGuard)
 export class PagosController {
@@ -36,6 +36,37 @@ export class PagosController {
       if (err instanceof ClaveEnProceso) res.setHeader('Retry-After', '1');
       throw err;
     }
+  }
+
+  /** (v0.3.0) La propina: después de la entrega, idempotente como un pago. */
+  @Post('propinas')
+  async dejarPropina(
+    @Req() req: RequestAutenticado,
+    @Headers('idempotency-key') clave: string | undefined,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<PagoDto> {
+    if (req.usuario.rol !== 'CLIENTE') throw new ForbiddenException('Solo un cliente deja propinas');
+    this.validar(UUID, clave, 'Idempotency-Key');
+    const cuerpo = this.contrato.validar('PropinaRequest', body);
+    if (!cuerpo.ok) throw new ValidacionFallida(cuerpo.errores);
+
+    try {
+      const { codigo, pago, repetida } = await this.pagos.dejarPropina(req.usuario.sub, clave!, body as PropinaDto, req.headers.authorization!);
+      res.status(codigo).location(`/pagos/${pago.id}`);
+      if (repetida) res.setHeader('Idempotent-Replayed', 'true');
+      return pago;
+    } catch (err) {
+      if (err instanceof ClaveEnProceso) res.setHeader('Retry-After', '1');
+      throw err;
+    }
+  }
+
+  /** (v0.3.0) Las propinas del repartidor. Va antes de `:pagoId` para que "propinas" no se tome por un id. */
+  @Get('propinas/recibidas')
+  propinasRecibidas(@Req() req: RequestAutenticado): Promise<PropinasRecibidasDto> {
+    if (req.usuario.rol !== 'REPARTIDOR') throw new ForbiddenException('Solo un repartidor ve sus propinas');
+    return this.pagos.propinasRecibidas(req.usuario.sub);
   }
 
   @Get(':pagoId')

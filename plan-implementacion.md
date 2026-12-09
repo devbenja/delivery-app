@@ -377,10 +377,10 @@
 
 **Objetivo:** Que el cliente califique al comercio y al repartidor y pueda dejar una propina después de la entrega.
 
-- [ ] Concepto explicado: *¿Qué es un dato precalculado (agregado) y por qué es como llevar la cuenta de los goles en el marcador en vez de volver a ver todo el partido?*
-- [ ] Calificación de 1 a 5 con comentario, una sola vez por pedido entregado.
-- [ ] Promedio por comercio y por repartidor actualizado por eventos y visible en la app del cliente.
-- [ ] Propina como cobro adicional idempotente en `pagos`, asignada al repartidor.
+- [x] Concepto explicado: *¿Qué es un dato precalculado (agregado) y por qué es como llevar la cuenta de los goles en el marcador en vez de volver a ver todo el partido?*
+- [x] Calificación de 1 a 5 con comentario, una sola vez por pedido entregado.
+- [x] Promedio por comercio y por repartidor actualizado por eventos y visible en la app del cliente.
+- [x] Propina como cobro adicional idempotente en `pagos`, asignada al repartidor.
 
 > **¿Qué aprenderás en esta fase?**
 > Mantener datos derivados consistentes con eventos y extender un flujo de pagos sin romper la idempotencia.

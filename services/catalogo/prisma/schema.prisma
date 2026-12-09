@@ -112,3 +112,22 @@ model Foto {
   @@index([estado, venceEn])
   @@map("fotos")
 }
+
+/// (Fase 20) El promedio de cada comercio, precalculado: la suma de las estrellas y cuántas calificaciones hubo.
+/// Se actualiza con cada pedido.calificado.v1 (docs/adr/016-calificaciones-y-propinas.md).
+model CalificacionComercio {
+  comercioId    String   @id @map("comercio_id") @db.Uuid
+  suma          Int
+  cantidad      Int
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+
+  @@map("calificaciones_comercio")
+}
+
+/// (Fase 20) Los pedidos cuya calificación ya se sumó: un evento repetido no suma dos veces.
+model CalificacionProcesada {
+  pedidoId    String   @id @map("pedido_id") @db.Uuid
+  procesadaEn DateTime @default(now()) @map("procesada_en") @db.Timestamptz(3)
+
+  @@map("calificaciones_procesadas")
+}

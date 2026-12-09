@@ -48,6 +48,11 @@ export class IdempotenciaService implements OnModuleInit, OnApplicationShutdown 
     return createHash('sha256').update(JSON.stringify([cuerpo.pedido_id, cuerpo.token_tarjeta])).digest('hex');
   }
 
+  /** (Fase 20) La huella de una propina: dice que es una propina e incluye el monto (otro monto = otra solicitud). */
+  static huellaPropina(cuerpo: { pedido_id: string; monto_centavos: number; token_tarjeta: string }): string {
+    return createHash('sha256').update(JSON.stringify(['PROPINA', cuerpo.pedido_id, cuerpo.monto_centavos, cuerpo.token_tarjeta])).digest('hex');
+  }
+
   /**
    * Toma la clave para procesarla, o dice qué hacer si ya existe.
    * La atomicidad la da Postgres: la clave primaria (cliente, clave) impide que dos solicitudes la creen a la vez.

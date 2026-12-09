@@ -40,9 +40,30 @@ export type PedidoDto = {
   notas: string | null;
   motivo_cancelacion: MotivoCancelacion | null;
   vence_pago_en: string;
+  /** (v0.8.0) Quién lo entregó y cuándo; null hasta ENTREGADO. */
+  repartidor_id: string | null;
+  entregado_en: string | null;
+  /** (v0.8.0) Las estrellas que dio el cliente; null si todavía no calificó. */
+  calificacion: { comercio: number; repartidor: number; creada_en: string } | null;
   creado_en: string;
   actualizado_en: string;
 };
+
+/** Lo que manda el cliente al calificar (v0.8.0). */
+export interface CalificarPedidoDto {
+  comercio: { estrellas: number; comentario?: string };
+  repartidor: { estrellas: number; comentario?: string };
+}
+
+/** Una calificación guardada (v0.8.0). */
+export interface CalificacionDto {
+  pedido_id: string;
+  comercio_id: string;
+  repartidor_id: string;
+  comercio: { estrellas: number; comentario: string | null };
+  repartidor: { estrellas: number; comentario: string | null };
+  creada_en: string;
+}
 
 /** Una página del historial (contracts/api/pedidos.openapi.yaml v0.5.0). */
 export interface PaginaPedidosDto {
@@ -83,3 +104,4 @@ export const PEDIDO_CREADO_V1 = 'pedido.creado.v1';
 export const PEDIDO_CONFIRMADO_V1 = 'pedido.confirmado.v1';
 export const PEDIDO_CANCELADO_V1 = 'pedido.cancelado.v1';
 export const PEDIDO_LISTO_V1 = 'pedido.listo.v1';
+export const PEDIDO_CALIFICADO_V1 = 'pedido.calificado.v1';

@@ -4,6 +4,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { Avisos } from './src/Avisos';
+import { CalificarPedido, DejarPropina } from './src/CalificarPantalla';
+import { puedeCalificar, PLAZO_CALIFICAR_MS, textoPromedio } from './src/calificar';
 import { MisPedidos } from './src/MisPedidos';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
@@ -328,7 +330,25 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
                 <Text style={[texto.cuerpo, { color: color.tinta900, fontWeight: '600' }]}>{foto.entrega.calle}</Text>
               </View>
             </View>
+            {foto.repartidor && foto.estado !== 'ENTREGADO' && (
+              <Text style={texto.pequeno}>Tu repartidor: {textoPromedio(foto.calificacion_repartidor)}</Text>
+            )}
             <Text style={[texto.pequeno, { fontFamily: 'monospace' }]}>Pedido #{pedidoId.slice(0, 8)}</Text>
+            {pedido?.estado === 'ENTREGADO' && pedido.entregado_en && Date.now() - Date.parse(pedido.entregado_en) <= PLAZO_CALIFICAR_MS && (
+              <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: espacio.md }}>
+                {puedeCalificar(pedido) ? (
+                  <CalificarPedido
+                    api={api}
+                    pedidoId={pedidoId}
+                    alVencer={alVencer}
+                    alCalificar={(e) => setPedido((p) => p && { ...p, calificacion: { ...e, creada_en: new Date().toISOString() } })}
+                  />
+                ) : (
+                  pedido.calificacion && <Mensaje texto={`¡Gracias por calificar! Comercio ★ ${pedido.calificacion.comercio} · Repartidor ★ ${pedido.calificacion.repartidor}`} tono="exito" />
+                )}
+                <DejarPropina api={api} pedidoId={pedidoId} alVencer={alVencer} />
+              </ScrollView>
+            )}
           </>
         )}
       </View>

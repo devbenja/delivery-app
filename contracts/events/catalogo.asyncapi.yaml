@@ -1,15 +1,16 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Catálogo
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Paso 2 de la saga del pedido (docs/adr/004-saga-del-pedido.md): **reservar el stock** y, si el pedido
     se cancela, **devolverlo** (la compensación).
 
-    ## Qué consume (cola `catalogo.stock`)
+    ## Qué consume (cola `catalogo.pedidos`)
 
-    Enlazada a `pedido.creado.v1` y `pedido.cancelado.v1`, con `catalogo.stock.reintento` (TTL 5 s) y
-    `catalogo.stock.dlq`. Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
+    Enlazada a `pedido.creado.v1`, `pedido.cancelado.v1` y, desde v0.5.0, `pedido.calificado.v1`, con
+    `catalogo.pedidos.reintento` (TTL 5 s) y `catalogo.pedidos.dlq`. Hasta v0.4.0 se llamaba `catalogo.stock`:
+    las colas viejas (`catalogo.stock`, `.reintento` y `.dlq`) se borran al arrancar. Desde la Fase 16, un mensaje que va a la DLQ lleva el motivo en headers y lo recoge `operaciones`
     (ver `operaciones.asyncapi.yaml`).
 
     | Evento | Qué hace catálogo |
@@ -22,6 +23,15 @@ info:
     | `pedido.cancelado.v1` repetido, o con reserva `RECHAZADA` | Nada que devolver. |
 
     Cada cambio de stock borra la copia del menú en Redis (Fase 5), así el menú muestra el stock real.
+
+    ### Promedio de cada comercio (v0.5.0, docs/adr/016-calificaciones-y-propinas.md)
+
+    | Evento | Qué hace catálogo |
+    | :--- | :--- |
+    | `pedido.calificado.v1` | En **una** transacción: anota el `pedido_id` (clave primaria) y suma `estrellas_comercio` a la suma del comercio y 1 a su cantidad. |
+    | `pedido.calificado.v1` repetido | El `pedido_id` ya está anotado: no suma nada. |
+
+    El promedio se publica en `GET /comercios/calificaciones` (contracts/api/catalogo.openapi.yaml v0.5.0).
 
     ## Qué publica (outbox de catálogo → `delivery.events`)
 
@@ -45,14 +55,16 @@ channels:
     messages:
       stockRechazado:
         $ref: '#/components/messages/StockRechazado'
-  stock:
-    address: catalogo.stock
-    description: Cola propia de catálogo, enlazada a `pedido.creado.v1` y `pedido.cancelado.v1`.
+  pedidos:
+    address: catalogo.pedidos
+    description: Cola propia de catálogo, enlazada a `pedido.creado.v1`, `pedido.cancelado.v1` y `pedido.calificado.v1`.
     messages:
       pedidoCreado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCreado'
       pedidoCancelado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+      pedidoCalificado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCalificado'
 
 operations:
   publicarStockReservado:
@@ -66,7 +78,7 @@ operations:
   recibirPedidos:
     action: receive
     channel:
-      $ref: '#/channels/stock'
+      $ref: '#/channels/pedidos'
 
 components:
   messages:

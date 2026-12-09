@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Servicio de Catálogo
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock, su horario (v0.2.0),
-    la búsqueda de productos en toda la plataforma (v0.3.0) y las fotos de productos y comercios (v0.4.0).
+    la búsqueda de productos en toda la plataforma (v0.3.0), las fotos de productos y comercios (v0.4.0) y el
+    promedio de las calificaciones de cada comercio (v0.5.0).
 
     Convenciones (iguales a pedidos):
     - Los montos son **enteros en centavos** (`1250` = 12,50).
@@ -19,6 +20,7 @@ info:
     | `POST /productos` | 401 | 403 | ✅ siempre a su nombre (`comercio_id` = `sub` del token) |
     | `PATCH` / `DELETE /productos/{productoId}` | 401 | 403 | ✅ solo los suyos; uno ajeno → 404 |
     | `GET /comercios/horarios` (v0.2.0) | ✅ | ✅ | ✅ |
+    | `GET /comercios/calificaciones` (v0.5.0) | ✅ | ✅ | ✅ |
     | `GET /productos/buscar` (v0.3.0) | ✅ | ✅ | ✅ |
     | `GET` / `PUT /comercios/me/horario` (v0.2.0) | 401 | 403 | ✅ el suyo |
     | `GET /comercios/fotos` (v0.4.0) | ✅ | ✅ | ✅ |
@@ -102,6 +104,7 @@ tags:
   - name: horario
   - name: busqueda
   - name: fotos
+  - name: calificaciones
 
 paths:
   /comercios/{comercioId}/productos:
@@ -144,6 +147,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ListaHorarios'
+
+  /comercios/calificaciones:
+    get:
+      operationId: listarCalificaciones
+      summary: El promedio de estrellas de cada comercio (público, v0.5.0)
+      description: |
+        Los comercios con al menos una calificación. Uno que no aparece todavía no tiene calificaciones.
+        Es un **dato precalculado**: catálogo suma las estrellas a medida que llegan los eventos
+        `pedido.calificado.v1` (contracts/events/catalogo.asyncapi.yaml v0.5.0), así responder no recorre las
+        calificaciones. `promedio` = suma ÷ cantidad, redondeado a 1 decimal.
+      tags: [calificaciones]
+      security: []
+      responses:
+        '200':
+          description: Promedios
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaCalificaciones'
 
   /productos/buscar:
     get:
@@ -869,6 +891,34 @@ components:
                 type: boolean
               semana:
                 $ref: '#/components/schemas/Semana'
+
+    ListaCalificaciones:
+      type: object
+      additionalProperties: false
+      required: [comercios]
+      properties:
+        comercios:
+          type: array
+          items:
+            $ref: '#/components/schemas/PromedioCalificaciones'
+
+    PromedioCalificaciones:
+      type: object
+      additionalProperties: false
+      required: [comercio_id, promedio, cantidad]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        promedio:
+          type: number
+          minimum: 1
+          maximum: 5
+          example: 4.6
+        cantidad:
+          type: integer
+          minimum: 1
+          example: 23
 
     Nombre:
       type: string

@@ -36,6 +36,13 @@ export interface Seguimiento {
   repartidor: Posicion | null;
   entrega: { calle: string; lat: number; lng: number };
   eta: Eta | null;
+  /** (v0.6.0) El promedio del repartidor asignado; null si no hay o nadie lo calificó. */
+  calificacion_repartidor: PromedioEstrellas | null;
+}
+
+export interface PromedioEstrellas {
+  promedio: number;
+  cantidad: number;
 }
 
 // Las claves de Redis. Todo lo de despacho empieza con "despacho:".
@@ -48,6 +55,12 @@ const clavePedido = (id: string) => `despacho:pedido:${id}`; // HASH con los dat
 // HASH lat, lng: dónde se retiran los pedidos del comercio. No es GEO porque se busca por id, no por cercanía
 // (y GEO redondea las coordenadas unos centímetros).
 const claveComercio = (id: string) => `despacho:comercio:${id}:ubicacion`;
+// (Fase 20) HASH suma/cantidad: el promedio precalculado de cada repartidor.
+const claveCalificacion = (id: string) => `despacho:repartidor:${id}:calificacion`;
+// (Fase 20) STRING con vencimiento: la calificación de este pedido ya se sumó (un evento repetido no suma).
+const claveCalificado = (pedidoId: string) => `despacho:calificado:${pedidoId}`;
+/** Se recuerda 30 días: un pedido solo se califica hasta 7 días después de la entrega. */
+const CALIFICADO_TTL_S = 30 * 24 * 3600;
 export const canalSeguimiento = (pedidoId: string) => `despacho:seguimiento:${pedidoId}`; // Pub/Sub (contrato)
 
 /** Cuántos candidatos se revisan en cada búsqueda (los más cercanos primero). */
@@ -107,6 +120,12 @@ redis.call('HSET', KEYS[1], 'estado', 'ENTREGADO', 'entregado_en', ARGV[2])
 if redis.call('GET', KEYS[3]) == ARGV[4] then redis.call('DEL', KEYS[3]) end
 redis.call('RPUSH', KEYS[2], ARGV[3])
 return 'ok'`;
+// Calificación (Fase 20): anota el pedido y suma, de una vez. Si el pedido ya estaba anotado, no suma nada.
+const LUA_CALIFICAR = `
+if not redis.call('SET', KEYS[1], '1', 'NX', 'EX', ARGV[2]) then return 0 end
+redis.call('HINCRBY', KEYS[2], 'suma', ARGV[1])
+redis.call('HINCRBY', KEYS[2], 'cantidad', 1)
+return 1`;
 // Repartidor desconectado (v0.4.0): si sigue sin conexión y el pedido sigue ASIGNADO a él (no lo retiró),
 // el pedido vuelve a la fila con su lugar de siempre y el repartidor queda sin pedido. Todo de una vez:
 // si justo volvió a conectarse, o retiró el pedido, no se toca nada.
@@ -399,6 +418,24 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
     };
   }
 
+  // ───────────────────────── Calificaciones (Fase 20) ─────────────────────────
+
+  /** pedido.calificado.v1: suma las estrellas al promedio del repartidor, una sola vez por pedido. */
+  async sumarCalificacion(p: { pedido_id: string; repartidor_id: string; estrellas_repartidor: number }): Promise<void> {
+    const sumada = await this.r.eval(LUA_CALIFICAR, 2, claveCalificado(p.pedido_id), claveCalificacion(p.repartidor_id), p.estrellas_repartidor, CALIFICADO_TTL_S);
+    this.logger.log(
+      sumada === 1
+        ? `Repartidor ${p.repartidor_id}: +${p.estrellas_repartidor}★ (pedido ${p.pedido_id})`
+        : `Pedido ${p.pedido_id}: su calificación ya estaba sumada (evento repetido)`,
+    );
+  }
+
+  /** El promedio de un repartidor (suma ÷ cantidad, a 1 decimal), o null si nadie lo calificó. */
+  async calificacionDe(repartidorId: string): Promise<PromedioEstrellas | null> {
+    const [suma, cantidad] = (await this.r.hmget(claveCalificacion(repartidorId), 'suma', 'cantidad')).map(Number);
+    return cantidad > 0 ? { promedio: Math.round((suma / cantidad) * 10) / 10, cantidad } : null;
+  }
+
   /** `undefined` si el pedido no existe o quien pregunta no puede verlo (para no revelar que existe). */
   async seguimiento(usuario: { sub: string; rol: Rol }, pedidoId: string): Promise<Seguimiento | undefined> {
     const pedido = await this.r.hgetall(clavePedido(pedidoId));
@@ -415,7 +452,8 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
     const repartidor = pedido.repartidor_id ? await this.posicion(pedido.repartidor_id) : null;
     const enViaje = estado === 'ASIGNADO' || estado === 'EN_CAMINO';
     const eta = enViaje && repartidor ? await this.ruteo.eta(repartidor, entrega) : null;
-    return { pedido_id: pedidoId, estado, repartidor, entrega, eta };
+    const calificacion_repartidor = pedido.repartidor_id ? await this.calificacionDe(pedido.repartidor_id) : null;
+    return { pedido_id: pedidoId, estado, repartidor, entrega, eta, calificacion_repartidor };
   }
 
   // ───────────────────────── Auxiliares ─────────────────────────

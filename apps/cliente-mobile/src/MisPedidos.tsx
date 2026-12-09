@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { crearApi, SesionVencida, type Comercio, type Pedido } from './api';
 import { etiquetaEstado, juntarPaginas, resumenDeItems } from './mis-pedidos';
+import { puedeCalificar } from './calificar';
 import { formatearPrecio } from './pedido-flujo';
 import { color, espacio, numeros, radio, texto } from './tema';
 import { Boton, BotonRedondo, e, Insignia, Mensaje, Tarjeta } from './ui';
@@ -115,6 +116,8 @@ export function MisPedidos({
             </View>
             <View style={[e.fila, { gap: espacio.sm }]}>
               <Boton texto="Ver" alTocar={() => alVer(p.id)} variante="secundario" chico estilo={{ flex: 1 }} />
+              {/* (Fase 20) Calificar abre el seguimiento del pedido entregado, donde está la tarjeta "¿Cómo te fue?". */}
+              {puedeCalificar(p) && <Boton texto="★ Calificar" alTocar={() => alVer(p.id)} variante="secundario" chico estilo={{ flex: 1 }} />}
               {terminado(p) && comercio && (
                 <Boton texto="↻  Volver a pedir" alTocar={() => alRepetir(p, comercio)} chico estilo={{ flex: 1 }} />
               )}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Despacho
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API REST del microservicio `despacho`: dónde está cada repartidor, a quién se le asigna cada pedido,
     cuánto falta para que llegue y cuánto cuesta el envío (v0.4.0).
@@ -53,12 +53,22 @@ info:
     `POST /pedidos`; pedidos verifica la firma con la clave pública de despacho y usa ese costo sin volver a
     calcularlo. Nadie puede cambiar el precio en el camino: cambiar un número rompe la firma.
 
+    ## Calificación de cada repartidor (v0.6.0, docs/adr/016-calificaciones-y-propinas.md)
+
+    Despacho escucha `pedido.calificado.v1` y suma `estrellas_repartidor` a la suma del repartidor y 1 a su
+    cantidad, en Redis (`despacho:repartidor:{id}:calificacion`, un HASH `suma`/`cantidad`). Un script Lua
+    anota el `pedido_id` y suma en la misma operación atómica: un evento repetido no suma dos veces.
+    `promedio` = suma ÷ cantidad, redondeado a 1 decimal.
+
+    - El cliente lo ve en el seguimiento (`calificacion_repartidor`).
+    - El repartidor ve la suya en `GET /repartidores/me/calificacion`.
+
     ## Quién puede qué
 
     | Operación | Quién |
     |---|---|
     | `POST /cotizaciones/envio` (v0.4.0) | `CLIENTE` (la cotización queda a su nombre: `sub` del token) |
-    | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `PUT /pedidos/{id}/retirado`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
+    | `PUT /repartidores/me/ubicacion`, `GET /repartidores/me/asignacion`, `GET /repartidores/me/calificacion` (v0.6.0), `PUT /pedidos/{id}/retirado`, `PUT /pedidos/{id}/entregado` | `REPARTIDOR` (el pedido debe ser suyo) |
     | `PUT /comercios/me/ubicacion` | `COMERCIO` |
     | `GET /repartidores/cercanos` | `ADMIN` |
     | `GET /pedidos/{id}/seguimiento` | el `CLIENTE` dueño, el `REPARTIDOR` asignado o `ADMIN`; cualquier otro → 404 |
@@ -113,6 +123,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MiAsignacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /repartidores/me/calificacion:
+    get:
+      operationId: verMiCalificacion
+      summary: El promedio de estrellas del repartidor (v0.6.0)
+      tags: [repartidores]
+      responses:
+        '200':
+          description: Su calificación
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MiCalificacion'
         '401':
           $ref: '#/components/responses/NoAutenticado'
         '403':
@@ -474,6 +501,41 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/Eta'
+        calificacion_repartidor:
+          description: |
+            (v0.6.0) El promedio del repartidor asignado. `null` si no hay repartidor o todavía nadie lo calificó.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/PromedioEstrellas'
+
+    PromedioEstrellas:
+      type: object
+      additionalProperties: false
+      required: [promedio, cantidad]
+      properties:
+        promedio:
+          type: number
+          minimum: 1
+          maximum: 5
+          example: 4.8
+        cantidad:
+          type: integer
+          minimum: 1
+          example: 57
+
+    MiCalificacion:
+      type: object
+      additionalProperties: false
+      required: [promedio, cantidad]
+      properties:
+        promedio:
+          description: '`null` mientras nadie lo calificó.'
+          type: [number, 'null']
+          minimum: 1
+          maximum: 5
+        cantidad:
+          type: integer
+          minimum: 0
 
     CotizarEnvioRequest:
       type: object

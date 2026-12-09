@@ -22,10 +22,27 @@ POST /pagos  (Idempotency-Key: <uuid>, { pedido_id, token_tarjeta })
 - **Dos redes de seguridad:** la clave de idempotencia frena los reintentos del mismo intento; el índice único parcial en `pagos(pedido_id)` frena un segundo pago del mismo pedido aunque llegue con otra clave.
 - **Si la pasarela no responde** (`502`), el pago queda `PENDIENTE` y la clave se suelta: reintentar **con la misma clave** retoma ese pago, y como la pasarela recibe la misma referencia, no hay cargo doble.
 - **Si el proceso se cae** a mitad de camino, la reserva de la clave vence sola a los 30 s (`CLAVE_BLOQUEO_MS`) y el próximo reintento la retoma.
-- **Errores antes de cobrar** (pedido ajeno → 404, pedido no `CREADO` → 409, pedidos caído → 502) borran la clave: no pasó nada, se puede reintentar con la misma.
+- **Errores antes de cobrar** (pedido ajeno → 404, pedido que no está `PENDIENTE_PAGO` → 409, pedidos caído → 502) borran la clave: no pasó nada, se puede reintentar con la misma.
 - Las claves se recuerdan **24 h** (`CLAVE_VIDA_MS`); una limpieza cada hora borra las vencidas.
 - **Datos de tarjeta:** solo llega el token; se guarda la marca y los últimos 4 dígitos. El cuerpo rechaza cualquier campo extra.
 - **Límite conocido:** si la pasarela se cae para siempre después de cobrar y el cliente nunca reintenta, el pago queda `PENDIENTE`. Con una pasarela real haría falta una tarea de conciliación que le pregunte por esos pagos.
+
+## Propinas (Fase 20, [`docs/adr/016-calificaciones-y-propinas.md`](../../docs/adr/016-calificaciones-y-propinas.md))
+
+```text
+POST /pagos/propinas  (Idempotency-Key: <uuid>, { pedido_id, monto_centavos, token_tarjeta })
+   1-5. El mismo camino idempotente que POST /pagos, con estas diferencias:
+        · el pedido tiene que estar ENTREGADO, hace 7 días o menos (si no → 409)
+        · el monto lo elige el cliente: de C$10 a C$1,000
+        · el repartidor sale de pedidos (quien lo entregó), nunca del cuerpo
+        · el pago se guarda con concepto PROPINA y repartidor_id
+        · aprobada, NO publica pago.aprobado.v1: la saga del pedido no se entera
+```
+
+- **Una propina por pedido:** el índice único parcial es ahora por `(pedido_id, concepto)`. Un pedido pagado admite su propina, pero otra propina con otra clave → 409. Una rechazada no cuenta.
+- **La huella de la clave** incluye `PROPINA` y el monto: la misma clave con otro monto, o la clave de un pago del pedido, → 422.
+- **Los reembolsos** (saga) solo devuelven pagos con concepto `PEDIDO`.
+- `GET /pagos/propinas/recibidas` (solo REPARTIDOR): el total, la cantidad y las 50 propinas aprobadas más nuevas.
 
 ## Comandos (desde esta carpeta)
 

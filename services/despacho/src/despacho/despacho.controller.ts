@@ -37,6 +37,13 @@ export class DespachoController {
     return this.despacho.asignacionDe(req.usuario.sub);
   }
 
+  /** (v0.6.0) El promedio de estrellas del repartidor. */
+  @Get('repartidores/me/calificacion')
+  async miCalificacion(@Req() req: RequestAutenticado) {
+    this.exigirRol(req, 'REPARTIDOR');
+    return (await this.despacho.calificacionDe(req.usuario.sub)) ?? { promedio: null, cantidad: 0 };
+  }
+
   /** Todos los conectados, para el mapa del panel de administración (v0.5.0). */
   @Get('repartidores/conectados')
   async conectados(@Req() req: RequestAutenticado) {

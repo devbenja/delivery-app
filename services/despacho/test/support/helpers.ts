@@ -126,6 +126,24 @@ export function eventoPedidoCancelado(confirmado: ReturnType<typeof eventoPedido
   });
 }
 
+/** (Fase 20) Un `pedido.calificado.v1`: el cliente calificó al repartidor. Sin validar, para probar los fuera de contrato. */
+export function eventoPedidoCalificado(repartidorId: string, estrellas: number, pedidoId: string = randomUUID()) {
+  return {
+    event_id: randomUUID(),
+    trace_id: randomBytes(16).toString('hex'),
+    timestamp: new Date().toISOString(),
+    event_type: 'pedido.calificado.v1',
+    payload: {
+      pedido_id: pedidoId,
+      comercio_id: randomUUID(),
+      repartidor_id: repartidorId,
+      estrellas_comercio: 5,
+      estrellas_repartidor: estrellas,
+      calificado_en: new Date().toISOString(),
+    },
+  };
+}
+
 function validado<T extends object>(esquema: string, evento: T): T {
   const validacion = contratoPedidos.validar(esquema, evento);
   if (!validacion.ok) throw new Error(`El evento de prueba no cumple el contrato: ${JSON.stringify(validacion.errores)}`);

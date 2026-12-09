@@ -41,6 +41,11 @@ export const consumidorPedidos: Provider = {
           validar: (e) => pedidos.validar('PedidoCanceladoEvento', e),
           manejar: (e) => despacho.cancelarPedido(e.payload.pedido_id),
         },
+        // Fase 20: el promedio del repartidor (contracts/events/despacho.asyncapi.yaml v0.7.0).
+        'pedido.calificado.v1': {
+          validar: (e) => pedidos.validar('PedidoCalificadoEvento', e),
+          manejar: (e) => despacho.sumarCalificacion(e.payload),
+        },
       },
     }),
 };

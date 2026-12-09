@@ -1,13 +1,15 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Despacho
-  version: 0.6.0
+  version: 0.7.0
   description: |
     El microservicio `despacho`:
     1. **Consume** de RabbitMQ, en su cola `despacho.pedidos`:
        - `pedido.confirmado.v1`: el pedido está **pagado**; se le busca repartidor (docs/adr/004-saga-del-pedido.md).
        - `pedido.listo.v1` (v0.3.0): el comercio terminó de prepararlo; recién ahora el repartidor puede retirarlo.
        - `pedido.cancelado.v1` (v0.3.0): el comercio rechazó un pedido pagado; se libera al repartidor asignado.
+       - `pedido.calificado.v1` (v0.7.0): el cliente calificó al repartidor; se suma a su promedio (una sola vez por
+         pedido: un script Lua anota el `pedido_id` y suma en la misma operación). Ver contracts/api/despacho.openapi.yaml v0.6.0.
     2. **Publica** en RabbitMQ (v0.3.0), con una outbox en Redis:
        - `pedido.retirado.v1`: el repartidor retiró el pedido del comercio;
        - `pedido.entregado.v1`: el repartidor lo entregó;
@@ -95,7 +97,9 @@ channels:
     address: despacho.pedidos
     servers:
       - $ref: '#/servers/rabbitmq'
-    description: Cola propia, enlazada a `delivery.events` con `pedido.confirmado.v1`, `pedido.listo.v1` y `pedido.cancelado.v1`.
+    description: |
+      Cola propia, enlazada a `delivery.events` con `pedido.confirmado.v1`, `pedido.listo.v1`, `pedido.cancelado.v1`
+      y, desde v0.7.0, `pedido.calificado.v1`.
     messages:
       pedidoConfirmado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoConfirmado'
@@ -103,6 +107,8 @@ channels:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoListo'
       pedidoCancelado:
         $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCancelado'
+      pedidoCalificado:
+        $ref: './pedidos.asyncapi.yaml#/components/messages/PedidoCalificado'
     bindings:
       amqp:
         is: queue

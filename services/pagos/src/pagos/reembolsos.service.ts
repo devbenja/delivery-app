@@ -64,7 +64,8 @@ export class ReembolsosService implements OnApplicationBootstrap, OnModuleDestro
   /** Reembolsa los pagos APROBADO del pedido, si el pedido está cancelado. */
   async reembolsarSiCancelado(pedidoId: string): Promise<number> {
     if (!(await this.estaCancelado(pedidoId))) return 0;
-    const aprobados = await this.prisma.pago.findMany({ where: { pedidoId, estado: 'APROBADO' }, select: { id: true } });
+    // Solo el cobro del pedido: una propina (Fase 20) es de un pedido ya entregado, que no se cancela.
+    const aprobados = await this.prisma.pago.findMany({ where: { pedidoId, estado: 'APROBADO', concepto: 'PEDIDO' }, select: { id: true } });
     let devueltos = 0;
     for (const { id } of aprobados) {
       // La pasarela es idempotente por referencia: si dos revisiones llegan juntas, el dinero se devuelve una vez.

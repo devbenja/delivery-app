@@ -10,7 +10,8 @@ App de React Native (Expo) para repartidores: con el interruptor **Conectado** m
   - el celular se registra al entrar y se da de baja al salir;
   - en la tarjeta 🔔 Avisos se elige qué suena;
   - para recibirlos de verdad hacen falta una *development build* y el `projectId` de EAS, como en la app del cliente.
-- La lógica sin pantallas (`src/api.ts`, `src/emisor.ts`, `src/simulador.ts`, `src/push.ts`) tiene tests en `test/` que corren en Node.
+- **Tu calificación y propinas** (Fase 20, `docs/adr/016-calificaciones-y-propinas.md`): una tarjeta con el promedio de estrellas (`GET /api/repartidores/me/calificacion`) y el total de propinas recibidas (`GET /api/pagos/propinas/recibidas`). Se refresca cada minuto.
+- La lógica sin pantallas (`src/api.ts`, `src/emisor.ts`, `src/simulador.ts`, `src/push.ts`, `src/ganancias.ts`) tiene tests en `test/` que corren en Node.
 
 ## Comandos (desde esta carpeta)
 

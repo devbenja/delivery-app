@@ -30,7 +30,14 @@ WS  /api/seguimiento                → posición del repartidor en vivo (cada v
 - **WebSocket** (`src/seguimiento-socket.ts`): se autentica con el token en el primer mensaje, pide seguir el pedido y reconecta solo con espera creciente (0,5 s, 1 s, 2 s… hasta 10 s). No reintenta si el token fue rechazado (4401) o el pedido no es suyo.
 - **Mapa** (`src/mapa-html.ts`): una sola página con MapLibre GL que se muestra en un `iframe` (web, `Mapa.web.tsx`) o en un `WebView` (celular, `Mapa.tsx`). MapLibre se carga de jsDelivr con la versión fija y su huella SRI.
 - **Tiles:** usa los servidores de OpenStreetMap, que sirven para desarrollo. En producción hay que usar un proveedor de tiles propio o pago (su política de uso no permite tráfico alto).
-- Un pedido hecho en otro momento se abre pegando su número en "¿Ya pediste?" (todavía no hay una lista "mis pedidos").
+- Un pedido hecho en otro momento se abre desde **Mis pedidos** o pegando su número en "¿Ya pediste?".
+
+## Calificar y dejar propina (Fase 20, `docs/adr/016-calificaciones-y-propinas.md`)
+
+- **Al entregarse el pedido**, el seguimiento muestra "¿Cómo te fue?": estrellas y comentario opcional para el comercio y para el repartidor (`POST /api/pedidos/{id}/calificacion`). Se puede una sola vez y hasta 7 días después. En **Mis pedidos**, los entregados sin calificar tienen el botón **★ Calificar**.
+- **La propina** (`src/calificar.ts`, `IntentoDePropina`): se elige C$20, C$40 o C$60 y la tarjeta. Cada intento lleva su propia `Idempotency-Key`; reintentar el mismo intento después de un error de red repite la clave, así nunca se cobra dos veces.
+- **Las estrellas**: "★ 4.6 (23)" en cada comercio de la lista y en la cabecera del menú (`GET /api/comercios/calificaciones`), o "Nuevo" si nadie lo calificó. El seguimiento muestra el promedio del repartidor mientras viene en camino.
+- La pantalla está en `src/CalificarPantalla.tsx`. No se llama `Calificar.tsx` porque Windows no distingue mayúsculas en los nombres de archivo y chocaría con `calificar.ts`.
 
 ## Avisos al celular (Fase 19, `docs/adr/015-notificaciones-push.md`)
 

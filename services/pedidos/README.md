@@ -32,6 +32,15 @@ Todas las rutas exigen el JWT del servicio de usuarios. Pedidos lo verifica **po
 
 Un pedido ajeno responde 404 y no 403 para no revelar qué ids existen. El servicio escucha solo en `HOST=127.0.0.1`: desde otra máquina se entra por el gateway.
 
+## Calificaciones (Fase 20, [`docs/adr/016-calificaciones-y-propinas.md`](../../docs/adr/016-calificaciones-y-propinas.md))
+
+- `POST /pedidos/{id}/calificacion`: el CLIENTE califica al comercio y al repartidor (1 a 5 estrellas, comentario opcional de hasta 500 caracteres).
+  - Solo un pedido suyo `ENTREGADO`, hasta 7 días después de `entregado_en`; si no → 409.
+  - **Una sola vez:** `calificaciones.pedido_id` es clave primaria, así que un segundo intento (aunque llegue al mismo tiempo) → 409.
+- `GET /pedidos/{id}/calificacion`: la ven el cliente dueño o un ADMIN.
+- El pedido guarda `repartidor_id` y `entregado_en` (llegan con `pedido.entregado.v1`) y muestra `calificacion` (solo las estrellas) en `GET /pedidos/{id}` y en "Mis pedidos".
+- La calificación y `pedido.calificado.v1` se guardan en la **misma transacción** (outbox). El evento lleva solo las estrellas; los comentarios no salen de este servicio.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

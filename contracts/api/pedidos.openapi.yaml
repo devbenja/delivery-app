@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.7.0
+  version: 0.8.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -21,6 +21,8 @@ info:
     | `GET /pedidos/{pedidoId}` | solo los suyos; ajenos → 404 | solo los de su negocio (v0.4.0); ajenos → 404 | todos | 403 |
     | `POST /pedidos/{pedidoId}/cancelar` | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
     | `POST /pedidos/{pedidoId}/aceptar`, `/rechazar`, `/listo` (v0.4.0) | 403 | solo los de su negocio; ajenos → 404 | 403 | 403 |
+    | `POST /pedidos/{pedidoId}/calificacion` (v0.8.0) | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
+    | `GET /pedidos/{pedidoId}/calificacion` (v0.8.0) | solo los suyos; ajenos → 404 | 403 | todos | 403 |
 
     Un pedido ajeno responde **404 y no 403**: así no se revela que ese id existe.
 
@@ -87,6 +89,25 @@ info:
     Con eso guarda `costo_envio_centavos` **tal como se cotizó**: no se recalcula después, aunque la tarifa
     cambie o el repartidor tome otra ruta. `total_centavos` = `subtotal_centavos` (los productos) +
     `costo_envio_centavos`, y es lo que cobra pagos.
+
+    ## Calificaciones (v0.8.0, docs/adr/016-calificaciones-y-propinas.md)
+
+    Después de la entrega, el cliente califica **una sola vez** su pedido: de 1 a 5 estrellas al comercio y de 1
+    a 5 al repartidor, cada una con un comentario opcional.
+
+    | Situación | Respuesta |
+    |---|---|
+    | Pedido propio `ENTREGADO`, sin calificar, hasta 7 días después de `entregado_en` | `201` |
+    | Ya está calificado | `409` (una calificación no se cambia) |
+    | Todavía no se entregó (o se canceló) | `409` |
+    | Pasaron más de 7 días desde la entrega | `409` |
+    | Pedido ajeno o inexistente | `404` |
+
+    La calificación y el evento `pedido.calificado.v1` se guardan en la **misma transacción** (outbox).
+    Con ese evento, catálogo actualiza el promedio del comercio y despacho el del repartidor (contracts/events/pedidos.asyncapi.yaml).
+
+    Para eso, pedidos guarda **quién entregó** el pedido y cuándo (`repartidor_id`, `entregado_en`), que trae
+    `pedido.entregado.v1` de despacho. Pagos los usa para la propina.
 
 servers:
   - url: http://localhost:3001
@@ -233,6 +254,66 @@ paths:
           $ref: '#/components/responses/Prohibido'
         '404':
           $ref: '#/components/responses/NoEncontrado'
+
+  /pedidos/{pedidoId}/calificacion:
+    post:
+      operationId: calificarPedido
+      summary: Calificar al comercio y al repartidor de un pedido entregado (v0.8.0)
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalificarPedidoRequest'
+      responses:
+        '201':
+          description: Calificación guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calificacion'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: Ya está calificado, todavía no se entregó o pasaron más de 7 días desde la entrega.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+    get:
+      operationId: obtenerCalificacion
+      summary: La calificación de un pedido (v0.8.0)
+      tags: [pedidos]
+      parameters:
+        - $ref: '#/components/parameters/PedidoId'
+      responses:
+        '200':
+          description: La calificación
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calificacion'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          description: No existe el pedido, no es de quien pregunta, o todavía no se calificó.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
 
   /pedidos/{pedidoId}/cancelar:
     post:
@@ -541,10 +622,96 @@ components:
           type: string
           format: date-time
           description: Si a esta hora no hay un pago aprobado, el pedido se cancela (`PAGO_VENCIDO`) y el stock vuelve al menú.
+        repartidor_id:
+          description: (v0.8.0) Quién lo entregó. `null` hasta que esté `ENTREGADO`.
+          type: [string, 'null']
+          format: uuid
+        entregado_en:
+          description: (v0.8.0) Cuándo se entregó. `null` hasta que esté `ENTREGADO`.
+          type: [string, 'null']
+          format: date-time
+        calificacion:
+          description: (v0.8.0) Las estrellas que dio el cliente, o `null` si todavía no calificó.
+          oneOf:
+            - $ref: '#/components/schemas/EstrellasDelPedido'
+            - type: 'null'
         creado_en:
           type: string
           format: date-time
         actualizado_en:
+          type: string
+          format: date-time
+
+    Estrellas:
+      type: integer
+      minimum: 1
+      maximum: 5
+
+    Opinion:
+      type: object
+      additionalProperties: false
+      required: [estrellas]
+      properties:
+        estrellas:
+          $ref: '#/components/schemas/Estrellas'
+        comentario:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Llegó caliente y rápido
+
+    CalificarPedidoRequest:
+      type: object
+      additionalProperties: false
+      required: [comercio, repartidor]
+      properties:
+        comercio:
+          $ref: '#/components/schemas/Opinion'
+        repartidor:
+          $ref: '#/components/schemas/Opinion'
+
+    Calificacion:
+      type: object
+      additionalProperties: false
+      required: [pedido_id, comercio_id, repartidor_id, comercio, repartidor, creada_en]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        comercio_id:
+          type: string
+          format: uuid
+        repartidor_id:
+          type: string
+          format: uuid
+        comercio:
+          $ref: '#/components/schemas/OpinionGuardada'
+        repartidor:
+          $ref: '#/components/schemas/OpinionGuardada'
+        creada_en:
+          type: string
+          format: date-time
+
+    OpinionGuardada:
+      type: object
+      additionalProperties: false
+      required: [estrellas, comentario]
+      properties:
+        estrellas:
+          $ref: '#/components/schemas/Estrellas'
+        comentario:
+          type: [string, 'null']
+
+    EstrellasDelPedido:
+      type: object
+      additionalProperties: false
+      required: [comercio, repartidor, creada_en]
+      properties:
+        comercio:
+          $ref: '#/components/schemas/Estrellas'
+        repartidor:
+          $ref: '#/components/schemas/Estrellas'
+        creada_en:
           type: string
           format: date-time
 

@@ -6,6 +6,7 @@ import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, type Asi
 import { INTERVALO_UBICACION_MS } from './src/config';
 import { EmisorUbicacion } from './src/emisor';
 import { destinoDe, etapaDe } from './src/etapa';
+import { textoCalificacion, textoPropinas, type MiCalificacion, type PropinasRecibidas } from './src/ganancias';
 import { desactivarAvisos, type EstadoAvisos, type PreferenciaDeAviso } from './src/push';
 import { useAvisos } from './src/push-expo';
 import { avanzar } from './src/simulador';
@@ -353,6 +354,8 @@ function Panel({
         </View>
       </Tarjeta>
 
+      <TarjetaGanancias api={api} alVencer={alVencer} />
+
       <TarjetaAvisos api={api} estado={avisos} alVencer={alVencer} />
 
       <Boton texto="Cerrar sesión en todos los dispositivos" alTocar={cerrarTodas} variante="fantasma" chico />
@@ -364,6 +367,44 @@ const POR_QUE_NO: Record<Exclude<EstadoAvisos['estado'], 'activos'>, string> = {
   'sin-permiso': 'Sin permiso para avisos: actívalo en Ajustes → Notificaciones.',
   'no-disponible': 'Este dispositivo no recibe avisos (por ejemplo, en el navegador). Las preferencias igual se guardan.',
 };
+
+/** Cada cuánto se refrescan la calificación y las propinas (llegan después de cada entrega, cuando el cliente quiere). */
+const INTERVALO_GANANCIAS_MS = 60_000;
+
+/** (Fase 20) Cómo te califican y cuánto recibiste de propina. */
+function TarjetaGanancias({ api, alVencer }: { api: ReturnType<typeof crearApi>; alVencer: () => void }) {
+  const [calificacion, setCalificacion] = useState<MiCalificacion | null>(null);
+  const [propinas, setPropinas] = useState<PropinasRecibidas | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    const leer = () =>
+      Promise.all([api.miCalificacion(), api.misPropinas()])
+        .then(([c, p]) => {
+          if (!vivo) return;
+          setCalificacion(c);
+          setPropinas(p);
+          setError(false);
+        })
+        .catch((err) => (err instanceof SesionVencida ? alVencer() : vivo && setError(true)));
+    void leer();
+    const timer = setInterval(leer, INTERVALO_GANANCIAS_MS);
+    return () => {
+      vivo = false;
+      clearInterval(timer);
+    };
+  }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <Tarjeta estilo={{ gap: espacio.sm }}>
+      <Text style={[texto.tituloMd, { fontSize: 15 }]}>⭐ Tu calificación y propinas</Text>
+      {error && <Text style={[texto.pequeno, { color: color.peligro500 }]}>No se pudieron leer.</Text>}
+      {calificacion && <Text style={[texto.cuerpo, numeros, { color: color.tinta900, fontWeight: '700' }]}>{textoCalificacion(calificacion)}</Text>}
+      {propinas && <Text style={[texto.pequeno, numeros]}>💵 {textoPropinas(propinas)}</Text>}
+    </Tarjeta>
+  );
+}
 
 /** (Fase 19) Qué avisos suenan en el celular. La bandeja de notificaciones los guarda igual. */
 function TarjetaAvisos({ api, estado, alVencer }: { api: ReturnType<typeof crearApi>; estado: EstadoAvisos | null; alVencer: () => void }) {

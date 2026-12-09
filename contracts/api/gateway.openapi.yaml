@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.16.0
+  version: 0.17.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -27,6 +27,8 @@ info:
     | `GET  /api/pedidos/{id}`    | pedidos          | `GET  /pedidos/{id}`    | Roles `CLIENTE`, `COMERCIO` y `ADMIN` (pedidos decide si es suyo) |
     | `POST /api/pedidos/{id}/cancelar` | pedidos    | `POST /pedidos/{id}/cancelar` | Solo rol `CLIENTE` (pedidos decide si es suyo) |
     | `POST /api/pedidos/{id}/aceptar`, `/rechazar`, `/listo` | pedidos | `POST /pedidos/{id}/aceptar`, `/rechazar`, `/listo` | Solo rol `COMERCIO` (pedidos decide si es suyo) |
+    | `POST /api/pedidos/{id}/calificacion` | pedidos | `POST /pedidos/{id}/calificacion` | Solo rol `CLIENTE` (pedidos decide si es suyo; v0.17.0) |
+    | `GET  /api/pedidos/{id}/calificacion` | pedidos | `GET /pedidos/{id}/calificacion` | Roles `CLIENTE` y `ADMIN` (v0.17.0) |
     | `GET  /api/comercios`       | usuarios         | `GET  /comercios`       | Pública (directorio de comercios) |
     | `GET  /api/comercios/{id}/productos` | catalogo | `GET  /comercios/{id}/productos` | Pública (menú) |
     | `GET  /api/comercios/horarios` | catalogo | `GET  /comercios/horarios` | Pública: quién está abierto (v0.11.0) |
@@ -38,12 +40,14 @@ info:
     | `POST /api/productos/{id}/foto/subida`, `PUT` / `DELETE /api/productos/{id}/foto` | catalogo | igual, sin `/api` | Solo rol `COMERCIO` (catálogo decide si es suyo; v0.15.0) |
     | `POST /api/comercios/me/foto/subida`, `PUT` / `DELETE /api/comercios/me/foto` | catalogo | igual, sin `/api` | Solo rol `COMERCIO` (v0.15.0) |
     | `GET  /api/comercios/fotos` | catalogo | `GET  /comercios/fotos` | Pública: la foto de cada comercio (v0.15.0) |
+    | `GET  /api/comercios/calificaciones` | catalogo | `GET /comercios/calificaciones` | Pública: el promedio de estrellas de cada comercio (v0.17.0) |
     | `GET  /api/notificaciones`  | notificaciones   | `GET  /notificaciones`  | Cualquier usuario con token (solo los suyos) |
     | `PUT  /api/notificaciones/{id}/leida` | notificaciones | `PUT /notificaciones/{id}/leida` | Cualquier usuario con token (solo los suyos) |
     | `POST /api/notificaciones/dispositivos`, `DELETE /api/notificaciones/dispositivos/{token}` | notificaciones | igual, sin `/api` | Roles `CLIENTE` y `REPARTIDOR`: el celular que recibe los avisos push (v0.16.0) |
     | `GET` / `PUT /api/notificaciones/preferencias` | notificaciones | `GET` / `PUT /notificaciones/preferencias` | Roles `CLIENTE` y `REPARTIDOR`: qué avisos suenan (v0.16.0) |
     | `PUT  /api/repartidores/me/ubicacion` | despacho | `PUT /repartidores/me/ubicacion` | Solo rol `REPARTIDOR` |
     | `GET  /api/repartidores/me/asignacion` | despacho | `GET /repartidores/me/asignacion` | Solo rol `REPARTIDOR` |
+    | `GET  /api/repartidores/me/calificacion` | despacho | `GET /repartidores/me/calificacion` | Solo rol `REPARTIDOR` (v0.17.0) |
     | `GET  /api/repartidores/cercanos` | despacho | `GET /repartidores/cercanos` | Solo rol `ADMIN` |
     | `PUT  /api/comercios/me/ubicacion` | despacho | `PUT /comercios/me/ubicacion` | Solo rol `COMERCIO` |
     | `POST /api/cotizaciones/envio` | despacho | `POST /cotizaciones/envio` | Solo rol `CLIENTE` (v0.11.0) |
@@ -51,6 +55,8 @@ info:
     | `PUT  /api/pedidos/{id}/retirado` | despacho | `PUT /pedidos/{id}/retirado` | Solo rol `REPARTIDOR` (el asignado) |
     | `PUT  /api/pedidos/{id}/entregado` | despacho | `PUT /pedidos/{id}/entregado` | Solo rol `REPARTIDOR` (el asignado) |
     | `POST /api/pagos`           | pagos            | `POST /pagos`           | Solo rol `CLIENTE` (con `Idempotency-Key`) |
+    | `POST /api/pagos/propinas`  | pagos            | `POST /pagos/propinas`  | Solo rol `CLIENTE` (con `Idempotency-Key`; v0.17.0) |
+    | `GET  /api/pagos/propinas/recibidas` | pagos   | `GET /pagos/propinas/recibidas` | Solo rol `REPARTIDOR` (v0.17.0) |
     | `GET  /api/pagos/{id}`      | pagos            | `GET  /pagos/{id}`      | Roles `CLIENTE` y `ADMIN` (pagos decide si es suyo) |
 
     Además, `ws://localhost:3000/api/seguimiento` es un **WebSocket** para ver moverse al repartidor de un pedido
@@ -419,6 +425,86 @@ paths:
         '504':
           $ref: '#/components/responses/ServicioSinRespuesta'
 
+  /api/pedidos/{pedidoId}/calificacion:
+    post:
+      operationId: gatewayCalificarPedido
+      summary: Calificar al comercio y al repartidor de un pedido entregado (→ pedidos, v0.17.0)
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './pedidos.openapi.yaml#/components/schemas/CalificarPedidoRequest'
+      responses:
+        '201':
+          description: Calificación guardada
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/Calificacion'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: Ya calificado, todavía no entregado o pasaron más de 7 días desde la entrega
+          content:
+            application/problem+json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/Problema'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+    get:
+      operationId: gatewayObtenerCalificacion
+      summary: La calificación de un pedido (→ pedidos, v0.17.0)
+      tags: [pedidos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE, ADMIN]
+      parameters:
+        - name: pedidoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: La calificación
+          content:
+            application/json:
+              schema:
+                $ref: './pedidos.openapi.yaml#/components/schemas/Calificacion'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
   /api/pedidos/{pedidoId}/cancelar:
     post:
       operationId: gatewayCancelarPedido
@@ -560,6 +646,24 @@ paths:
             application/json:
               schema:
                 $ref: './catalogo.openapi.yaml#/components/schemas/ListaFotosDeComercios'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/calificaciones:
+    get:
+      operationId: gatewayListarCalificacionesDeComercios
+      summary: El promedio de estrellas de cada comercio (→ catalogo, público, v0.17.0)
+      tags: [catalogo]
+      security: []
+      responses:
+        '200':
+          description: Promedios
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/ListaCalificaciones'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':
@@ -1153,6 +1257,30 @@ paths:
           description: Ubicación guardada
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/repartidores/me/calificacion:
+    get:
+      operationId: gatewayVerMiCalificacion
+      summary: El promedio de estrellas del repartidor (→ despacho, v0.17.0)
+      tags: [despacho]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      responses:
+        '200':
+          description: Su calificación
+          content:
+            application/json:
+              schema:
+                $ref: './despacho.openapi.yaml#/components/schemas/MiCalificacion'
         '401':
           $ref: '#/components/responses/NoAutenticado'
         '403':
@@ -1822,6 +1950,84 @@ paths:
             application/problem+json:
               schema:
                 $ref: './pagos.openapi.yaml#/components/schemas/Problema'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pagos/propinas:
+    post:
+      operationId: gatewayDejarPropina
+      summary: Dejarle una propina al repartidor de un pedido entregado, de forma idempotente (→ pagos, v0.17.0)
+      tags: [pagos]
+      security:
+        - bearerAuth: []
+      x-roles: [CLIENTE]
+      parameters:
+        - $ref: './pagos.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './pagos.openapi.yaml#/components/schemas/PropinaRequest'
+      responses:
+        '201':
+          description: Intento de propina registrado (ver `estado`); `Location` llega como `/api/pagos/{id}`
+          headers:
+            Location:
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: './pagos.openapi.yaml#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Pago'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: Clave en proceso (con `Retry-After`), ya hay una propina, no está entregado o pasaron más de 7 días
+          content:
+            application/problem+json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Problema'
+        '422':
+          description: La `Idempotency-Key` ya se usó con otra solicitud
+          content:
+            application/problem+json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/Problema'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/pagos/propinas/recibidas:
+    get:
+      operationId: gatewayPropinasRecibidas
+      summary: Las propinas que recibió el repartidor (→ pagos, v0.17.0)
+      tags: [pagos]
+      security:
+        - bearerAuth: []
+      x-roles: [REPARTIDOR]
+      responses:
+        '200':
+          description: Propinas recibidas
+          content:
+            application/json:
+              schema:
+                $ref: './pagos.openapi.yaml#/components/schemas/PropinasRecibidas'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':

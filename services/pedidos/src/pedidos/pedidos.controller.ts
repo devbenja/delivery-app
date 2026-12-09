@@ -20,7 +20,7 @@ import type { EstadoPedido } from '../generated/prisma/client';
 import { decodificarCursor } from './cursor';
 import { ESTADOS } from './maquina-estados';
 import { AccionComercio, FiltrosHistorial, hoyEnManagua, PedidosService } from './pedidos.service';
-import { CrearPedidoDto, MetricasDelDiaDto, PaginaPedidosDto, PedidoDto, ResumenDelDiaDto } from './pedidos.types';
+import { CalificacionDto, CalificarPedidoDto, CrearPedidoDto, MetricasDelDiaDto, PaginaPedidosDto, PedidoDto, ResumenDelDiaDto } from './pedidos.types';
 
 const UUID = { type: 'string', format: 'uuid' } as const;
 // Los parámetros de GET /pedidos y /pedidos/resumen (v0.5.0). Constantes: Ajv cachea cada esquema por referencia.
@@ -109,6 +109,33 @@ export class PedidosController {
     const ajeno = (rol === 'CLIENTE' && pedido?.cliente_id !== sub) || (rol === 'COMERCIO' && pedido?.comercio_id !== sub);
     if (!pedido || ajeno) throw new NotFoundException(`No existe el pedido ${pedidoId}`);
     return pedido;
+  }
+
+  // ───── Calificaciones (v0.8.0, docs/adr/016-calificaciones-y-propinas.md) ─────
+
+  /** Solo el cliente dueño, una vez, con el pedido ENTREGADO y hasta 7 días después. */
+  @Post(':pedidoId/calificacion')
+  async calificar(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string, @Body() body: unknown): Promise<CalificacionDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'CLIENTE') throw new ForbiddenException('Solo el cliente califica su pedido');
+    this.validarId(pedidoId);
+    const cuerpo = this.contrato.validar('CalificarPedidoRequest', body);
+    if (!cuerpo.ok) throw new ValidacionFallida(cuerpo.errores);
+
+    const r = await this.pedidos.calificar(sub, pedidoId, body as CalificarPedidoDto, traceIdActual());
+    if (r.tipo === 'no-existe') throw new NotFoundException(`No existe el pedido ${pedidoId}`);
+    if (r.tipo === 'no-se-puede') throw new ConflictException(`El pedido ${pedidoId} no se puede calificar: ${r.motivo}`);
+    return r.calificacion;
+  }
+
+  @Get(':pedidoId/calificacion')
+  async calificacion(@Req() req: RequestAutenticado, @Param('pedidoId') pedidoId: string): Promise<CalificacionDto> {
+    const { sub, rol } = req.usuario;
+    if (rol !== 'CLIENTE' && rol !== 'ADMIN') throw new ForbiddenException('Solo el cliente o un ADMIN ven la calificación');
+    this.validarId(pedidoId);
+    const c = await this.pedidos.calificacionDe(pedidoId);
+    if (!c || (rol === 'CLIENTE' && c.clienteId !== sub)) throw new NotFoundException(`El pedido ${pedidoId} no tiene calificación`);
+    return c.calificacion;
   }
 
   /** Solo el cliente dueño, antes de pagar. Dispara las compensaciones de la saga (pedido.cancelado.v1). */

@@ -74,6 +74,21 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/pedidos/${m[1]}/cancelar`,
     acceso: ['CLIENTE'],
   },
+  // Calificaciones (Fase 20): el cliente califica su pedido entregado; la lee él o un ADMIN (pedidos decide si es suyo).
+  {
+    metodo: 'POST',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/calificacion$/,
+    servicio: 'pedidos',
+    destino: (m) => `/pedidos/${m[1]}/calificacion`,
+    acceso: ['CLIENTE'],
+  },
+  {
+    metodo: 'GET',
+    patron: /^\/api\/pedidos\/([A-Za-z0-9-]+)\/calificacion$/,
+    servicio: 'pedidos',
+    destino: (m) => `/pedidos/${m[1]}/calificacion`,
+    acceso: ['CLIENTE', 'ADMIN'],
+  },
   // Directorio público de comercios (usuarios): dónde se puede pedir.
   { metodo: 'GET', patron: /^\/api\/comercios$/, servicio: 'usuarios', destino: () => '/comercios', acceso: 'publica' },
   // Catálogo: el menú es público (con caché en el servicio); administrar productos es solo de COMERCIO,
@@ -92,6 +107,8 @@ export const RUTAS: Ruta[] = [
   // Fotos (Fase 18): el gateway solo pasa los pedidos de pase y de confirmación; los archivos los sube la app
   // directo al almacenamiento con las URLs prefirmadas. Cuál producto es de quién lo decide catálogo (ajeno → 404).
   { metodo: 'GET', patron: /^\/api\/comercios\/fotos$/, servicio: 'catalogo', destino: () => '/comercios/fotos', acceso: 'publica' },
+  // Promedio de estrellas de cada comercio (Fase 20): público, como el horario y las fotos.
+  { metodo: 'GET', patron: /^\/api\/comercios\/calificaciones$/, servicio: 'catalogo', destino: () => '/comercios/calificaciones', acceso: 'publica' },
   { metodo: 'POST', patron: /^\/api\/comercios\/me\/foto\/subida$/, servicio: 'catalogo', destino: () => '/comercios/me/foto/subida', acceso: ['COMERCIO'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/foto$/, servicio: 'catalogo', destino: () => '/comercios/me/foto', acceso: ['COMERCIO'] },
   { metodo: 'DELETE', patron: /^\/api\/comercios\/me\/foto$/, servicio: 'catalogo', destino: () => '/comercios/me/foto', acceso: ['COMERCIO'] },
@@ -146,6 +163,8 @@ export const RUTAS: Ruta[] = [
   // Despacho: ubicaciones, asignación y seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
   { metodo: 'PUT', patron: /^\/api\/repartidores\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/repartidores/me/ubicacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/me\/asignacion$/, servicio: 'despacho', destino: () => '/repartidores/me/asignacion', acceso: ['REPARTIDOR'] },
+  // Su promedio de estrellas (Fase 20).
+  { metodo: 'GET', patron: /^\/api\/repartidores\/me\/calificacion$/, servicio: 'despacho', destino: () => '/repartidores/me/calificacion', acceso: ['REPARTIDOR'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/cercanos$/, servicio: 'despacho', destino: () => '/repartidores/cercanos', acceso: ['ADMIN'] },
   { metodo: 'GET', patron: /^\/api\/repartidores\/conectados$/, servicio: 'despacho', destino: () => '/repartidores/conectados', acceso: ['ADMIN'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/ubicacion$/, servicio: 'despacho', destino: () => '/comercios/me/ubicacion', acceso: ['COMERCIO'] },
@@ -168,6 +187,10 @@ export const RUTAS: Ruta[] = [
   },
   // Pagos: solo el cliente paga (con Idempotency-Key, que el proxy reenvía). De quién es cada pago lo decide pagos.
   { metodo: 'POST', patron: /^\/api\/pagos$/, servicio: 'pagos', destino: () => '/pagos', acceso: ['CLIENTE'] },
+  // Propinas (Fase 20): el cliente la deja (con Idempotency-Key); el repartidor ve las suyas.
+  // Van antes de /api/pagos/{id} para que "propinas" no se tome por un id.
+  { metodo: 'POST', patron: /^\/api\/pagos\/propinas$/, servicio: 'pagos', destino: () => '/pagos/propinas', acceso: ['CLIENTE'] },
+  { metodo: 'GET', patron: /^\/api\/pagos\/propinas\/recibidas$/, servicio: 'pagos', destino: () => '/pagos/propinas/recibidas', acceso: ['REPARTIDOR'] },
   {
     metodo: 'GET',
     patron: /^\/api\/pagos\/([A-Za-z0-9-]+)$/,

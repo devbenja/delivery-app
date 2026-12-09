@@ -9,6 +9,8 @@ import {
   VerificadorJwt,
 } from '@delivery/shared';
 import { MenuCache } from './cache/menu-cache';
+import { CalificacionesController } from './calificaciones/calificaciones.controller';
+import { CalificacionesService } from './calificaciones/calificaciones.service';
 import { BusquedaController } from './busqueda/busqueda.controller';
 import { BusquedaService } from './busqueda/busqueda.service';
 import { APP_CONFIG, AppConfig } from './config';
@@ -28,7 +30,7 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [ProductosController, BusquedaController, HorarioController, FotosController],
+      controllers: [ProductosController, BusquedaController, HorarioController, FotosController, CalificacionesController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         PrismaService,
@@ -38,10 +40,11 @@ export class AppModule {
         FotosService,
         HorarioService,
         StockService,
+        CalificacionesService,
         JwtAuthGuard,
         // Solo la clave pública: catálogo puede verificar pulseras, nunca fabricarlas.
         { provide: VERIFICADOR_JWT, useFactory: () => new VerificadorJwt(config.jwtPublicKeyPem) },
-        // Saga del pedido: outbox para responder y consumidor de la cola catalogo.stock.
+        // Saga del pedido: outbox para responder y consumidor de la cola catalogo.pedidos (antes catalogo.stock).
         { provide: PublicadorEventos, useFactory: () => new PublicadorEventos(config.rabbitmqUrl, 'catalogo') },
         {
           provide: TrabajadorOutbox,
@@ -54,13 +57,16 @@ export class AppModule {
         },
         {
           provide: ConsumidorEventos,
-          inject: [StockService],
-          useFactory: (stock: StockService) =>
+          inject: [StockService, CalificacionesService],
+          useFactory: (stock: StockService, calificaciones: CalificacionesService) =>
             new ConsumidorEventos({
               nombre: 'catalogo',
               rabbitmqUrl: config.rabbitmqUrl,
-              cola: 'catalogo.stock',
+              cola: 'catalogo.pedidos',
+              // v0.5.0: la cola se llamaba catalogo.stock; ahora también recibe las calificaciones.
+              colasViejas: ['catalogo.stock', 'catalogo.stock.reintento', 'catalogo.stock.dlq'],
               eventos: {
+                'pedido.calificado.v1': { validar: (e) => pedidos.validar('PedidoCalificadoEvento', e), manejar: (e) => calificaciones.sumar(e) },
                 'pedido.creado.v1': { validar: (e) => pedidos.validar('PedidoCreadoEvento', e), manejar: (e) => stock.reservar(e) },
                 'pedido.cancelado.v1': { validar: (e) => pedidos.validar('PedidoCanceladoEvento', e), manejar: (e) => stock.liberar(e) },
               },

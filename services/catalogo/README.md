@@ -47,6 +47,12 @@ Las fotos viven en un almacenamiento de objetos compatible con S3 (MinIO en loca
 - **Cliente S3 propio** (`src/fotos/s3.ts`): firma SigV4 con `node:crypto`, sin el SDK de AWS. Variables `S3_*` en `.env.example`.
 - **Tests:** `test/fotos.api.spec.ts` levanta un MinIO real con Testcontainers.
 
+## Promedio de estrellas (Fase 20, [`docs/adr/016-calificaciones-y-propinas.md`](../../docs/adr/016-calificaciones-y-propinas.md))
+
+- La cola `catalogo.pedidos` (antes `catalogo.stock`; las colas viejas se borran al arrancar) recibe también `pedido.calificado.v1`.
+- Cada comercio tiene un **marcador** en `calificaciones_comercio`: `suma` y `cantidad`. Cada evento suma sus estrellas en una transacción que también anota el pedido en `calificaciones_procesadas`. Si el evento llega repetido, no suma otra vez.
+- `GET /comercios/calificaciones` (público) devuelve el promedio (un decimal) y la cantidad de cada comercio calificado. Los que nadie calificó no aparecen.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

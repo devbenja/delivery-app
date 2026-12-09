@@ -7,7 +7,7 @@ import { PedidosClient } from '../pedidos/pedidos.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdempotenciaService } from './idempotencia.service';
 import { ReembolsosService } from './reembolsos.service';
-import type { PagarDto, PagoDto } from './pagos.types';
+import type { PagarDto, PagoDto, PropinaDto, PropinasRecibidasDto } from './pagos.types';
 
 export interface ResultadoPagar {
   codigo: number;
@@ -16,6 +16,9 @@ export interface ResultadoPagar {
   repetida: boolean;
 }
 
+/** (Fase 20) Hasta cuándo se puede dejar propina después de la entrega (igual que calificar). */
+export const PLAZO_PROPINA_MS = 7 * 24 * 3_600_000;
+
 const esPagoDuplicado = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 export function aDto(p: Pago): PagoDto {
@@ -23,6 +26,8 @@ export function aDto(p: Pago): PagoDto {
     id: p.id,
     pedido_id: p.pedidoId,
     cliente_id: p.clienteId,
+    concepto: p.concepto,
+    repartidor_id: p.repartidorId,
     estado: p.estado,
     monto_centavos: p.montoCentavos,
     moneda: p.moneda,
@@ -60,7 +65,45 @@ export class PagosService {
    * 4. guarda el resultado en el pago y la respuesta en la clave.
    */
   async pagar(clienteId: string, clave: string, cuerpo: PagarDto, authorization: string): Promise<ResultadoPagar> {
-    const reclamo = await this.idempotencia.reclamar(clienteId, clave, IdempotenciaService.huella(cuerpo));
+    return this.procesar(clienteId, clave, IdempotenciaService.huella(cuerpo), cuerpo.token_tarjeta, () =>
+      this.crearPendiente(clienteId, clave, cuerpo.pedido_id, authorization),
+    );
+  }
+
+  /**
+   * (Fase 20) La propina: el mismo recorrido idempotente que un pago, pero solo para un pedido propio ENTREGADO
+   * (hasta 7 días después), por el monto que eligió el cliente y a nombre del repartidor que lo entregó.
+   */
+  async dejarPropina(clienteId: string, clave: string, cuerpo: PropinaDto, authorization: string): Promise<ResultadoPagar> {
+    return this.procesar(clienteId, clave, IdempotenciaService.huellaPropina(cuerpo), cuerpo.token_tarjeta, () =>
+      this.crearPropinaPendiente(clienteId, clave, cuerpo, authorization),
+    );
+  }
+
+  /** Las propinas aprobadas del repartidor: el total y las 50 más nuevas. */
+  async propinasRecibidas(repartidorId: string): Promise<PropinasRecibidasDto> {
+    const donde = { repartidorId, concepto: 'PROPINA', estado: 'APROBADO' } as const;
+    const [total, ultimas] = await Promise.all([
+      this.prisma.pago.aggregate({ where: donde, _sum: { montoCentavos: true }, _count: true }),
+      this.prisma.pago.findMany({ where: donde, orderBy: [{ creadoEn: 'desc' }, { id: 'desc' }], take: 50 }),
+    ]);
+    return {
+      moneda: ultimas[0]?.moneda ?? 'NIO',
+      total_centavos: total._sum.montoCentavos ?? 0,
+      cantidad: total._count,
+      propinas: ultimas.map((p) => ({ pago_id: p.id, pedido_id: p.pedidoId, monto_centavos: p.montoCentavos, recibida_en: p.creadoEn.toISOString() })),
+    };
+  }
+
+  /**
+   * Cobra una sola vez por Idempotency-Key (vale para pagos y propinas):
+   * 1. reclama la clave (o devuelve la respuesta guardada);
+   * 2. crea el pago PENDIENTE (`crear`);
+   * 3. le pide el cobro a la pasarela usando el id del pago como referencia;
+   * 4. guarda el resultado en el pago y la respuesta en la clave.
+   */
+  private async procesar(clienteId: string, clave: string, huella: string, token: string, crear: () => Promise<Pago>): Promise<ResultadoPagar> {
+    const reclamo = await this.idempotencia.reclamar(clienteId, clave, huella);
     if (reclamo.tipo === 'repetir') return { codigo: reclamo.codigo, pago: reclamo.respuesta as PagoDto, repetida: true };
 
     let pago: Pago;
@@ -68,7 +111,7 @@ export class PagosService {
       pago = await this.prisma.pago.findUniqueOrThrow({ where: { id: reclamo.pagoId } });
     } else {
       try {
-        pago = await this.crearPendiente(clienteId, clave, cuerpo.pedido_id, authorization);
+        pago = await crear();
       } catch (err) {
         // Todavía no se intentó cobrar: se libera la clave para que el cliente pueda volver a usarla.
         await this.idempotencia.olvidar(clienteId, clave);
@@ -77,7 +120,7 @@ export class PagosService {
     }
 
     // Si un intento anterior llegó a guardar el resultado pero no la respuesta, no se vuelve a cobrar.
-    if (pago.estado === 'PENDIENTE') pago = await this.cobrar(pago, cuerpo.token_tarjeta, clienteId, clave);
+    if (pago.estado === 'PENDIENTE') pago = await this.cobrar(pago, token, clienteId, clave);
 
     const dto = aDto(pago);
     await this.idempotencia.completar(clienteId, clave, 201, dto);
@@ -125,6 +168,39 @@ export class PagosService {
     }
   }
 
+  private async crearPropinaPendiente(clienteId: string, clave: string, cuerpo: PropinaDto, authorization: string): Promise<Pago> {
+    const pedido = await this.pedidos.obtener(cuerpo.pedido_id, authorization);
+    if (!pedido || pedido.cliente_id !== clienteId) throw new NotFoundException(`No existe el pedido ${cuerpo.pedido_id}`);
+    if (pedido.estado !== 'ENTREGADO' || !pedido.repartidor_id || !pedido.entregado_en) {
+      throw new ConflictException(`El pedido ${cuerpo.pedido_id} todavía no se entregó (está ${pedido.estado}): la propina es después de la entrega`);
+    }
+    if (Date.now() - Date.parse(pedido.entregado_en) > PLAZO_PROPINA_MS) {
+      throw new ConflictException(`Pasaron más de 7 días desde la entrega del pedido ${cuerpo.pedido_id}`);
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const pago = await tx.pago.create({
+          data: {
+            id: randomUUID(),
+            pedidoId: cuerpo.pedido_id,
+            clienteId,
+            concepto: 'PROPINA',
+            repartidorId: pedido.repartidor_id,
+            estado: 'PENDIENTE',
+            montoCentavos: cuerpo.monto_centavos,
+            moneda: pedido.moneda,
+          },
+        });
+        await this.idempotencia.vincularPago(tx, clienteId, clave, pago.id);
+        return pago;
+      });
+    } catch (err) {
+      if (esPagoDuplicado(err)) throw new ConflictException(`El pedido ${cuerpo.pedido_id} ya tiene una propina en curso o aprobada`);
+      throw err;
+    }
+  }
+
   private async cobrar(pago: Pago, token: string, clienteId: string, clave: string): Promise<Pago> {
     let resultado;
     try {
@@ -143,6 +219,16 @@ export class PagosService {
         where: { id: pago.id },
         data: { estado: 'RECHAZADO', tarjetaMarca: resultado.tarjeta?.marca, tarjetaUltimos4: resultado.tarjeta?.ultimos4, motivoRechazo: resultado.motivo },
       });
+    }
+
+    // Una propina aprobada no tiene evento: la saga del pedido no se entera, y no hay nada que reembolsar.
+    if (pago.concepto === 'PROPINA') {
+      const aprobada = await this.prisma.pago.update({
+        where: { id: pago.id },
+        data: { estado: 'APROBADO', tarjetaMarca: resultado.tarjeta.marca, tarjetaUltimos4: resultado.tarjeta.ultimos4, autorizacion: resultado.autorizacion },
+      });
+      this.logger.log(`Propina ${pago.id}: ${pago.montoCentavos} centavos para el repartidor ${pago.repartidorId} (pedido ${pago.pedidoId})`);
+      return aprobada;
     }
 
     // Aprobado: el pago y su evento en la MISMA transacción (outbox), como en pedidos.

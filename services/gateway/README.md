@@ -29,6 +29,18 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
   - `GET`/`PUT /api/notificaciones/preferencias`.
 - **Despacho:** el repartidor informa su ubicación y consulta su pedido; el comercio carga su ubicación; el cliente consulta el seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
 - **Seguimiento en vivo (WebSocket `/api/seguimiento`):** la app abre el socket, manda `{"tipo":"autenticar","token":"..."}` (tiene 5 s; si no, se cierra con código 4401) y después `{"tipo":"seguir","pedido_id":"..."}`. El gateway le pregunta a despacho con el token de la persona, responde `siguiendo` y reenvía cada posición que despacho publica en Redis Pub/Sub. Contrato: [`contracts/events/seguimiento.asyncapi.yaml`](../../contracts/events/seguimiento.asyncapi.yaml). El token va en un mensaje y no en la URL para que no quede escrito en logs; la conexión se corta cuando el token vence.
+- **Calificaciones y propinas** (Fase 20):
+
+  | Ruta | Acceso |
+  | :--- | :--- |
+  | `POST /api/pedidos/{id}/calificacion` | CLIENTE |
+  | `GET /api/pedidos/{id}/calificacion` | CLIENTE o ADMIN |
+  | `GET /api/comercios/calificaciones` | público |
+  | `GET /api/repartidores/me/calificacion` | REPARTIDOR |
+  | `POST /api/pagos/propinas` | CLIENTE, con `Idempotency-Key` |
+  | `GET /api/pagos/propinas/recibidas` | REPARTIDOR |
+
+  Las rutas de propinas van antes de `/api/pagos/{id}`.
 - **Pagos:** solo un `CLIENTE` puede pagar (`POST /api/pagos`). El gateway reenvía el header `Idempotency-Key` (sin él, pagos no reconocería un reintento) y devuelve `Idempotent-Replayed` tal cual.
 - **CORS:** solo los orígenes de `CORS_ORIGENES` (por defecto Expo web: `http://localhost:8081` y `http://localhost:8082`) pueden llamar a la API desde un navegador. El panel del comercio no lo necesita porque Vite le hace de proxy.
 - **Límite de intentos:** login y registro comparten un contador por IP (`AUTH_LIMITE_MAXIMO` solicitudes cada `AUTH_LIMITE_VENTANA_MS`; por defecto 10 por minuto). Es en memoria: alcanza con una instancia del gateway; con varias, el contador tendría que vivir en Redis. Se usa la IP de la conexión y no `X-Forwarded-For`, que el cliente podría inventar.

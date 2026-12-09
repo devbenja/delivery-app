@@ -475,6 +475,68 @@ describe('API Gateway', () => {
     });
   });
 
+  describe('calificaciones y propinas (Fase 20)', () => {
+    const pedidoId = randomUUID();
+    const calificacion = { comercio: { estrellas: 5 }, repartidor: { estrellas: 4, comentario: 'Muy amable' } };
+    const propina = { pedido_id: pedidoId, monto_centavos: 4000, token_tarjeta: 'tok_visa_aprobada' };
+
+    it.each([
+      ['POST', `/api/pedidos/${pedidoId}/calificacion`, () => pedidos, `/pedidos/${pedidoId}/calificacion`, calificacion, 201, 'CLIENTE'],
+      ['GET', `/api/pedidos/${pedidoId}/calificacion`, () => pedidos, `/pedidos/${pedidoId}/calificacion`, undefined, 200, 'ADMIN'],
+      ['GET', '/api/repartidores/me/calificacion', () => despacho, '/repartidores/me/calificacion', undefined, 200, 'REPARTIDOR'],
+      ['POST', '/api/pagos/propinas', () => pagos, '/pagos/propinas', propina, 201, 'CLIENTE'],
+      ['GET', '/api/pagos/propinas/recibidas', () => pagos, '/pagos/propinas/recibidas', undefined, 200, 'REPARTIDOR'],
+    ] as const)('%s %s → su servicio', async (metodo, publica, servicio, interna, cuerpo, status, rol) => {
+      const { token: jwt } = await tokenDe(rol);
+      servicio().responder({ status, body: {} });
+
+      let req = http()[metodo.toLowerCase() as 'post' | 'get'](publica).set('Authorization', `Bearer ${jwt}`);
+      if (metodo === 'POST' && publica.includes('propinas')) req = req.set('Idempotency-Key', randomUUID());
+      if (cuerpo) req = req.send(cuerpo);
+      const res = await req;
+
+      expect(res.status).toBe(status);
+      expect(servicio().recibidas[0]).toMatchObject({ method: metodo, url: interna, ...(cuerpo ? { body: cuerpo } : {}) });
+    });
+
+    it('la propina reenvía la Idempotency-Key tal cual', async () => {
+      const { token: jwt } = await tokenDe('CLIENTE');
+      const clave = randomUUID();
+      pagos.responder({ status: 201, body: {} });
+
+      await http().post('/api/pagos/propinas').set('Authorization', `Bearer ${jwt}`).set('Idempotency-Key', clave).send(propina);
+
+      expect(pagos.recibidas[0].headers['idempotency-key']).toBe(clave);
+    });
+
+    it('GET /api/comercios/calificaciones es pública → catalogo', async () => {
+      catalogo.responder({ status: 200, body: { comercios: [] } });
+      const res = await http().get('/api/comercios/calificaciones');
+      expect(res.status).toBe(200);
+      expect(catalogo.recibidas[0]).toMatchObject({ method: 'GET', url: '/comercios/calificaciones' });
+    });
+
+    it.each([
+      ['POST', `/api/pedidos/${pedidoId}/calificacion`, ['COMERCIO', 'REPARTIDOR', 'ADMIN']],
+      ['GET', `/api/pedidos/${pedidoId}/calificacion`, ['COMERCIO', 'REPARTIDOR']],
+      ['GET', '/api/repartidores/me/calificacion', ['CLIENTE', 'COMERCIO', 'ADMIN']],
+      ['POST', '/api/pagos/propinas', ['COMERCIO', 'REPARTIDOR', 'ADMIN']],
+      ['GET', '/api/pagos/propinas/recibidas', ['CLIENTE', 'COMERCIO', 'ADMIN']],
+    ] as const)('%s %s con otro rol → 403, sin llegar al servicio', async (metodo, ruta, roles) => {
+      for (const rol of roles) {
+        const { token: jwt } = await tokenDe(rol);
+        esperarProblema(await http()[metodo.toLowerCase() as 'post' | 'get'](ruta).set('Authorization', `Bearer ${jwt}`).send({}), 403);
+      }
+      expect([...pedidos.recibidas, ...despacho.recibidas, ...pagos.recibidas]).toHaveLength(0);
+    });
+
+    it('sin token → 401', async () => {
+      esperarProblema(await http().post('/api/pagos/propinas').send(propina), 401);
+      esperarProblema(await http().get('/api/repartidores/me/calificacion'), 401);
+      expect([...despacho.recibidas, ...pagos.recibidas]).toHaveLength(0);
+    });
+  });
+
   describe('notificaciones', () => {
     it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'])(
       'GET /api/notificaciones → notificaciones, con el query string intacto (rol %s)',

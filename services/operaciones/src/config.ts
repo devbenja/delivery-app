@@ -3,7 +3,7 @@ import path from 'node:path';
 
 /** Las cinco DLQ de la plataforma (contracts/events/operaciones.asyncapi.yaml). */
 export const COLAS_DLQ_POR_DEFECTO = [
-  'catalogo.stock.dlq',
+  'catalogo.pedidos.dlq',
   'pedidos.saga.dlq',
   'pagos.pedido-cancelado.dlq',
   'notificaciones.pedidos.dlq',

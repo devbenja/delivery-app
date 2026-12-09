@@ -46,9 +46,13 @@ model Pedido {
   motivoCancelacion   String?      @map("motivo_cancelacion")
   /// Si a esta hora no hay pago aprobado, el pedido se cancela (PAGO_VENCIDO) y el stock vuelve al menú.
   vencePagoEn         DateTime     @map("vence_pago_en") @db.Timestamptz(3)
+  /// (Fase 20) Quién lo entregó y cuándo: los trae pedido.entregado.v1 de despacho. Null hasta ENTREGADO.
+  repartidorId        String?      @map("repartidor_id") @db.Uuid
+  entregadoEn         DateTime?    @map("entregado_en") @db.Timestamptz(3)
   creadoEn            DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn       DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   items               PedidoItem[]
+  calificacion        Calificacion?
 
   // Historial por cursor (Fase 13): del más nuevo al más viejo, con el id para desempatar.
   @@index([clienteId, creadoEn(sort: Desc), id(sort: Desc)])
@@ -58,6 +62,23 @@ model Pedido {
   // Los pedidos en curso de un comercio (GET /pedidos/activos), del más viejo al más nuevo.
   @@index([comercioId, estado, creadoEn])
   @@map("pedidos")
+}
+
+/// (Fase 20) La calificación del cliente, una sola por pedido (la clave primaria es el pedido).
+/// docs/adr/016-calificaciones-y-propinas.md
+model Calificacion {
+  pedidoId             String   @id @map("pedido_id") @db.Uuid
+  clienteId            String   @map("cliente_id") @db.Uuid
+  comercioId           String   @map("comercio_id") @db.Uuid
+  repartidorId         String   @map("repartidor_id") @db.Uuid
+  estrellasComercio    Int      @map("estrellas_comercio") @db.SmallInt
+  comentarioComercio   String?  @map("comentario_comercio")
+  estrellasRepartidor  Int      @map("estrellas_repartidor") @db.SmallInt
+  comentarioRepartidor String?  @map("comentario_repartidor")
+  creadaEn             DateTime @default(now()) @map("creada_en") @db.Timestamptz(3)
+  pedido               Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@map("calificaciones")
 }
 
 model PedidoItem {

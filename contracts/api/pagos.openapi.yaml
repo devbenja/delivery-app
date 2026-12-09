@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pagos
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST del microservicio `pagos`: cobra un pedido con una tarjeta **tokenizada** y garantiza que
     un mismo intento de pago nunca se cobre dos veces.
@@ -63,12 +63,30 @@ info:
     - Si el pedido se cancela (`pedido.cancelado.v1`), los pagos aprobados de ese pedido se **reembolsan**
       (`REEMBOLSADO`) y ya no se puede volver a pagarlo (`409`). Ver contracts/events/pagos.asyncapi.yaml.
 
+    ## Propinas (v0.3.0, docs/adr/016-calificaciones-y-propinas.md)
+
+    Después de la entrega, el cliente puede dejarle una **propina** al repartidor: un cobro **aparte** del
+    pedido (`POST /pagos/propinas`), con las mismas garantías que un pago:
+
+    - Lleva su propia `Idempotency-Key`, con las mismas reglas de la tabla de arriba. La huella incluye que es
+      una propina y el monto: usar la clave de un pago para una propina (o cambiar el monto) → `422`.
+    - El **monto sí viaja** en la solicitud (lo elige el cliente), entre C$10 y C$1,000 (`1000` a `100000`
+      centavos), en la moneda del pedido.
+    - Solo para un pedido propio `ENTREGADO`, hasta **7 días** después de la entrega. Si no → `409`.
+    - **Una propina por pedido**: si ya hay una en curso o aprobada → `409`. Las rechazadas no cuentan.
+    - Se guarda como un `Pago` con `concepto: PROPINA` y el `repartidor_id` que entregó el pedido (lo dice
+      pedidos, no la app). **No** publica `pago.aprobado.v1`: la saga del pedido no se entera.
+    - Si el pedido se cancelara (no puede: ya está entregado), la propina **no** se reembolsa sola.
+    - El repartidor ve las suyas en `GET /pagos/propinas/recibidas`.
+
     Quién puede qué:
 
-    | Operación | Sin token | CLIENTE | ADMIN | COMERCIO / REPARTIDOR |
-    |---|---|---|---|---|
-    | `POST /pagos` | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 |
-    | `GET /pagos/{pagoId}` | 401 | ✅ solo los suyos (ajeno → 404) | ✅ | 403 |
+    | Operación | Sin token | CLIENTE | REPARTIDOR | ADMIN | COMERCIO |
+    |---|---|---|---|---|---|
+    | `POST /pagos` | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 | 403 |
+    | `POST /pagos/propinas` (v0.3.0) | 401 | ✅ solo pedidos propios (ajeno → 404) | 403 | 403 | 403 |
+    | `GET /pagos/propinas/recibidas` (v0.3.0) | 401 | 403 | ✅ las suyas | 403 | 403 |
+    | `GET /pagos/{pagoId}` | 401 | ✅ solo los suyos (ajeno → 404) | 403 | ✅ | 403 |
 
 servers:
   - url: http://localhost:3006
@@ -145,6 +163,85 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problema'
 
+  /pagos/propinas:
+    post:
+      operationId: dejarPropina
+      summary: Dejarle una propina al repartidor de un pedido entregado (v0.3.0)
+      tags: [pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropinaRequest'
+      responses:
+        '201':
+          description: Intento de propina registrado (`concepto` = `PROPINA`). Como en un pago, el resultado está en `estado`.
+          headers:
+            Location:
+              description: URL del pago, `/pagos/{id}`
+              schema:
+                type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pago'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: |
+            La clave todavía se está procesando (con `Retry-After`), el pedido ya tiene una propina en curso o
+            aprobada, todavía no se entregó o pasaron más de 7 días desde la entrega.
+          headers:
+            Retry-After:
+              description: Segundos a esperar antes de reintentar (solo si la clave está en proceso)
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+        '422':
+          description: La `Idempotency-Key` ya se usó con otra solicitud.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+        '502':
+          description: La pasarela o el servicio de pedidos fallaron. Reintentar con la **misma** clave.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /pagos/propinas/recibidas:
+    get:
+      operationId: propinasRecibidas
+      summary: Las propinas aprobadas del repartidor (v0.3.0)
+      description: El total de todas y las 50 más recientes, de la más nueva a la más vieja.
+      tags: [pagos]
+      responses:
+        '200':
+          description: Propinas recibidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropinasRecibidas'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
   /pagos/{pagoId}:
     get:
       operationId: obtenerPago
@@ -213,10 +310,71 @@ components:
           pattern: '^tok_[a-z0-9_]{3,60}$'
           example: tok_visa_aprobada
 
+    PropinaRequest:
+      type: object
+      additionalProperties: false
+      required: [pedido_id, monto_centavos, token_tarjeta]
+      properties:
+        pedido_id:
+          type: string
+          format: uuid
+        monto_centavos:
+          type: integer
+          minimum: 1000
+          maximum: 100000
+          description: La propina, en centavos de la moneda del pedido (C$10 a C$1,000).
+          example: 4000
+        token_tarjeta:
+          type: string
+          pattern: '^tok_[a-z0-9_]{3,60}$'
+          example: tok_visa_aprobada
+
+    PropinasRecibidas:
+      type: object
+      additionalProperties: false
+      required: [moneda, total_centavos, cantidad, propinas]
+      properties:
+        moneda:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          example: NIO
+        total_centavos:
+          type: integer
+          minimum: 0
+          description: Suma de todas las propinas aprobadas del repartidor.
+        cantidad:
+          type: integer
+          minimum: 0
+        propinas:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [pago_id, pedido_id, monto_centavos, recibida_en]
+            properties:
+              pago_id:
+                type: string
+                format: uuid
+              pedido_id:
+                type: string
+                format: uuid
+              monto_centavos:
+                type: integer
+                minimum: 1
+              recibida_en:
+                type: string
+                format: date-time
+
+    ConceptoPago:
+      type: string
+      description: (v0.3.0) `PEDIDO` = el cobro del pedido; `PROPINA` = la propina para el repartidor, después de la entrega.
+      enum: [PEDIDO, PROPINA]
+
     Pago:
       type: object
       additionalProperties: false
-      required: [id, pedido_id, cliente_id, estado, monto_centavos, moneda, tarjeta, autorizacion, motivo_rechazo, creado_en, actualizado_en]
+      required: [id, pedido_id, cliente_id, concepto, repartidor_id, estado, monto_centavos, moneda, tarjeta, autorizacion, motivo_rechazo, creado_en, actualizado_en]
       properties:
         id:
           type: string
@@ -227,12 +385,18 @@ components:
         cliente_id:
           type: string
           format: uuid
+        concepto:
+          $ref: '#/components/schemas/ConceptoPago'
+        repartidor_id:
+          description: (v0.3.0) Quién recibe la propina. `null` en el cobro de un pedido.
+          type: [string, 'null']
+          format: uuid
         estado:
           $ref: '#/components/schemas/EstadoPago'
         monto_centavos:
           type: integer
           minimum: 1
-          description: Total del pedido según el servicio de pedidos.
+          description: El total del pedido según el servicio de pedidos, o la propina que eligió el cliente.
           example: 145050
         moneda:
           type: string

@@ -35,6 +35,9 @@ export interface PedidoFalso {
   estado: string;
   total_centavos: number;
   moneda: string;
+  /** (Fase 20) Quién lo entregó y cuándo; solo en los ENTREGADO. */
+  repartidor_id?: string | null;
+  entregado_en?: string | null;
 }
 
 /**
@@ -129,6 +132,13 @@ export function testDb(): PrismaClient {
 /** POST /pagos como el cliente `clienteId`, con la Idempotency-Key `clave`. */
 export function pagar(app: INestApplication, clienteId: string, clave: string | undefined, body: object, rol: Rol = 'CLIENTE') {
   const req = request(app.getHttpServer()).post('/pagos').set('Authorization', bearer(clienteId, rol));
+  if (clave !== undefined) req.set('Idempotency-Key', clave);
+  return req.send(body);
+}
+
+/** POST /pagos/propinas (Fase 20) como el cliente `clienteId`, con la Idempotency-Key `clave`. */
+export function dejarPropina(app: INestApplication, clienteId: string, clave: string | undefined, body: object, rol: Rol = 'CLIENTE') {
+  const req = request(app.getHttpServer()).post('/pagos/propinas').set('Authorization', bearer(clienteId, rol));
   if (clave !== undefined) req.set('Idempotency-Key', clave);
   return req.send(body);
 }

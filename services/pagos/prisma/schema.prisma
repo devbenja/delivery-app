@@ -23,10 +23,20 @@ enum EstadoPago {
 /// Un intento de cobro de un pedido. De la tarjeta solo se guarda la marca y los últimos 4 dígitos.
 /// La migración agrega un índice único PARCIAL: un pedido puede tener un solo pago PENDIENTE o APROBADO
 /// (los RECHAZADO no cuentan, para poder reintentar con otra tarjeta). Prisma no sabe expresarlo en el schema.
+/// (Fase 20) Qué se cobra: el pedido o la propina para el repartidor.
+enum ConceptoPago {
+  PEDIDO
+  PROPINA
+}
+
 model Pago {
-  id              String     @id @db.Uuid
-  pedidoId        String     @map("pedido_id") @db.Uuid
-  clienteId       String     @map("cliente_id") @db.Uuid
+  id              String       @id @db.Uuid
+  pedidoId        String       @map("pedido_id") @db.Uuid
+  clienteId       String       @map("cliente_id") @db.Uuid
+  /// (Fase 20) El índice único parcial es por pedido Y concepto: un pago y una propina vigentes por pedido.
+  concepto        ConceptoPago @default(PEDIDO)
+  /// (Fase 20) Quién recibe la propina (lo dice pedidos: quien entregó el pedido). Null en el cobro de un pedido.
+  repartidorId    String?      @map("repartidor_id") @db.Uuid
   estado          EstadoPago
   montoCentavos   Int        @map("monto_centavos")
   moneda          String     @db.Char(3)
@@ -39,6 +49,7 @@ model Pago {
   actualizadoEn   DateTime   @updatedAt @map("actualizado_en") @db.Timestamptz(3)
 
   @@index([pedidoId])
+  @@index([repartidorId, creadoEn(sort: Desc)])
   @@map("pagos")
 }
 

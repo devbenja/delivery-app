@@ -126,6 +126,8 @@ export interface Comercio {
   nombre: string;
   /** (Fase 18) La foto del local, si la app ya la conoce (sale de GET /comercios/fotos). */
   foto?: Foto | null;
+  /** (Fase 20) Su promedio de estrellas, si la app ya lo conoce (sale de GET /comercios/calificaciones). */
+  calificacion?: PromedioDeComercio | null;
 }
 
 export interface Direccion {
@@ -193,6 +195,24 @@ export interface Pedido {
   motivo_cancelacion: MotivoCancelacion | null;
   vence_pago_en: string;
   creado_en: string;
+  /** (Fase 20) Quién lo entregó y cuándo; null hasta ENTREGADO. Los pedidos de antes no los traen. */
+  repartidor_id?: string | null;
+  entregado_en?: string | null;
+  /** (Fase 20) Las estrellas que dio el cliente, o null si todavía no calificó. */
+  calificacion?: { comercio: number; repartidor: number; creada_en: string } | null;
+}
+
+/** (Fase 20) El promedio de estrellas de un comercio (GET /comercios/calificaciones). */
+export interface PromedioDeComercio {
+  comercio_id: string;
+  promedio: number;
+  cantidad: number;
+}
+
+/** (Fase 20) Lo que manda el cliente al calificar. */
+export interface CalificarPedido {
+  comercio: { estrellas: number; comentario?: string };
+  repartidor: { estrellas: number; comentario?: string };
 }
 
 /** Una página de "Mis pedidos" (GET /pedidos, v0.5.0). `siguiente_cursor` es opaco: se devuelve tal cual. */
@@ -254,6 +274,17 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
     /** (Fase 18) La foto de cada comercio que cargó una. */
     fotosDeComercios: async () => (await pedir<{ comercios: { comercio_id: string; foto: Foto }[] }>('/comercios/fotos')).comercios,
     horarios: async () => (await pedir<{ comercios: HorarioDeComercio[] }>('/comercios/horarios')).comercios,
+    /** (Fase 20) El promedio de estrellas de cada comercio calificado. */
+    calificacionesDeComercios: async () => (await pedir<{ comercios: PromedioDeComercio[] }>('/comercios/calificaciones')).comercios,
+    /** (Fase 20) Una sola vez por pedido entregado. */
+    calificarPedido: (pedidoId: string, cuerpo: CalificarPedido) => pedir<unknown>(`/pedidos/${id(pedidoId)}/calificacion`, { method: 'POST', body: cuerpo }),
+    /** (Fase 20) La propina para el repartidor: un cobro aparte, con su propia clave de idempotencia. */
+    dejarPropina: (pedidoId: string, montoCentavos: number, tokenTarjeta: string, claveIdempotencia: string) =>
+      pedir<Pago>('/pagos/propinas', {
+        method: 'POST',
+        body: { pedido_id: pedidoId, monto_centavos: montoCentavos, token_tarjeta: tokenTarjeta },
+        headers: { 'idempotency-key': claveIdempotencia },
+      }),
     cotizarEnvio: (comercioId: string, destino: { lat: number; lng: number }) =>
       pedir<CotizacionEnvio>('/cotizaciones/envio', { method: 'POST', body: { comercio_id: comercioId, destino } }),
     crearPedido: (cuerpo: CrearPedido) => pedir<Pedido>('/pedidos', { method: 'POST', body: cuerpo }),
