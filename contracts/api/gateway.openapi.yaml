@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: API Gateway (API pública de Delivery App)
-  version: 0.14.0
+  version: 0.15.0
   description: |
     Única puerta de entrada para las apps (Fase 3). Las apps nunca hablan directo con los microservicios:
     hablan con el gateway, que revisa el token y reenvía la solicitud al servicio correcto.
@@ -35,6 +35,9 @@ info:
     | `POST /api/productos`       | catalogo         | `POST /productos`       | Solo rol `COMERCIO`        |
     | `PATCH /api/productos/{id}` | catalogo         | `PATCH /productos/{id}` | Solo rol `COMERCIO`        |
     | `DELETE /api/productos/{id}`| catalogo         | `DELETE /productos/{id}`| Solo rol `COMERCIO`        |
+    | `POST /api/productos/{id}/foto/subida`, `PUT` / `DELETE /api/productos/{id}/foto` | catalogo | igual, sin `/api` | Solo rol `COMERCIO` (catálogo decide si es suyo; v0.15.0) |
+    | `POST /api/comercios/me/foto/subida`, `PUT` / `DELETE /api/comercios/me/foto` | catalogo | igual, sin `/api` | Solo rol `COMERCIO` (v0.15.0) |
+    | `GET  /api/comercios/fotos` | catalogo | `GET  /comercios/fotos` | Pública: la foto de cada comercio (v0.15.0) |
     | `GET  /api/notificaciones`  | notificaciones   | `GET  /notificaciones`  | Cualquier usuario con token (solo los suyos) |
     | `PUT  /api/notificaciones/{id}/leida` | notificaciones | `PUT /notificaciones/{id}/leida` | Cualquier usuario con token (solo los suyos) |
     | `PUT  /api/repartidores/me/ubicacion` | despacho | `PUT /repartidores/me/ubicacion` | Solo rol `REPARTIDOR` |
@@ -537,6 +540,240 @@ paths:
                 $ref: './catalogo.openapi.yaml#/components/schemas/ResultadoBusqueda'
         '400':
           $ref: '#/components/responses/ErrorValidacion'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/fotos:
+    get:
+      operationId: gatewayListarFotosDeComercios
+      summary: La foto de cada comercio (→ catalogo, público, v0.15.0)
+      tags: [catalogo]
+      security: []
+      responses:
+        '200':
+          description: Fotos de los comercios
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/ListaFotosDeComercios'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/productos/{productoId}/foto/subida:
+    post:
+      operationId: gatewayPedirSubidaFotoProducto
+      summary: Pedir el pase para subir la foto de un producto propio (→ catalogo, v0.15.0)
+      description: El archivo NO pasa por el gateway ni por catálogo; la app lo sube directo con las URLs prefirmadas.
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      parameters:
+        - name: productoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './catalogo.openapi.yaml#/components/schemas/PedirSubidaRequest'
+      responses:
+        '201':
+          description: El pase para subir las dos versiones
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/SubidaFoto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '429':
+          $ref: './catalogo.openapi.yaml#/components/responses/DemasiadasSubidas'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '503':
+          $ref: './catalogo.openapi.yaml#/components/responses/AlmacenamientoNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/productos/{productoId}/foto:
+    put:
+      operationId: gatewayConfirmarFotoProducto
+      summary: Confirmar la foto de un producto propio (→ catalogo, v0.15.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      parameters:
+        - name: productoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './catalogo.openapi.yaml#/components/schemas/ConfirmarFotoRequest'
+      responses:
+        '200':
+          description: El producto con su foto nueva
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: './catalogo.openapi.yaml#/components/responses/SubidaNoEncontrada'
+        '409':
+          $ref: './catalogo.openapi.yaml#/components/responses/SubidaIncompleta'
+        '422':
+          $ref: './catalogo.openapi.yaml#/components/responses/ArchivoInvalido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '503':
+          $ref: './catalogo.openapi.yaml#/components/responses/AlmacenamientoNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+    delete:
+      operationId: gatewayQuitarFotoProducto
+      summary: Quitar la foto de un producto propio (→ catalogo, v0.15.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      parameters:
+        - name: productoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Sin foto
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/me/foto/subida:
+    post:
+      operationId: gatewayPedirSubidaFotoComercio
+      summary: Pedir el pase para subir la foto del comercio (→ catalogo, v0.15.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './catalogo.openapi.yaml#/components/schemas/PedirSubidaRequest'
+      responses:
+        '201':
+          description: El pase para subir las dos versiones
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/SubidaFoto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '429':
+          $ref: './catalogo.openapi.yaml#/components/responses/DemasiadasSubidas'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '503':
+          $ref: './catalogo.openapi.yaml#/components/responses/AlmacenamientoNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+
+  /api/comercios/me/foto:
+    put:
+      operationId: gatewayConfirmarFotoComercio
+      summary: Confirmar la foto del comercio (→ catalogo, v0.15.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './catalogo.openapi.yaml#/components/schemas/ConfirmarFotoRequest'
+      responses:
+        '200':
+          description: La foto nueva del comercio
+          content:
+            application/json:
+              schema:
+                $ref: './catalogo.openapi.yaml#/components/schemas/FotoDeComercio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: './catalogo.openapi.yaml#/components/responses/SubidaNoEncontrada'
+        '409':
+          $ref: './catalogo.openapi.yaml#/components/responses/SubidaIncompleta'
+        '422':
+          $ref: './catalogo.openapi.yaml#/components/responses/ArchivoInvalido'
+        '502':
+          $ref: '#/components/responses/ServicioNoDisponible'
+        '503':
+          $ref: './catalogo.openapi.yaml#/components/responses/AlmacenamientoNoDisponible'
+        '504':
+          $ref: '#/components/responses/ServicioSinRespuesta'
+    delete:
+      operationId: gatewayQuitarFotoComercio
+      summary: Quitar la foto del comercio (→ catalogo, v0.15.0)
+      tags: [catalogo]
+      security:
+        - bearerAuth: []
+      x-roles: [COMERCIO]
+      responses:
+        '204':
+          description: Sin foto
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
         '502':
           $ref: '#/components/responses/ServicioNoDisponible'
         '504':

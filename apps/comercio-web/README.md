@@ -9,6 +9,7 @@ Habla **solo con el API Gateway** (`/api/...`), nunca con un microservicio direc
 | :--- | :--- | :--- |
 | Login | Solo entran cuentas `COMERCIO`. La sesión se guarda en `sessionStorage` (dura lo que la pestaña). Un 401 en cualquier llamada vuelve al login con "Tu sesión venció". | `POST /api/auth/login` |
 | Mis productos | Lista el menú propio; `+`/`−` de stock, cambio de precio (en córdobas: acepta `12.50` y `1,250.50`), agregar y quitar (con confirmación). | `GET /api/comercios/{id}/productos`, `POST`/`PATCH`/`DELETE /api/productos` |
+| Fotos (Fase 18) | Tocar la miniatura de un producto abre el selector; "Foto del local" junto al horario. El navegador achica la foto con un `<canvas>` (1200 px y 320 px, WebP) y la sube **directo a la bodega** con el pase de catálogo; después confirma. Ver `src/fotos.ts` y `docs/adr/014-fotos.md`. | `POST`/`PUT`/`DELETE /api/productos/{id}/foto[/subida]`, `/api/comercios/me/foto[/subida]`, `GET /api/comercios/fotos` |
 | Pedidos nuevos | Pregunta cada **5 s** por avisos no leídos (*polling*); suena si aparece uno que no estaba; "Entendido" lo marca como leído. | `GET /api/notificaciones?estado=no_leidas`, `PUT /api/notificaciones/{id}/leida` |
 
 - **Sin CORS:** en desarrollo Vite reenvía `/api` al gateway (`vite.config.ts`), así que para el navegador todo es el mismo origen.

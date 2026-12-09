@@ -33,6 +33,20 @@ POST / PATCH / DELETE /productos (solo COMERCIO, solo los suyos)
 - **Ordenada por relevancia** (0 a 1). Una coincidencia en la descripción vale como mucho 0,6.
 - No usa Redis: cada texto buscado es distinto.
 
+## Fotos (Fase 18, [`docs/adr/014-fotos.md`](../../docs/adr/014-fotos.md))
+
+Las fotos viven en un almacenamiento de objetos compatible con S3 (MinIO en local, puerto 9000). Catálogo **nunca recibe los archivos**:
+
+1. `POST /productos/{id}/foto/subida` (o `/comercios/me/foto/subida`) con el tipo (`image/webp` o `image/jpeg`) y el tamaño exacto de la grande (≤ 1,5 MB) y la miniatura (≤ 150 KB) → dos **URLs prefirmadas** para `PUT`, válidas 5 minutos. Tipo, tamaño y `Cache-Control` van firmados.
+2. El panel sube los dos archivos directo a la bodega.
+3. `PUT /productos/{id}/foto` con el `subida_id` → catálogo revisa tamaño, tipo y los primeros bytes (WebP o JPEG de verdad) y la activa. La anterior se borra.
+
+- **Respuestas:** 404 (subida vencida o ajena), 409 (falta un archivo: se puede reintentar), 422 (archivo inválido: la subida se descarta), 429 (más de 10 subidas pendientes), 503 (la bodega no responde; el menú sigue andando).
+- **Lectura:** el menú y la búsqueda traen `foto: { url, miniatura_url } | null`; `GET /comercios/fotos` es público. Las URLs apuntan directo a la bodega, con caché de un año (cada subida tiene su propia carpeta).
+- **Barrido** cada `FOTOS_BARRIDO_MS` (5 min): borra las subidas sin confirmar después de 10 minutos y las fotos reemplazadas.
+- **Cliente S3 propio** (`src/fotos/s3.ts`): firma SigV4 con `node:crypto`, sin el SDK de AWS. Variables `S3_*` en `.env.example`.
+- **Tests:** `test/fotos.api.spec.ts` levanta un MinIO real con Testcontainers.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

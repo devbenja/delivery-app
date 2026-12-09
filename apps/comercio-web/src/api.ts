@@ -9,6 +9,27 @@ export interface Producto {
   moneda: string;
   stock: number;
   disponible: boolean;
+  /** (Fase 18) La foto, o null si no tiene (se muestra el ícono). */
+  foto?: Foto | null;
+}
+
+/** Una foto en sus dos versiones (catálogo v0.4.0). */
+export interface Foto {
+  url: string;
+  miniatura_url: string;
+}
+
+/** El pase para subir una foto: dos URLs prefirmadas (catálogo v0.4.0). */
+export interface PaseDeSubida {
+  subida_id: string;
+  grande: { url: string; cabeceras: Record<string, string> };
+  miniatura: { url: string; cabeceras: Record<string, string> };
+}
+
+export interface PedidoDeSubida {
+  tipo: 'image/webp' | 'image/jpeg';
+  bytes_grande: number;
+  bytes_miniatura: number;
 }
 
 export interface Aviso {
@@ -205,6 +226,15 @@ export function crearApi(sesion: ManejoDeSesion | string) {
     actualizarProducto: (id: string, cambios: Partial<Pick<Producto, 'stock' | 'precio_centavos'>>) =>
       pedir<Producto>('PATCH', `/api/productos/${encodeURIComponent(id)}`, cambios),
     eliminarProducto: (id: string) => pedir<void>('DELETE', `/api/productos/${encodeURIComponent(id)}`),
+    // Fotos (Fase 18): el gateway solo entrega el pase y confirma; los archivos se suben directo (src/fotos.ts).
+    pedirSubidaFotoProducto: (id: string, pedido: PedidoDeSubida) => pedir<PaseDeSubida>('POST', `/api/productos/${encodeURIComponent(id)}/foto/subida`, pedido),
+    confirmarFotoProducto: (id: string, subidaId: string) => pedir<Producto>('PUT', `/api/productos/${encodeURIComponent(id)}/foto`, { subida_id: subidaId }),
+    quitarFotoProducto: (id: string) => pedir<void>('DELETE', `/api/productos/${encodeURIComponent(id)}/foto`),
+    pedirSubidaFotoComercio: (pedido: PedidoDeSubida) => pedir<PaseDeSubida>('POST', '/api/comercios/me/foto/subida', pedido),
+    confirmarFotoComercio: (subidaId: string) => pedir<{ comercio_id: string; foto: Foto }>('PUT', '/api/comercios/me/foto', { subida_id: subidaId }),
+    quitarFotoComercio: () => pedir<void>('DELETE', '/api/comercios/me/foto'),
+    /** La foto de cada comercio (pública): el panel busca la suya. */
+    fotosDeComercios: () => pedir<{ comercios: { comercio_id: string; foto: Foto }[] }>('GET', '/api/comercios/fotos').then((r) => r.comercios),
     avisosNoLeidos: () => pedir<{ notificaciones: Aviso[]; no_leidas: number }>('GET', '/api/notificaciones?estado=no_leidas'),
     marcarLeido: (id: string) => pedir<void>('PUT', `/api/notificaciones/${encodeURIComponent(id)}/leida`),
     pedidosActivos: () => pedir<{ pedidos: PedidoEnCurso[] }>('GET', '/api/pedidos/activos').then((r) => r.pedidos),

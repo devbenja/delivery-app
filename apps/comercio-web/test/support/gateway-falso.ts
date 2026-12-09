@@ -17,6 +17,8 @@ export interface ProductoFalso {
   moneda: string;
   stock: number;
   disponible: boolean;
+  /** (catálogo v0.4.0) */
+  foto: { url: string; miniatura_url: string } | null;
   creado_en: string;
   actualizado_en: string;
 }
@@ -75,6 +77,7 @@ export function producto(nombre: string, precio_centavos: number, stock: number)
     moneda: 'NIO',
     stock,
     disponible: stock > 0,
+    foto: null,
     creado_en: '2026-12-01T10:00:00.000Z',
     actualizado_en: '2026-12-01T10:00:00.000Z',
   };
@@ -154,6 +157,8 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
     horario: null as null | { semana: Record<string, { abre: string; cierra: string }[]>; actualizado_en: string },
     /** Lo que responde `abierto_ahora` (el falso no calcula la hora de Managua). */
     abiertoAhora: false,
+    /** La foto del local (catálogo v0.4.0); null = no tiene. */
+    fotoLocal: null as null | { url: string; miniatura_url: string },
     llamadas: [] as Llamada[],
     /** Si es true, el access token del login responde 401 (venció); los que entrega la renovación sirven. */
     tokenVencido: false,
@@ -200,6 +205,22 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
 
     if (metodo === 'DELETE' && url === '/api/usuarios/me/sesiones') {
       estado.sesionCerrada = true;
+      return json(204);
+    }
+
+    // Fotos (catálogo v0.4.0). Las subidas en sí las prueba test/fotos.test.ts; acá alcanza con quitar y leer.
+    if (metodo === 'GET' && url === '/api/comercios/fotos') {
+      return json(200, { comercios: estado.fotoLocal ? [{ comercio_id: COMERCIO.id, foto: estado.fotoLocal }] : [] });
+    }
+    if (metodo === 'DELETE' && url === '/api/comercios/me/foto') {
+      estado.fotoLocal = null;
+      return json(204);
+    }
+    const fotoDe = url.match(/^\/api\/productos\/([^/]+)\/foto$/);
+    if (metodo === 'DELETE' && fotoDe) {
+      const p = estado.productos.find((x) => x.id === fotoDe[1]);
+      if (!p) return problema(404, 'No encontrado');
+      p.foto = null;
       return json(204);
     }
 

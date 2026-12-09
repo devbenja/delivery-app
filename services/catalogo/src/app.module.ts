@@ -12,6 +12,8 @@ import { MenuCache } from './cache/menu-cache';
 import { BusquedaController } from './busqueda/busqueda.controller';
 import { BusquedaService } from './busqueda/busqueda.service';
 import { APP_CONFIG, AppConfig } from './config';
+import { FotosController } from './fotos/fotos.controller';
+import { FotosService } from './fotos/fotos.service';
 import { HorarioController } from './horario/horario.controller';
 import { HorarioService } from './horario/horario.service';
 import { PrismaService } from './prisma/prisma.service';
@@ -26,13 +28,14 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [ProductosController, BusquedaController, HorarioController],
+      controllers: [ProductosController, BusquedaController, HorarioController, FotosController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         PrismaService,
         MenuCache,
         ProductosService,
         BusquedaService,
+        FotosService,
         HorarioService,
         StockService,
         JwtAuthGuard,

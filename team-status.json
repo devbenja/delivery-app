@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 17,
-  "phase_title": "Fase 17 — Búsqueda de productos en toda la plataforma",
-  "last_updated": "2026-12-07T09:20:07.689Z",
+  "current_phase": 18,
+  "phase_title": "Fase 18 — Fotos de productos y comercios (Almacenamiento de objetos)",
+  "last_updated": "2026-12-09T13:39:05.163Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,19 +10,19 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 17: buscar vigoron sin tilde",
-      "status_label": "Revisando",
-      "dialog_bubble": "¡Encontró el nacatamal mal escrito!"
+      "current_task": "Checkpoint de la Fase 18: ¿pasamos a la 19?",
+      "status_label": "Decidiendo",
+      "dialog_bubble": "¡Adiós a los emojis!"
     },
     "agente_1": {
       "id": "agente_1",
       "name": "Agente 1 (Arquitecto & QA)",
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
-      "status": "active",
-      "current_task": "ADR-013 y explicación de la Fase 17",
-      "status_label": "Explicando",
-      "dialog_bubble": "Como el índice al final de un libro."
+      "status": "idle",
+      "current_task": "Fase 18 terminada",
+      "status_label": "Listo",
+      "dialog_bubble": "El pase vence en 5 minutos."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Buscador listo",
+      "current_task": "Fase 18 terminada",
       "status_label": "Listo",
-      "dialog_bubble": "Trigramas indexados."
+      "dialog_bubble": "Firmado con SigV4."
     }
   },
   "tasks": [
@@ -979,13 +979,76 @@
       "title": "Checkpoint: explicación de la Fase 17 y decidir si pasar a la Fase 18",
       "phase": 17,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-136",
+      "title": "Concepto: la URL prefirmada como pase temporal para dejar un paquete en la bodega",
+      "phase": 18,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-137",
+      "title": "MinIO en Docker (imagen de Chainguard fijada por digest) y cliente S3 con firma SigV4",
+      "phase": 18,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-138",
+      "title": "Contratos: catalogo v0.4.0 (fotos) y gateway v0.15.0",
+      "phase": 18,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-139",
+      "title": "Tests: pase, subida directa, confirmación, archivos inválidos y limpieza",
+      "phase": 18,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-140",
+      "title": "catalogo: subidas, confirmación, fotos en el menú y barrido de subidas vencidas",
+      "phase": 18,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-141",
+      "title": "comercio-web: subir fotos con miniaturas hechas en el navegador",
+      "phase": 18,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-142",
+      "title": "cliente-mobile: fotos con el emoji como respaldo",
+      "phase": 18,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-143",
+      "title": "ADR-014, guía y tablero",
+      "phase": 18,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-144",
+      "title": "Checkpoint: explicación de la Fase 18 y decidir si pasar a la Fase 19",
+      "phase": 18,
+      "assignee": "humano",
       "status": "in_progress"
     }
   ],
   "checkpoint": {
-    "condition_technical": "GET /productos/buscar tolera tildes, mayúsculas y errores de tipeo con unaccent + pg_trgm e índices GIN, ordena por relevancia, y la app del cliente muestra los resultados agrupados por comercio.",
-    "condition_pedagogic": "Entender por qué un índice de búsqueda es como el índice alfabético al final de un libro, y cuándo valdría la pena un motor externo.",
+    "condition_technical": "MinIO en Docker; el panel sube las fotos directo con URLs prefirmadas (tipo y tamaño firmados), con miniaturas hechas en el navegador; catálogo confirma revisando los archivos; las apps muestran la foto y el emoji como respaldo.",
+    "condition_pedagogic": "Entender por qué una URL prefirmada es como un pase temporal para dejar un paquete en una bodega sin pasar por recepción.",
     "passed": false,
-    "phase": 17
+    "phase": 18
   }
 }

@@ -349,10 +349,10 @@
 
 **Objetivo:** Reemplazar los emojis por fotos reales que sube cada comercio.
 
-- [ ] Concepto explicado: *¿Qué es una URL prefirmada y por qué es como un pase temporal para dejar un paquete en una bodega sin pasar por recepción?*
-- [ ] MinIO (compatible con S3) en Docker para guardar las imágenes.
-- [ ] Subida directa desde el panel con URL prefirmada, validación de tipo y tamaño, y miniaturas optimizadas.
-- [ ] Las apps muestran la foto y conservan el emoji como respaldo cuando no hay imagen.
+- [x] Concepto explicado: *¿Qué es una URL prefirmada y por qué es como un pase temporal para dejar un paquete en una bodega sin pasar por recepción?*
+- [x] MinIO (compatible con S3) en Docker para guardar las imágenes.
+- [x] Subida directa desde el panel con URL prefirmada, validación de tipo y tamaño, y miniaturas optimizadas.
+- [x] Las apps muestran la foto y conservan el emoji como respaldo cuando no hay imagen.
 
 > **¿Qué aprenderás en esta fase?**
 > Manejar archivos grandes sin cargar a los servicios y servir imágenes de forma eficiente.

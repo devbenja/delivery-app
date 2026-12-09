@@ -9,6 +9,8 @@ export interface ProductoDto {
   moneda: string;
   stock: number;
   disponible: boolean;
+  /** (v0.4.0) La foto, o null si no tiene. */
+  foto: { url: string; miniatura_url: string } | null;
   creado_en: string;
   actualizado_en: string;
 }

@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { SesionVencida, type Api, type Producto } from '../api';
 import { formatearPrecio, MONEDA, parsearPrecio, precioEditable } from '../dinero';
 import { iconoProducto, POCO_STOCK, tonoDe } from '../visual';
-import { IconoAlerta, IconoBasura, IconoBuscar, IconoMas, IconoMenos, IconoMenu } from './Iconos';
+import { subirFoto } from '../fotos';
+import { IconoAlerta, IconoBasura, IconoBuscar, IconoCamara, IconoCerrar, IconoMas, IconoMenos, IconoMenu } from './Iconos';
 
 interface Props {
   api: Api;
@@ -27,6 +28,8 @@ export function Productos({ api, comercioId, alVencer, alCambiar }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
+  /** Los productos cuya foto se está subiendo o quitando. */
+  const [conFotoEnCurso, setConFotoEnCurso] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (productos) alCambiar?.(productos);
@@ -81,6 +84,23 @@ export function Productos({ api, comercioId, alVencer, alCambiar }: Props) {
       setProductos((lista) => lista?.filter((x) => x.id !== p.id) ?? null);
     });
   };
+
+  /** Cambiar o quitar la foto (Fase 18). Al terminar, se vuelve a leer el producto con su foto nueva. */
+  async function conFoto(p: Producto, accion: () => Promise<void>) {
+    setConFotoEnCurso((s) => new Set(s).add(p.id));
+    await intentar(async () => {
+      await accion();
+      const actualizado = (await api.menu(comercioId)).find((x) => x.id === p.id);
+      if (actualizado) reemplazar(actualizado);
+    });
+    setConFotoEnCurso((s) => {
+      const n = new Set(s);
+      n.delete(p.id);
+      return n;
+    });
+  }
+  const cambiarFoto = (p: Producto, archivo: File) => conFoto(p, () => subirFoto(api, { producto: p.id }, archivo));
+  const quitarFoto = (p: Producto) => conFoto(p, () => api.quitarFotoProducto(p.id));
 
   const agregar = (nuevo: { nombre: string; precio_centavos: number; stock: number }) =>
     intentar(async () => {
@@ -190,6 +210,9 @@ export function Productos({ api, comercioId, alVencer, alCambiar }: Props) {
                   alCambiarStock={(delta) => void cambiarStock(p, delta)}
                   alCambiarPrecio={(texto) => void cambiarPrecio(p, texto)}
                   alQuitar={() => void quitar(p)}
+                  subiendoFoto={conFotoEnCurso.has(p.id)}
+                  alCambiarFoto={(archivo) => void cambiarFoto(p, archivo)}
+                  alQuitarFoto={() => void quitarFoto(p)}
                 />
               ))}
             </tbody>
@@ -207,9 +230,12 @@ interface FilaProps {
   alCambiarStock: (delta: number) => void;
   alCambiarPrecio: (texto: string) => void;
   alQuitar: () => void;
+  subiendoFoto: boolean;
+  alCambiarFoto: (archivo: File) => void;
+  alQuitarFoto: () => void;
 }
 
-function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar }: FilaProps) {
+function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar, subiendoFoto, alCambiarFoto, alQuitarFoto }: FilaProps) {
   const [precio, setPrecio] = useState(precioEditable(p.precio_centavos));
   // Si el precio cambia desde el servidor, el campo muestra el valor nuevo.
   useEffect(() => setPrecio(precioEditable(p.precio_centavos)), [p.precio_centavos]);
@@ -222,9 +248,7 @@ function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar }
     <tr className="transition hover:bg-fondo/70">
       <td className="min-w-52 py-3 pl-5 pr-3">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-2xl" style={{ backgroundColor: tonoDe(p.nombre) }} aria-hidden="true">
-            {iconoProducto(p.nombre)}
-          </span>
+          <MiniaturaEditable producto={p} subiendo={subiendoFoto} alElegir={alCambiarFoto} alQuitar={alQuitarFoto} />
           <span className="font-semibold text-tinta-900">{p.nombre}</span>
         </div>
       </td>
@@ -296,6 +320,50 @@ function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar }
         </button>
       </td>
     </tr>
+  );
+}
+
+/**
+ * La foto del producto (o su ícono si no tiene). Tocarla abre el selector de archivos: la foto se achica en el
+ * navegador y se sube directo al almacenamiento (Fase 18).
+ */
+function MiniaturaEditable({ producto: p, subiendo, alElegir, alQuitar }: { producto: Producto; subiendo: boolean; alElegir: (archivo: File) => void; alQuitar: () => void }) {
+  return (
+    <div className="group relative shrink-0">
+      <label
+        title={p.foto ? 'Cambiar la foto' : 'Agregar una foto'}
+        className={`relative grid h-11 w-11 cursor-pointer place-items-center overflow-hidden rounded-md text-2xl focus-within:ring-4 focus-within:ring-marca-100 ${subiendo ? 'animate-pulse' : ''}`}
+        style={{ backgroundColor: tonoDe(p.nombre) }}
+      >
+        {p.foto ? <img src={p.foto.miniatura_url} alt={`Foto de ${p.nombre}`} loading="lazy" className="h-full w-full object-cover" /> : <span aria-hidden="true">{iconoProducto(p.nombre)}</span>}
+        <span className="absolute inset-0 grid place-items-center bg-tinta-900/45 text-white opacity-0 transition group-hover:opacity-100" aria-hidden="true">
+          <IconoCamara tamano={18} />
+        </span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-label={`${p.foto ? 'Cambiar' : 'Agregar'} la foto de ${p.nombre}`}
+          disabled={subiendo}
+          className="sr-only"
+          onChange={(e) => {
+            const archivo = e.target.files?.[0];
+            e.target.value = ''; // así se puede volver a elegir el mismo archivo
+            if (archivo) alElegir(archivo);
+          }}
+        />
+      </label>
+      {p.foto && !subiendo && (
+        <button
+          type="button"
+          aria-label={`Quitar la foto de ${p.nombre}`}
+          title="Quitar la foto"
+          onClick={alQuitar}
+          className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 place-items-center rounded-full bg-white text-tinta-700 shadow-sm ring-1 ring-tinta-200 hover:text-peligro-500 group-hover:grid focus:grid"
+        >
+          <IconoCerrar tamano={12} />
+        </button>
+      )}
+    </div>
   );
 }
 

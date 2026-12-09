@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Producto } from '../generated/prisma/client';
 import { LecturaCache, MenuCache } from '../cache/menu-cache';
+import { FotosService, type FotoDto } from '../fotos/fotos.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActualizarProductoDto, CrearProductoDto, MenuDto, ProductoDto } from './productos.types';
 
-function aProductoDto(p: Producto): ProductoDto {
+export function aProductoDto(p: Producto, foto: FotoDto | null = null): ProductoDto {
   return {
     id: p.id,
     comercio_id: p.comercioId,
@@ -15,6 +16,7 @@ function aProductoDto(p: Producto): ProductoDto {
     moneda: p.moneda,
     stock: p.stock,
     disponible: p.stock > 0,
+    foto,
     creado_en: p.creadoEn.toISOString(),
     actualizado_en: p.actualizadoEn.toISOString(),
   };
@@ -25,6 +27,7 @@ export class ProductosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: MenuCache,
+    private readonly fotos: FotosService,
   ) {}
 
   /**
@@ -36,7 +39,8 @@ export class ProductosService {
     if (lectura.estado === 'HIT') return { menu: lectura.menu, cache: 'HIT' };
 
     const productos = await this.prisma.producto.findMany({ where: { comercioId }, orderBy: [{ nombre: 'asc' }, { id: 'asc' }] });
-    const menu: MenuDto = { comercio_id: comercioId, productos: productos.map(aProductoDto) };
+    const fotos = await this.fotos.deProductos(productos.map((p) => p.id));
+    const menu: MenuDto = { comercio_id: comercioId, productos: productos.map((p) => aProductoDto(p, fotos.get(p.id) ?? null)) };
 
     if (lectura.estado === 'MISS') await this.cache.guardar(comercioId, menu);
     return { menu, cache: lectura.estado };
@@ -75,7 +79,9 @@ export class ProductosService {
     if (count === 0) return undefined;
     await this.cache.invalidar(comercioId);
     const producto = await this.prisma.producto.findUnique({ where: { id: productoId } });
-    return producto ? aProductoDto(producto) : undefined;
+    if (!producto) return undefined;
+    const fotos = await this.fotos.deProductos([productoId]);
+    return aProductoDto(producto, fotos.get(productoId) ?? null);
   }
 
   /** Devuelve false si el producto no existe o es de otro comercio. */
@@ -83,6 +89,16 @@ export class ProductosService {
     const { count } = await this.prisma.producto.deleteMany({ where: { id: productoId, comercioId } });
     if (count === 0) return false;
     await this.cache.invalidar(comercioId);
+    // Sus fotos ya no tienen dueño: se borran de la bodega (o quedan para el barrido si no responde).
+    await this.fotos.retirarDeProducto(productoId);
     return true;
+  }
+
+  /** Un producto propio (con su foto). 404 si no existe o es de otro comercio. */
+  async obtener(comercioId: string, productoId: string): Promise<ProductoDto> {
+    const producto = await this.prisma.producto.findFirst({ where: { id: productoId, comercioId } });
+    if (!producto) throw new NotFoundException(`No existe el producto ${productoId}`);
+    const fotos = await this.fotos.deProductos([productoId]);
+    return aProductoDto(producto, fotos.get(productoId) ?? null);
   }
 }

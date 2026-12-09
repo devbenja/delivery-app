@@ -7,6 +7,7 @@ import { ConsumidorEventos, JWT_AUDIENCE, JWT_ISSUER, type Rol } from '@delivery
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { buildApp } from '../../src/app.factory';
 import { AppConfig } from '../../src/config';
+import { MINIO_CLAVE, MINIO_USUARIO } from './minio';
 
 /** Par de claves "del servicio de usuarios" para los tests: catálogo solo recibe la pública. */
 const claves = generateKeyPairSync('rsa', {
@@ -28,6 +29,16 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     host: '127.0.0.1',
     jwtPublicKeyPem: claves.publicKey,
     menuTtlSegundos: 60,
+    s3: {
+      endpoint: inject('s3Url'),
+      endpointPublico: inject('s3Url'),
+      region: 'us-east-1',
+      bucket: 'fotos-pruebas',
+      accessKey: MINIO_USUARIO,
+      secretKey: MINIO_CLAVE,
+    },
+    // En los tests el barrido se llama a mano (barrer()): nunca corre solo.
+    fotosBarridoMs: 0,
     ...overrides,
   };
 }

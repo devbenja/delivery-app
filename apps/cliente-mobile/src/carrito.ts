@@ -1,6 +1,8 @@
 // El carrito del cliente: lógica pura e inmutable (cada operación devuelve un carrito nuevo).
 // Los precios salen del menú; igual el catálogo los vuelve a verificar al reservar el stock (saga).
 
+import type { Foto } from './fotos';
+
 export interface ProductoMenu {
   id: string;
   nombre: string;
@@ -8,6 +10,8 @@ export interface ProductoMenu {
   moneda: string;
   stock: number;
   disponible: boolean;
+  /** (Fase 18) La foto, o null si no tiene: se muestra el ícono. */
+  foto?: Foto | null;
 }
 
 export interface Linea {

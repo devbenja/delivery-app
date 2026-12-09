@@ -81,3 +81,34 @@ model OutboxEvent {
   @@index([aggregateId])
   @@map("outbox_events")
 }
+
+enum EstadoFoto {
+  /// Se entregó el pase; la app está subiendo los archivos. Vence en `vence_en`.
+  PENDIENTE
+  /// Es la foto actual del producto (o del comercio).
+  ACTIVA
+  /// Ya no se usa: el barrido borra sus archivos de la bodega y después la fila.
+  BORRANDO
+}
+
+/// Una foto (Fase 18, docs/adr/014-fotos.md): sus dos archivos (grande y miniatura) viven en el almacenamiento S3,
+/// en `{productos|comercios}/{dueño}/{id}/`. El id es también el `subida_id` del pase.
+/// Sin `producto_id` = la foto del comercio. Una sola ACTIVA por producto y por comercio (índices parciales en la migración).
+model Foto {
+  id             String     @id @db.Uuid
+  comercioId     String     @map("comercio_id") @db.Uuid
+  productoId     String?    @map("producto_id") @db.Uuid
+  estado         EstadoFoto
+  /// image/webp o image/jpeg
+  tipo           String
+  bytesGrande    Int        @map("bytes_grande")
+  bytesMiniatura Int        @map("bytes_miniatura")
+  /// Hasta cuándo se puede confirmar (solo importa si está PENDIENTE).
+  venceEn        DateTime   @map("vence_en") @db.Timestamptz(3)
+  creadaEn       DateTime   @default(now()) @map("creada_en") @db.Timestamptz(3)
+
+  @@index([productoId])
+  @@index([comercioId, estado])
+  @@index([estado, venceEn])
+  @@map("fotos")
+}

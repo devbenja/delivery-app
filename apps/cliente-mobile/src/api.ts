@@ -1,6 +1,7 @@
 // Las llamadas HTTP de la app del cliente. Solo habla con el API Gateway.
 import { API_URL } from './config';
 import type { ProductoMenu } from './carrito';
+import type { Foto } from './fotos';
 import type { Semana } from './envio';
 import type { EstadoPedido, MotivoCancelacion, MotivoRechazo } from './pedido-flujo';
 import type { SeguimientoInicial } from './seguimiento-socket';
@@ -122,6 +123,8 @@ const tokenFijo = (token: string): ManejoDeSesion => ({
 export interface Comercio {
   id: string;
   nombre: string;
+  /** (Fase 18) La foto del local, si la app ya la conoce (sale de GET /comercios/fotos). */
+  foto?: Foto | null;
 }
 
 export interface Direccion {
@@ -241,6 +244,8 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
     /** Busca en los productos de todos los comercios (Fase 17): tolera tildes y errores de tipeo. */
     buscarProductos: async (q: string) =>
       (await pedir<{ productos: ProductoEncontrado[] }>(`/productos/buscar?q=${encodeURIComponent(q)}&limite=${RESULTADOS_BUSQUEDA}`)).productos,
+    /** (Fase 18) La foto de cada comercio que cargó una. */
+    fotosDeComercios: async () => (await pedir<{ comercios: { comercio_id: string; foto: Foto }[] }>('/comercios/fotos')).comercios,
     horarios: async () => (await pedir<{ comercios: HorarioDeComercio[] }>('/comercios/horarios')).comercios,
     cotizarEnvio: (comercioId: string, destino: { lat: number; lng: number }) =>
       pedir<CotizacionEnvio>('/cotizaciones/envio', { method: 'POST', body: { comercio_id: comercioId, destino } }),

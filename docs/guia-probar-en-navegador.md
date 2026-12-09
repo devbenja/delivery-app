@@ -15,7 +15,7 @@ pnpm dev
 
 El script:
 
-1. levanta Postgres, RabbitMQ y Redis en Docker y espera a que estén sanos;
+1. levanta Postgres, RabbitMQ, Redis y MinIO (las fotos) en Docker y espera a que estén sanos;
 2. crea lo que falte: el `.env` de cada servicio (desde su `.env.example`), las claves JWT y las migraciones;
 3. compila y arranca los 8 microservicios;
 4. arranca las 4 interfaces.
@@ -184,6 +184,18 @@ En la app del cliente (http://localhost:8082), escribe en "Buscar comercio o com
 Los resultados aparecen agrupados por comercio, con su estado abierto o cerrado. Toca un producto: se abre el menú de ese comercio con el producto arriba, en "Lo que buscaste", listo para sumarlo al carrito.
 
 También se puede probar directo contra el gateway: http://localhost:3000/api/productos/buscar?q=vigoron
+
+## 7. Fotos de los productos y del local
+
+En el panel del comercio (http://localhost:5173):
+
+1. En **Mis productos**, toca el ícono de un producto y elige una foto (JPG, PNG o WebP, hasta 10 MB). La miniatura aparece en un par de segundos. La × de la esquina la quita.
+2. Más abajo, en **Foto del local**, elige la portada del comercio.
+3. Abre la app del cliente (http://localhost:8082): la portada aparece en la lista de comercios y en la cabecera del menú, y la foto del producto en el menú y en el carrito.
+
+Para ver qué viajó: en las herramientas del navegador (F12 → Red), los dos `PUT` van a `localhost:9000` (la bodega) y no al gateway. Los archivos se ven en la consola de MinIO: http://localhost:9001 (usuario y clave en `infra/docker-compose.yml`), bucket `delivery-fotos`.
+
+Para probar el respaldo, apaga la bodega (`docker stop delivery_minio`) y recarga la app del cliente: vuelven los emojis y se puede seguir pidiendo. `docker start delivery_minio` la devuelve.
 
 ## Notas
 

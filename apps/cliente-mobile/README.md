@@ -15,6 +15,7 @@ POST /api/pedidos/{id}/cancelar        → antes de pagar; el stock vuelve al me
 ```
 
 - **Buscador** (`src/busqueda.ts`, Fase 17): desde 2 letras busca productos en todos los comercios (300 ms después de la última tecla), tolerando tildes y errores. Agrupa los resultados por comercio y, al tocar uno, abre el menú con ese producto arriba ("Lo que buscaste").
+- **Fotos** (`src/fotos.ts`, Fase 18): la foto del local (de `GET /api/comercios/fotos`) en la lista y en la cabecera del menú, y la de cada producto en el menú, el carrito y la búsqueda. Miniatura en las listas, grande en las portadas. Si no hay foto **o no carga**, se ve el emoji (`ImagenConRespaldo` en `src/ui.tsx`).
 - **Carrito** (`src/carrito.ts`): lógica pura e inmutable; no deja pasar del stock ni de 99 unidades por producto. Los precios igual los verifica el catálogo al reservar.
 - **Pago** (`src/pedido-flujo.ts`, `IntentoDePago`): una Idempotency-Key por intento. Si no llega respuesta y se toca "Pagar" de nuevo, se manda la misma clave y no se cobra dos veces; con otra tarjeta, otra clave. Una tarjeta rechazada **no** cancela el pedido: se puede probar otra.
 - **Entrega**: por ahora se elige uno de los barrios de Managua de `BARRIOS_MANAGUA` y una referencia opcional.

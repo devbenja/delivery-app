@@ -19,7 +19,8 @@ import {
   textoRechazo,
 } from './pedido-flujo';
 import { color, espacio, numeros, radio, sombra, texto } from './tema';
-import { Boton, BotonRedondo, Campo, e, Ficha, Insignia, Mensaje, Tarjeta } from './ui';
+import { fuenteDeFoto, porComercio, type Foto } from './fotos';
+import { Boton, BotonRedondo, Campo, e, Ficha, ImagenConRespaldo, Insignia, Mensaje, Tarjeta } from './ui';
 import { iconoComercio, iniciales, tonoDe } from './visual';
 
 type Api = ReturnType<typeof crearApi>;
@@ -59,6 +60,8 @@ export function Inicio({
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
   /** Horario de cada comercio (Fase 14). `null` mientras carga o si no se pudo leer: entonces no se muestra la insignia. */
   const [horarios, setHorarios] = useState<Map<string, Semana> | null>(null);
+  /** (Fase 18) La foto de cada comercio. Si no se pudo leer, se muestran los íconos. */
+  const [fotos, setFotos] = useState<Map<string, Foto>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [numero, setNumero] = useState('');
@@ -95,6 +98,10 @@ export function Inicio({
       .horarios()
       .then((lista) => setHorarios(new Map(lista.map((h) => [h.comercio_id, h.semana]))))
       .catch(() => setHorarios(null));
+    api
+      .fotosDeComercios()
+      .then((lista) => setFotos(porComercio(lista)))
+      .catch(() => undefined);
   }, [api]);
 
   const filtro = normalizar(busqueda.trim());
@@ -138,8 +145,8 @@ export function Inicio({
               <Tarjeta key={c.id}>
                 <View style={e.entre}>
                   <View style={[e.fila, { flex: 1 }]}>
-                    <View style={[s.iconoCirculo, { backgroundColor: tonoDe(c.nombre) }]}>
-                      <Text style={{ fontSize: 20 }}>{iconoComercio(c.nombre)}</Text>
+                    <View style={[s.iconoCirculo, { backgroundColor: tonoDe(c.nombre), overflow: 'hidden' }]}>
+                      <ImagenConRespaldo uri={fuenteDeFoto(fotos.get(c.id), 40)} estilo={{ width: 40, height: 40 }} respaldo={<Text style={{ fontSize: 20 }}>{iconoComercio(c.nombre)}</Text>} />
                     </View>
                     <Text style={[texto.tituloMd, { flex: 1 }]}>{c.nombre}</Text>
                   </View>
@@ -148,12 +155,12 @@ export function Inicio({
                 {productos.map((p) => (
                   <Pressable
                     key={p.id}
-                    onPress={() => alElegirComercio(c, p.id)}
+                    onPress={() => alElegirComercio({ ...c, foto: fotos.get(c.id) ?? null }, p.id)}
                     accessibilityRole="button"
                     aria-label={`${p.nombre} en ${c.nombre}, ${formatearPrecio(p.precio_centavos)}${p.disponible ? '' : ' (agotado)'}`}
                     style={({ pressed }) => [e.fila, s.encontrado, !p.disponible && { opacity: 0.55 }, pressed && { backgroundColor: color.tinta100 }]}
                   >
-                    <Ficha nombre={p.nombre} tamano={44} />
+                    <Ficha nombre={p.nombre} tamano={44} foto={p.foto} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
                       {p.descripcion && (
@@ -199,13 +206,13 @@ export function Inicio({
         return (
           <Pressable
             key={c.id}
-            onPress={() => alElegirComercio(c)}
+            onPress={() => alElegirComercio({ ...c, foto: fotos.get(c.id) ?? null })}
             accessibilityRole="button"
             aria-label={`Ver el menú de ${c.nombre}${apertura ? ` (${apertura.texto})` : ''}`}
             style={({ pressed }) => [s.comercio, apertura?.abierto === false && { opacity: 0.7 }, pressed && { transform: [{ scale: 0.99 }], opacity: 0.95 }]}
           >
             <View style={[s.portada, { backgroundColor: tonoDe(c.nombre) }]}>
-              <Text style={{ fontSize: 56 }}>{iconoComercio(c.nombre)}</Text>
+              <ImagenConRespaldo uri={fuenteDeFoto(fotos.get(c.id), 400)} estilo={StyleSheet.absoluteFill} respaldo={<Text style={{ fontSize: 56 }}>{iconoComercio(c.nombre)}</Text>} />
               {apertura && (
                 <View style={s.insigniaPortada}>
                   <InsigniaApertura apertura={apertura} />
@@ -391,7 +398,7 @@ export function Menu({
           <Tarjeta>
             {carrito.lineas.map(({ producto: p, cantidad }) => (
               <View key={p.id} style={e.fila}>
-                <Ficha nombre={p.nombre} tamano={44} />
+                <Ficha nombre={p.nombre} tamano={44} foto={p.foto} />
                 <View style={{ flex: 1 }}>
                   <Text style={[texto.cuerpo, { fontWeight: '600', color: color.tinta900 }]}>{p.nombre}</Text>
                   <Text style={[texto.pequeno, numeros]}>{formatearPrecio(p.precio_centavos * cantidad)}</Text>
@@ -465,12 +472,18 @@ export function Menu({
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={[e.pantalla, { paddingTop: 0, paddingHorizontal: 0 }]}>
         <View style={[s.cabeceraMenu, { backgroundColor: tonoDe(comercio.nombre) }]}>
+          <ImagenConRespaldo
+            uri={fuenteDeFoto(comercio.foto, 400)}
+            estilo={StyleSheet.absoluteFill}
+            respaldo={
+              <Text style={{ fontSize: 72 }} aria-hidden>
+                {iconoComercio(comercio.nombre)}
+              </Text>
+            }
+          />
           <View style={s.volverFlotante}>
             <BotonRedondo simbolo="←" etiqueta="Volver a los comercios" alTocar={alVolver} claro />
           </View>
-          <Text style={{ fontSize: 72 }} aria-hidden>
-            {iconoComercio(comercio.nombre)}
-          </Text>
         </View>
         <View style={{ paddingHorizontal: espacio.lg, gap: espacio.lg }}>
           <View style={s.tarjetaComercio}>
@@ -531,7 +544,7 @@ function ProductoDelMenu({
 }) {
   return (
     <View style={[s.producto, resaltado && s.productoResaltado, !p.disponible && { opacity: 0.55 }]}>
-      <Ficha nombre={p.nombre} tamano={64} />
+      <Ficha nombre={p.nombre} tamano={64} foto={p.foto} />
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={[texto.cuerpo, { fontWeight: '700', color: color.tinta900 }]}>{p.nombre}</Text>
         <Text style={[texto.cuerpo, numeros, { color: color.tinta900 }]}>{formatearPrecio(p.precio_centavos)}</Text>

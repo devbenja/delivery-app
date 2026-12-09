@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ConfigS3 } from './fotos/s3';
 
 export interface AppConfig {
   databaseUrl: string;
@@ -15,6 +16,10 @@ export interface AppConfig {
   jwtPublicKeyPem: string;
   /** Vencimiento de la copia del menú en Redis (contrato: 60 s). */
   menuTtlSegundos: number;
+  /** (Fase 18) El almacenamiento de las fotos, compatible con S3 (MinIO en local). */
+  s3: ConfigS3;
+  /** Cada cuántos ms se borran las subidas vencidas y las fotos reemplazadas. 0 = nunca solo (tests). */
+  fotosBarridoMs: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -39,5 +44,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     host: env.HOST ?? '127.0.0.1',
     jwtPublicKeyPem,
     menuTtlSegundos: Number(env.MENU_TTL_SEGUNDOS ?? 60),
+    s3: {
+      endpoint: env.S3_ENDPOINT ?? 'http://127.0.0.1:9000',
+      // Lo que ven las apps: las URLs de subida y de las fotos se arman con esta dirección.
+      endpointPublico: env.S3_ENDPOINT_PUBLICO ?? env.S3_ENDPOINT ?? 'http://localhost:9000',
+      region: env.S3_REGION ?? 'us-east-1',
+      bucket: env.S3_BUCKET ?? 'delivery-fotos',
+      accessKey: env.S3_ACCESS_KEY ?? '',
+      secretKey: env.S3_SECRET_KEY ?? '',
+    },
+    fotosBarridoMs: Number(env.FOTOS_BARRIDO_MS ?? 5 * 60_000),
   };
 }

@@ -1,6 +1,7 @@
 // Piezas visuales compartidas por todas las pantallas (docs/diseno.md).
-import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Image, Pressable, StyleSheet, Text, TextInput, View, type ImageStyle, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { fuenteDeFoto, type Foto } from './fotos';
 import { color, espacio, radio, sombra, texto } from './tema';
 import { iconoProducto, tonoDe } from './visual';
 
@@ -108,10 +109,24 @@ export function Insignia({ texto: contenido, tono = 'neutro', punto }: { texto: 
 }
 
 /** El cuadrado de color con el emoji del producto (todavía no hay fotos). */
-export function Ficha({ nombre, tamano = 56, icono }: { nombre: string; tamano?: number; icono?: string }) {
+/**
+ * (Fase 18) La foto, y si no hay o no carga (sin conexión, la bodega caída), el `respaldo`: el emoji de siempre.
+ * Nunca queda un recuadro roto.
+ */
+export function ImagenConRespaldo({ uri, estilo, respaldo, descripcion }: { uri: string | null; estilo: StyleProp<ImageStyle>; respaldo: ReactNode; descripcion?: string }) {
+  const [fallo, setFallo] = useState<string | null>(null);
+  if (!uri || fallo === uri) return <>{respaldo}</>;
+  return <Image source={{ uri }} style={estilo} resizeMode="cover" onError={() => setFallo(uri)} accessibilityLabel={descripcion} aria-hidden={!descripcion} />;
+}
+
+export function Ficha({ nombre, tamano = 56, icono, foto }: { nombre: string; tamano?: number; icono?: string; foto?: Foto | null }) {
   return (
-    <View style={[e.ficha, { width: tamano, height: tamano, backgroundColor: tonoDe(nombre), borderRadius: tamano > 64 ? radio.lg : radio.md }]} aria-hidden>
-      <Text style={{ fontSize: tamano * 0.5 }}>{icono ?? iconoProducto(nombre)}</Text>
+    <View style={[e.ficha, { width: tamano, height: tamano, backgroundColor: tonoDe(nombre), borderRadius: tamano > 64 ? radio.lg : radio.md, overflow: 'hidden' }]} aria-hidden>
+      <ImagenConRespaldo
+        uri={fuenteDeFoto(foto, tamano)}
+        estilo={{ width: tamano, height: tamano }}
+        respaldo={<Text style={{ fontSize: tamano * 0.5 }}>{icono ?? iconoProducto(nombre)}</Text>}
+      />
     </View>
   );
 }

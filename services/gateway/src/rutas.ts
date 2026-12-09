@@ -89,6 +89,21 @@ export const RUTAS: Ruta[] = [
   { metodo: 'GET', patron: /^\/api\/comercios\/horarios$/, servicio: 'catalogo', destino: () => '/comercios/horarios', acceso: 'publica' },
   { metodo: 'GET', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
   { metodo: 'PUT', patron: /^\/api\/comercios\/me\/horario$/, servicio: 'catalogo', destino: () => '/comercios/me/horario', acceso: ['COMERCIO'] },
+  // Fotos (Fase 18): el gateway solo pasa los pedidos de pase y de confirmación; los archivos los sube la app
+  // directo al almacenamiento con las URLs prefirmadas. Cuál producto es de quién lo decide catálogo (ajeno → 404).
+  { metodo: 'GET', patron: /^\/api\/comercios\/fotos$/, servicio: 'catalogo', destino: () => '/comercios/fotos', acceso: 'publica' },
+  { metodo: 'POST', patron: /^\/api\/comercios\/me\/foto\/subida$/, servicio: 'catalogo', destino: () => '/comercios/me/foto/subida', acceso: ['COMERCIO'] },
+  { metodo: 'PUT', patron: /^\/api\/comercios\/me\/foto$/, servicio: 'catalogo', destino: () => '/comercios/me/foto', acceso: ['COMERCIO'] },
+  { metodo: 'DELETE', patron: /^\/api\/comercios\/me\/foto$/, servicio: 'catalogo', destino: () => '/comercios/me/foto', acceso: ['COMERCIO'] },
+  {
+    metodo: 'POST',
+    patron: /^\/api\/productos\/([A-Za-z0-9-]+)\/foto\/subida$/,
+    servicio: 'catalogo',
+    destino: (m) => `/productos/${m[1]}/foto/subida`,
+    acceso: ['COMERCIO'],
+  },
+  { metodo: 'PUT', patron: /^\/api\/productos\/([A-Za-z0-9-]+)\/foto$/, servicio: 'catalogo', destino: (m) => `/productos/${m[1]}/foto`, acceso: ['COMERCIO'] },
+  { metodo: 'DELETE', patron: /^\/api\/productos\/([A-Za-z0-9-]+)\/foto$/, servicio: 'catalogo', destino: (m) => `/productos/${m[1]}/foto`, acceso: ['COMERCIO'] },
   // Búsqueda en todos los comercios (Fase 17): pública. El query string (?q=...&limite=...) viaja tal cual y lo valida catálogo.
   { metodo: 'GET', patron: /^\/api\/productos\/buscar$/, servicio: 'catalogo', destino: () => '/productos/buscar', acceso: 'publica' },
   { metodo: 'POST', patron: /^\/api\/productos$/, servicio: 'catalogo', destino: () => '/productos', acceso: ['COMERCIO'] },

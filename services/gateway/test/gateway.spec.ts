@@ -391,6 +391,53 @@ describe('API Gateway', () => {
       esperarProblema(await http().patch(`/api/productos/${randomUUID()}`).send({ stock: 1 }), 401);
       expect(catalogo.recibidas).toHaveLength(0);
     });
+
+    describe('fotos (Fase 18): el gateway solo entrega pases; los archivos van directo al almacenamiento', () => {
+      const id = randomUUID();
+      const pase = { tipo: 'image/webp', bytes_grande: 2048, bytes_miniatura: 256 };
+      const confirmacion = { subida_id: randomUUID() };
+
+      it.each([
+        ['POST', `/api/productos/${id}/foto/subida`, `/productos/${id}/foto/subida`, pase, 201],
+        ['PUT', `/api/productos/${id}/foto`, `/productos/${id}/foto`, confirmacion, 200],
+        ['DELETE', `/api/productos/${id}/foto`, `/productos/${id}/foto`, undefined, 204],
+        ['POST', '/api/comercios/me/foto/subida', '/comercios/me/foto/subida', pase, 201],
+        ['PUT', '/api/comercios/me/foto', '/comercios/me/foto', confirmacion, 200],
+        ['DELETE', '/api/comercios/me/foto', '/comercios/me/foto', undefined, 204],
+      ] as const)('%s %s → catalogo como COMERCIO', async (metodo, publica, interna, cuerpo, status) => {
+        const { token } = await tokenDe('COMERCIO');
+        catalogo.responder({ status, ...(status === 204 ? {} : { body: {} }) });
+
+        let req = http()[metodo.toLowerCase() as 'post' | 'put' | 'delete'](publica).set('Authorization', `Bearer ${token}`);
+        if (cuerpo) req = req.send(cuerpo);
+        const res = await req;
+
+        expect(res.status).toBe(status);
+        expect(catalogo.recibidas[0]).toMatchObject({ method: metodo, url: interna, ...(cuerpo ? { body: cuerpo } : {}) });
+      });
+
+      it.each(['CLIENTE', 'REPARTIDOR', 'ADMIN'])('rol %s no puede subir fotos → 403, sin llegar a catalogo', async (rol) => {
+        const { token } = await tokenDe(rol);
+
+        esperarProblema(await http().post(`/api/productos/${id}/foto/subida`).set('Authorization', `Bearer ${token}`).send(pase), 403);
+        esperarProblema(await http().put('/api/comercios/me/foto').set('Authorization', `Bearer ${token}`).send(confirmacion), 403);
+        expect(catalogo.recibidas).toHaveLength(0);
+      });
+
+      it('subir fotos sin token → 401', async () => {
+        esperarProblema(await http().post('/api/comercios/me/foto/subida').send(pase), 401);
+        expect(catalogo.recibidas).toHaveLength(0);
+      });
+
+      it('GET /api/comercios/fotos → catalogo, sin token (público)', async () => {
+        catalogo.responder({ status: 200, body: { comercios: [] } });
+
+        const res = await http().get('/api/comercios/fotos');
+
+        expect(res.status).toBe(200);
+        expect(catalogo.recibidas[0]).toMatchObject({ method: 'GET', url: '/comercios/fotos' });
+      });
+    });
   });
 
   describe('notificaciones', () => {

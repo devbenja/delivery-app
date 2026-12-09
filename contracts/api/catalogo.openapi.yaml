@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Servicio de Catálogo
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock, su horario (v0.2.0)
-    y la búsqueda de productos en toda la plataforma (v0.3.0).
+    API REST del microservicio `catalogo`: los productos (menú) de cada comercio, su stock, su horario (v0.2.0),
+    la búsqueda de productos en toda la plataforma (v0.3.0) y las fotos de productos y comercios (v0.4.0).
 
     Convenciones (iguales a pedidos):
     - Los montos son **enteros en centavos** (`1250` = 12,50).
@@ -21,6 +21,30 @@ info:
     | `GET /comercios/horarios` (v0.2.0) | ✅ | ✅ | ✅ |
     | `GET /productos/buscar` (v0.3.0) | ✅ | ✅ | ✅ |
     | `GET` / `PUT /comercios/me/horario` (v0.2.0) | 401 | 403 | ✅ el suyo |
+    | `GET /comercios/fotos` (v0.4.0) | ✅ | ✅ | ✅ |
+    | `POST /productos/{productoId}/foto/subida`, `PUT` / `DELETE /productos/{productoId}/foto` (v0.4.0) | 401 | 403 | ✅ solo los suyos; uno ajeno → 404 |
+    | `POST /comercios/me/foto/subida`, `PUT` / `DELETE /comercios/me/foto` (v0.4.0) | 401 | 403 | ✅ la suya |
+
+    ## Fotos (v0.4.0, docs/adr/014-fotos.md)
+
+    Las fotos viven en un almacenamiento de objetos compatible con S3 (MinIO en local). **Los archivos nunca pasan
+    por catálogo**: catálogo entrega un pase firmado y temporal (URL prefirmada) y la app sube directo.
+
+    1. **Pedir el pase:** `POST …/foto/subida` con el tipo y el tamaño exacto de las dos versiones (`grande` y
+       `miniatura`, que la app ya achicó). Responde dos URLs prefirmadas para `PUT`, válidas **5 minutos**.
+    2. **Subir:** la app hace `PUT` de cada archivo a su URL, con las `cabeceras` que vinieron en el pase. El tipo y
+       el tamaño están firmados: si el archivo no coincide, el almacenamiento lo rechaza (403).
+    3. **Confirmar:** `PUT …/foto` con el `subida_id`, dentro de los **10 minutos**. Catálogo revisa que estén los
+       dos archivos, con el tamaño y el tipo declarados, y que empiecen como un WebP o un JPEG de verdad. Si todo
+       está bien, esa es la foto nueva y la anterior se borra.
+
+    - **Formatos:** `image/webp` o `image/jpeg`. `grande` hasta **1,5 MB** (la app lo achica a 1200 px de lado),
+      `miniatura` hasta **150 KB** (320 px).
+    - **Una subida sin confirmar** vence a los 10 minutos y sus archivos se borran solos.
+    - **Como mucho 10 subidas pendientes por comercio** al mismo tiempo → 429.
+    - **Las URLs de las fotos son públicas y no cambian nunca** (cada subida tiene su propia carpeta): se guardan en
+      caché un año (`Cache-Control: public, max-age=31536000, immutable`).
+    - Si el almacenamiento no responde, las subidas dan 503; el menú sigue funcionando (las URLs no lo consultan).
 
     El `comercio_id` de un producto **nunca viaja en el cuerpo**: sale del token. Así no hay forma de
     crear productos a nombre de otro comercio.
@@ -77,6 +101,7 @@ tags:
   - name: productos
   - name: horario
   - name: busqueda
+  - name: fotos
 
 paths:
   /comercios/{comercioId}/productos:
@@ -298,6 +323,194 @@ paths:
         '404':
           $ref: '#/components/responses/NoEncontrado'
 
+  /comercios/fotos:
+    get:
+      operationId: listarFotosDeComercios
+      summary: La foto de cada comercio que cargó una (público, v0.4.0)
+      description: Un comercio que no aparece no tiene foto (las apps muestran su ícono).
+      tags: [fotos]
+      security: []
+      responses:
+        '200':
+          description: Fotos de los comercios
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaFotosDeComercios'
+
+  /productos/{productoId}/foto/subida:
+    post:
+      operationId: pedirSubidaFotoProducto
+      summary: Pedir el pase (URLs prefirmadas) para subir la foto de un producto propio
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PedirSubidaRequest'
+      responses:
+        '201':
+          description: El pase para subir las dos versiones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubidaFoto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '429':
+          $ref: '#/components/responses/DemasiadasSubidas'
+        '503':
+          $ref: '#/components/responses/AlmacenamientoNoDisponible'
+
+  /productos/{productoId}/foto:
+    put:
+      operationId: confirmarFotoProducto
+      summary: Confirmar una subida terminada como la foto del producto
+      description: |
+        Revisa los dos archivos subidos y, si están bien, reemplaza la foto anterior (que se borra).
+        Confirmar dos veces la misma subida devuelve lo mismo (no es un error).
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmarFotoRequest'
+      responses:
+        '200':
+          description: El producto, con su foto nueva
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/SubidaNoEncontrada'
+        '409':
+          $ref: '#/components/responses/SubidaIncompleta'
+        '422':
+          $ref: '#/components/responses/ArchivoInvalido'
+        '503':
+          $ref: '#/components/responses/AlmacenamientoNoDisponible'
+    delete:
+      operationId: quitarFotoProducto
+      summary: Quitar la foto de un producto propio (vuelve el ícono)
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductoId'
+      responses:
+        '204':
+          description: Sin foto (también si no tenía)
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  /comercios/me/foto/subida:
+    post:
+      operationId: pedirSubidaFotoComercio
+      summary: Pedir el pase para subir la foto del comercio autenticado
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PedirSubidaRequest'
+      responses:
+        '201':
+          description: El pase para subir las dos versiones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubidaFoto'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '429':
+          $ref: '#/components/responses/DemasiadasSubidas'
+        '503':
+          $ref: '#/components/responses/AlmacenamientoNoDisponible'
+
+  /comercios/me/foto:
+    put:
+      operationId: confirmarFotoComercio
+      summary: Confirmar una subida terminada como la foto del comercio
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmarFotoRequest'
+      responses:
+        '200':
+          description: La foto nueva del comercio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FotoDeComercio'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/SubidaNoEncontrada'
+        '409':
+          $ref: '#/components/responses/SubidaIncompleta'
+        '422':
+          $ref: '#/components/responses/ArchivoInvalido'
+        '503':
+          $ref: '#/components/responses/AlmacenamientoNoDisponible'
+    delete:
+      operationId: quitarFotoComercio
+      summary: Quitar la foto del comercio (vuelve el ícono)
+      tags: [fotos]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Sin foto (también si no tenía)
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -332,6 +545,108 @@ components:
         enum: [HIT, MISS, BYPASS]
 
   schemas:
+    Foto:
+      type: object
+      description: (v0.4.0) Una foto en sus dos versiones. Las URLs son públicas y no cambian nunca.
+      required: [url, miniatura_url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: La versión grande (hasta 1200 px de lado), para el detalle o la portada.
+          example: http://localhost:9000/delivery-fotos/productos/0b6f…/5d1c…/grande.webp
+        miniatura_url:
+          type: string
+          format: uri
+          description: La versión chica (hasta 320 px), para listas.
+          example: http://localhost:9000/delivery-fotos/productos/0b6f…/5d1c…/miniatura.webp
+
+    FotoDeComercio:
+      type: object
+      required: [comercio_id, foto]
+      properties:
+        comercio_id:
+          type: string
+          format: uuid
+        foto:
+          $ref: '#/components/schemas/Foto'
+
+    ListaFotosDeComercios:
+      type: object
+      required: [comercios]
+      properties:
+        comercios:
+          type: array
+          items:
+            $ref: '#/components/schemas/FotoDeComercio'
+
+    PedirSubidaRequest:
+      type: object
+      additionalProperties: false
+      required: [tipo, bytes_grande, bytes_miniatura]
+      properties:
+        tipo:
+          type: string
+          enum: [image/webp, image/jpeg]
+          description: El formato de las dos versiones (el mismo para ambas).
+        bytes_grande:
+          type: integer
+          minimum: 1
+          maximum: 1500000
+          description: Tamaño exacto, en bytes, de la versión grande.
+        bytes_miniatura:
+          type: integer
+          minimum: 1
+          maximum: 150000
+          description: Tamaño exacto, en bytes, de la miniatura.
+
+    SubidaFoto:
+      type: object
+      description: El pase para subir. Cada URL acepta UN `PUT` con ese archivo exacto hasta `vence_en`.
+      required: [subida_id, vence_en, confirmar_antes_de, grande, miniatura]
+      properties:
+        subida_id:
+          type: string
+          format: uuid
+        vence_en:
+          type: string
+          format: date-time
+          description: Hasta cuándo sirven las URLs para subir (5 minutos).
+        confirmar_antes_de:
+          type: string
+          format: date-time
+          description: Hasta cuándo se puede confirmar la subida (10 minutos).
+        grande:
+          $ref: '#/components/schemas/DestinoSubida'
+        miniatura:
+          $ref: '#/components/schemas/DestinoSubida'
+
+    DestinoSubida:
+      type: object
+      required: [url, cabeceras]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL prefirmada para `PUT`.
+        cabeceras:
+          type: object
+          description: Las cabeceras que hay que mandar tal cual en el `PUT` (son parte de la firma).
+          additionalProperties:
+            type: string
+          example:
+            content-type: image/webp
+            cache-control: public, max-age=31536000, immutable
+
+    ConfirmarFotoRequest:
+      type: object
+      additionalProperties: false
+      required: [subida_id]
+      properties:
+        subida_id:
+          type: string
+          format: uuid
+
     Menu:
       type: object
       required: [comercio_id, productos]
@@ -346,7 +661,7 @@ components:
 
     Producto:
       type: object
-      required: [id, comercio_id, nombre, descripcion, precio_centavos, moneda, stock, disponible, creado_en, actualizado_en]
+      required: [id, comercio_id, nombre, descripcion, precio_centavos, moneda, stock, disponible, foto, creado_en, actualizado_en]
       properties:
         id:
           type: string
@@ -357,6 +672,11 @@ components:
         nombre:
           type: string
           example: Pizza muzzarella
+        foto:
+          description: (v0.4.0) La foto del producto, o `null` si no tiene (las apps muestran su ícono).
+          oneOf:
+            - $ref: '#/components/schemas/Foto'
+            - type: 'null'
         descripcion:
           type: [string, 'null']
           example: Salsa de tomate, muzzarella y orégano
@@ -632,6 +952,38 @@ components:
             $ref: '#/components/schemas/Problema'
     NoEncontrado:
       description: No existe un producto con ese id, o no es del comercio que pregunta
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    SubidaNoEncontrada:
+      description: No existe esa subida para este producto o comercio, o ya venció (10 minutos)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    SubidaIncompleta:
+      description: Todavía falta subir alguno de los dos archivos. Se puede volver a confirmar cuando terminen.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    ArchivoInvalido:
+      description: |
+        Lo subido no es lo declarado: otro tamaño, otro tipo, o no empieza como un WebP o un JPEG. La subida se
+        descarta (sus archivos se borran): hay que pedir otro pase.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    DemasiadasSubidas:
+      description: El comercio ya tiene 10 subidas sin confirmar. Vencen solas a los 10 minutos.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    AlmacenamientoNoDisponible:
+      description: El almacenamiento de fotos (S3) no responde. El resto de catálogo sigue funcionando.
       content:
         application/problem+json:
           schema:

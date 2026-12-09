@@ -3,6 +3,7 @@ import { crearApi, SesionVencida, type ManejoDeSesion, type PedidoEnCurso, type 
 import type { Sesion } from '../sesion';
 import { iniciales, resumenMenu, tonoDe } from '../visual';
 import { Historial } from './Historial';
+import { FotoDelLocal } from './FotoDelLocal';
 import { Horario } from './Horario';
 import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoReloj, IconoResumen, IconoSalir, Logo } from './Iconos';
 import { PedidosEnCurso } from './PedidosEnCurso';
@@ -192,7 +193,8 @@ export function Panel({ sesion, manejo, alSalir, alVencer, alCerrarTodas }: Prop
           </div>
         </div>
 
-        <div id="horario" className="mt-8 scroll-mt-24">
+        <div id="horario" className="mt-8 flex scroll-mt-24 flex-col gap-6">
+          <FotoDelLocal api={api} comercioId={sesion.usuario.id} nombre={nombre} alVencer={alVencer} />
           <Horario api={api} alVencer={alVencer} />
         </div>
       </main>

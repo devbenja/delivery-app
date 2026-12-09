@@ -70,6 +70,34 @@ services:
       retries: 5
 
   # -------------------------------------------------------------
+  # MinIO: almacenamiento de objetos compatible con S3 (Fase 18, docs/adr/014-fotos.md)
+  # La bodega de las fotos de productos y comercios. Las apps suben directo con una URL
+  # prefirmada y leen las fotos desde acá; los servicios nunca cargan los archivos.
+  # Las imágenes oficiales (minio/minio, quay.io/minio/minio) ya no se publican: esta la compila
+  # Chainguard desde el código fuente de MinIO. Fijada por su huella (digest), como MapLibre con SRI.
+  # -------------------------------------------------------------
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c # RELEASE.2026-12-07T00-10-36Z
+    container_name: delivery_minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    mem_limit: 512m
+    environment:
+      # Solo para desarrollo local (como la contraseña de Postgres de arriba). En producción, claves propias por servicio.
+      MINIO_ROOT_USER: delivery_minio
+      MINIO_ROOT_PASSWORD: delivery_minio_secret_2026
+    ports:
+      - "127.0.0.1:9000:9000"   # API S3: acá suben y leen las apps (solo esta máquina)
+      - "127.0.0.1:9001:9001"   # Consola web de MinIO
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "/usr/bin/minio", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------
   # OSRM: motor de rutas sobre el mapa de OpenStreetMap (perfil "ruteo")
   # No arranca con `docker compose up`: necesita el mapa preprocesado
   # (ver infra/osrm/README.md). Sin OSRM, despacho estima la ETA en línea recta.
@@ -109,4 +137,6 @@ volumes:
   rabbitmq_data:
     driver: local
   redis_data:
+    driver: local
+  minio_data:
     driver: local

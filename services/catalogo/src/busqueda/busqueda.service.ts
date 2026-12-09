@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { FotosService } from '../fotos/fotos.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ProductoEncontradoDto } from '../productos/productos.types';
 
@@ -30,10 +31,13 @@ const comoTextoLiteral = (texto: string) => texto.replace(/[\%_]/g, (c) => `\${c
  */
 @Injectable()
 export class BusquedaService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly fotos: FotosService,
+  ) {}
 
   async buscar(texto: string, limite: number): Promise<ProductoEncontradoDto[]> {
-    return this.prisma.$transaction(async (tx) => {
+    const filas = await this.prisma.$transaction(async (tx) => {
       // Lo buscado, normalizado igual que lo indexado. Va como valor (no como expresión) para que Postgres
       // pueda usar el índice con el patrón ya armado.
       const [{ q }] = await tx.$queryRaw<{ q: string }[]>`SELECT normalizar(${texto}) AS q`;
@@ -41,7 +45,7 @@ export class BusquedaService {
       // El umbral del operador <% ("se parece a alguna parte de"), solo para esta transacción.
       await tx.$queryRaw`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(UMBRAL_PARECIDO)}, true)`;
 
-      const filas = await tx.$queryRaw<Fila[]>`
+      return tx.$queryRaw<Fila[]>`
         SELECT id, comercio_id, nombre, descripcion, precio_centavos, moneda, stock, creado_en, actualizado_en,
                round(GREATEST(word_similarity(${q}, normalizar(nombre)),
                               ${PESO_DESCRIPCION}::float8 * word_similarity(${q}, normalizar(coalesce(descripcion, ''))))::numeric,
@@ -53,20 +57,22 @@ export class BusquedaService {
            OR ${q} <% normalizar(coalesce(descripcion, ''))
         ORDER BY relevancia DESC, similarity(${q}, normalizar(nombre)) DESC, nombre ASC, id ASC
         LIMIT ${limite}`;
-
-      return filas.map((f) => ({
-        id: f.id,
-        comercio_id: f.comercio_id,
-        nombre: f.nombre,
-        descripcion: f.descripcion,
-        precio_centavos: f.precio_centavos,
-        moneda: f.moneda,
-        stock: f.stock,
-        disponible: f.stock > 0,
-        creado_en: f.creado_en.toISOString(),
-        actualizado_en: f.actualizado_en.toISOString(),
-        relevancia: f.relevancia,
-      }));
     });
+
+    const fotos = await this.fotos.deProductos(filas.map((f) => f.id));
+    return filas.map((f) => ({
+      id: f.id,
+      comercio_id: f.comercio_id,
+      nombre: f.nombre,
+      descripcion: f.descripcion,
+      precio_centavos: f.precio_centavos,
+      moneda: f.moneda,
+      stock: f.stock,
+      disponible: f.stock > 0,
+      foto: fotos.get(f.id) ?? null,
+      creado_en: f.creado_en.toISOString(),
+      actualizado_en: f.actualizado_en.toISOString(),
+      relevancia: f.relevancia,
+    }));
   }
 }
