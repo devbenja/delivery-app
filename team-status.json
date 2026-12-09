@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 21,
-  "phase_title": "Ganancias del repartidor (libro contable)",
-  "last_updated": "2026-12-09T19:02:09.894Z",
+  "current_phase": 22,
+  "phase_title": "Cupones y promociones",
+  "last_updated": "2026-12-09T19:33:01.379Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 21",
+      "current_task": "Checkpoint de la Fase 22",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Pasamos a la Fase 22?"
+      "dialog_bubble": "¿Pasamos a la Fase 23?"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "Fase 21 documentada y probada",
+      "current_task": "Fase 22 documentada y probada",
       "status_label": "Esperando",
-      "dialog_bubble": "Lo que sale de un plato entra al otro."
+      "dialog_bubble": "Una sola caja, con turno."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Pantallas de ganancias listas",
+      "current_task": "Cupones en las tres pantallas",
       "status_label": "Esperando",
-      "dialog_bubble": "💰"
+      "dialog_bubble": "🎟️"
     }
   },
   "tasks": [
@@ -1202,6 +1202,55 @@
       "id": "t-167",
       "title": "Checkpoint: explicación de la Fase 21 y decidir si pasar a la Fase 22",
       "phase": 21,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-168",
+      "title": "Concepto: condición de carrera y el último cupón",
+      "phase": 22,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-169",
+      "title": "Contratos de cupones (pedidos v0.9.0, gateway)",
+      "phase": 22,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-170",
+      "title": "Tests de cupones y canje concurrente (rojo)",
+      "phase": 22,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-171",
+      "title": "Cupones en pedidos: canje atómico y devolución al cancelar",
+      "phase": 22,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-172",
+      "title": "Gateway, app del cliente y paneles de comercio y admin",
+      "phase": 22,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-173",
+      "title": "ADR-018, guía y tablero",
+      "phase": 22,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-174",
+      "title": "Checkpoint: explicación de la Fase 22 y decidir si pasar a la Fase 23",
+      "phase": 22,
       "assignee": "humano",
       "status": "in_progress"
     }

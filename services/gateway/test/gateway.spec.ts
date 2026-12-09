@@ -575,6 +575,49 @@ describe('API Gateway', () => {
     });
   });
 
+  describe('cupones (Fase 22)', () => {
+    const cupon = randomUUID();
+
+    it.each([
+      ['GET', '/api/cupones', '/cupones', undefined, 200, 'COMERCIO'],
+      ['GET', '/api/cupones', '/cupones', undefined, 200, 'ADMIN'],
+      ['POST', '/api/cupones', '/cupones', { codigo: 'VIGORON', descripcion: 'Promo', tipo: 'PORCENTAJE', valor: 10 }, 201, 'COMERCIO'],
+      ['POST', '/api/cupones', '/cupones', { codigo: 'BIENVENIDA', descripcion: 'Promo', tipo: 'MONTO_FIJO', valor: 5000 }, 201, 'ADMIN'],
+      ['POST', `/api/cupones/${cupon}/desactivar`, `/cupones/${cupon}/desactivar`, undefined, 200, 'COMERCIO'],
+      ['POST', `/api/cupones/${cupon}/desactivar`, `/cupones/${cupon}/desactivar`, undefined, 200, 'ADMIN'],
+      ['POST', '/api/cupones/validar', '/cupones/validar', { codigo: 'VIGORON', comercio_id: cupon, subtotal_centavos: 3300 }, 200, 'CLIENTE'],
+    ] as const)('%s %s → pedidos (rol %s)', async (metodo, publica, interna, cuerpo, status, rol) => {
+      const { token: jwt } = await tokenDe(rol);
+      pedidos.responder({ status, body: {} });
+
+      let req = http()[metodo.toLowerCase() as 'post' | 'get'](publica).set('Authorization', `Bearer ${jwt}`);
+      if (cuerpo) req = req.send(cuerpo);
+      const res = await req;
+
+      expect(res.status).toBe(status);
+      expect(pedidos.recibidas[0]).toMatchObject({ method: metodo, url: interna, ...(cuerpo ? { body: cuerpo } : {}) });
+    });
+
+    it.each([
+      ['GET', '/api/cupones', ['CLIENTE', 'REPARTIDOR']],
+      ['POST', '/api/cupones', ['CLIENTE', 'REPARTIDOR']],
+      ['POST', `/api/cupones/${cupon}/desactivar`, ['CLIENTE', 'REPARTIDOR']],
+      ['POST', '/api/cupones/validar', ['COMERCIO', 'REPARTIDOR', 'ADMIN']],
+    ] as const)('%s %s con otro rol → 403, sin llegar a pedidos', async (metodo, ruta, roles) => {
+      for (const rol of roles) {
+        const { token: jwt } = await tokenDe(rol);
+        esperarProblema(await http()[metodo.toLowerCase() as 'post' | 'get'](ruta).set('Authorization', `Bearer ${jwt}`).send({}), 403);
+      }
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+
+    it('sin token → 401', async () => {
+      esperarProblema(await http().get('/api/cupones'), 401);
+      esperarProblema(await http().post('/api/cupones/validar').send({}), 401);
+      expect(pedidos.recibidas).toHaveLength(0);
+    });
+  });
+
   describe('notificaciones', () => {
     it.each(['CLIENTE', 'COMERCIO', 'REPARTIDOR', 'ADMIN'])(
       'GET /api/notificaciones → notificaciones, con el query string intacto (rol %s)',

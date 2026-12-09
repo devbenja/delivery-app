@@ -29,6 +29,7 @@ App ──► :3000/api/...  ──►  1. ¿existe la ruta?                  no
   - `GET`/`PUT /api/notificaciones/preferencias`.
 - **Despacho:** el repartidor informa su ubicación y consulta su pedido; el comercio carga su ubicación; el cliente consulta el seguimiento. Quién puede ver cada pedido lo decide despacho (ajeno → 404).
 - **Seguimiento en vivo (WebSocket `/api/seguimiento`):** la app abre el socket, manda `{"tipo":"autenticar","token":"..."}` (tiene 5 s; si no, se cierra con código 4401) y después `{"tipo":"seguir","pedido_id":"..."}`. El gateway le pregunta a despacho con el token de la persona, responde `siguiendo` y reenvía cada posición que despacho publica en Redis Pub/Sub. Contrato: [`contracts/events/seguimiento.asyncapi.yaml`](../../contracts/events/seguimiento.asyncapi.yaml). El token va en un mensaje y no en la URL para que no quede escrito en logs; la conexión se corta cuando el token vence.
+- **Cupones** (Fase 22): `GET`/`POST /api/cupones` y `POST /api/cupones/{id}/desactivar` para COMERCIO y ADMIN (de quién es cada cupón lo decide pedidos); `POST /api/cupones/validar` solo CLIENTE. El canje viaja en `POST /api/pedidos` (`codigo_cupon`).
 - **Libro contable** (Fase 21): `GET /api/ganancias/me` solo REPARTIDOR; `GET /api/ganancias/reporte` y `POST /api/ganancias/asientos/{id}/reversa` solo ADMIN. El query string (`?dias=`, `?desde=&hasta=`) viaja tal cual y lo valida pagos.
 - **Calificaciones y propinas** (Fase 20):
 

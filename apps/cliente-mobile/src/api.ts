@@ -146,6 +146,15 @@ export interface CrearPedido {
   notas?: string;
   /** (Fase 14) La cotización firmada de despacho, tal cual. */
   cotizacion_envio: string;
+  /** (Fase 22) El cupón a canjear; si no sirve, el pedido no se crea (422 Cupón inválido). */
+  codigo_cupon?: string;
+}
+
+/** (Fase 22) Lo que responde POST /cupones/validar: cuánto descuenta, sin reservar nada. */
+export interface CuponAplicable {
+  codigo: string;
+  descripcion: string;
+  descuento_centavos: number;
 }
 
 /** Lo que responde POST /cotizaciones/envio (despacho v0.4.0). */
@@ -191,6 +200,9 @@ export interface Pedido {
   subtotal_centavos: number;
   costo_envio_centavos: number;
   total_centavos: number;
+  /** (Fase 22) Lo que descontó el cupón y cuál fue. Los pedidos de antes no lo traen. */
+  descuento_centavos?: number;
+  codigo_cupon?: string | null;
   moneda: string;
   motivo_cancelacion: MotivoCancelacion | null;
   vence_pago_en: string;
@@ -288,6 +300,9 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
     cotizarEnvio: (comercioId: string, destino: { lat: number; lng: number }) =>
       pedir<CotizacionEnvio>('/cotizaciones/envio', { method: 'POST', body: { comercio_id: comercioId, destino } }),
     crearPedido: (cuerpo: CrearPedido) => pedir<Pedido>('/pedidos', { method: 'POST', body: cuerpo }),
+    /** (Fase 22) Cuánto descuenta un cupón en este carrito. No reserva el uso. */
+    validarCupon: (codigo: string, comercioId: string, subtotalCentavos: number) =>
+      pedir<CuponAplicable>('/cupones/validar', { method: 'POST', body: { codigo, comercio_id: comercioId, subtotal_centavos: subtotalCentavos } }),
     pedido: (pedidoId: string) => pedir<Pedido>(`/pedidos/${id(pedidoId)}`),
     misPedidos: (cursor?: string | null) =>
       pedir<PaginaPedidos>(`/pedidos?limite=${PEDIDOS_POR_PAGINA}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),

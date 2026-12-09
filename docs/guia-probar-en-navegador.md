@@ -241,6 +241,21 @@ Para que suene un celular de verdad hace falta una *development build* de la app
 
    El `update` falla: *El libro contable no se edita ni se borra*.
 
+## 11. Cupones (y la carrera por el último uso)
+
+1. **Como comercio** (http://localhost:5173), en **Cupones**, crea uno: código `PRUEBA1`, 20 %, vence a fin de mes, **1 uso en total**.
+2. **Como administrador** (http://localhost:5174), en **Cupones**, crea uno de la plataforma (sin comercio): `BIENVENIDA`, monto fijo C$50, 100 usos, 1 por cliente.
+3. **Como cliente** (http://localhost:8082), arma un carrito en ese comercio y escribe `prueba1` en **¿Tienes un cupón?**. El resumen muestra el descuento; el envío no cambia. Haz el pedido. En el panel del comercio, el cupón dice **1 de 1 usos · Agotado**.
+4. **Otro cliente** (otra ventana privada) intenta el mismo cupón: *ya no tiene usos disponibles*.
+5. **La devolución:** cancela el primer pedido antes de pagarlo. El cupón vuelve a **0 de 1 usos** y se puede usar otra vez.
+6. **La carrera, a mano.** Dos pedidos a la vez por el último uso no pueden ganar los dos: el segundo espera el candado (`SELECT … FOR UPDATE`) y, cuando le toca, ve el cupón agotado. Lo prueban los tests de `services/pedidos/test/cupones.spec.ts` ("la condición de carrera"). Y aunque el código se equivocara, la base no lo deja:
+
+   ```
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "update pedidos.cupones set usos = limite_usos + 1"
+   ```
+
+   Falla con `cupones_usos_check`.
+
 ## Notas
 
 - `demo:*` guarda las sesiones en `.demo/cuentas.json` y las reutiliza mientras el token esté vigente.

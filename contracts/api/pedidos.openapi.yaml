@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Servicio de Pedidos
-  version: 0.8.0
+  version: 0.9.0
   description: |
     API REST del microservicio `pedidos`.
 
@@ -23,6 +23,10 @@ info:
     | `POST /pedidos/{pedidoId}/aceptar`, `/rechazar`, `/listo` (v0.4.0) | 403 | solo los de su negocio; ajenos → 404 | 403 | 403 |
     | `POST /pedidos/{pedidoId}/calificacion` (v0.8.0) | solo los suyos; ajenos → 404 | 403 | 403 | 403 |
     | `GET /pedidos/{pedidoId}/calificacion` (v0.8.0) | solo los suyos; ajenos → 404 | 403 | todos | 403 |
+    | `POST /cupones` (v0.9.0) | 403 | solo de su negocio | de la plataforma o de cualquier comercio | 403 |
+    | `GET /cupones` (v0.9.0) | 403 | los de su negocio | todos | 403 |
+    | `POST /cupones/{cuponId}/desactivar` (v0.9.0) | 403 | solo los suyos; ajenos → 404 | todos | 403 |
+    | `POST /cupones/validar` (v0.9.0) | sí | 403 | 403 | 403 |
 
     Un pedido ajeno responde **404 y no 403**: así no se revela que ese id existe.
 
@@ -109,12 +113,49 @@ info:
     Para eso, pedidos guarda **quién entregó** el pedido y cuándo (`repartidor_id`, `entregado_en`), que trae
     `pedido.entregado.v1` de despacho. Pagos los usa para la propina.
 
+    ## Cupones (v0.9.0, docs/adr/018-cupones.md)
+
+    Un cupón es de la **plataforma** (`comercio_id` = `null`, lo crea un ADMIN) o de **un comercio** (solo vale en
+    ese comercio). Descuenta un **porcentaje** de los productos (con un tope opcional) o un **monto fijo**, y tiene:
+
+    - vigencia (`vigente_desde` → `vigente_hasta`) y un interruptor `activo`;
+    - un mínimo de compra (sobre `subtotal_centavos`, sin el envío);
+    - un **límite de usos total** (`limite_usos`) y un **límite por cliente** (`limite_por_cliente`).
+
+    El descuento sale de los productos, **nunca del envío** (el repartidor cobra su envío completo):
+    `total_centavos` = `subtotal_centavos` − `descuento_centavos` + `costo_envio_centavos`. El porcentaje se
+    redondea hacia abajo, y un monto fijo mayor que los productos los deja en cero.
+
+    **El canje es atómico** y ocurre en `POST /pedidos`: en la **misma transacción** que guarda el pedido, pedidos
+    **bloquea la fila del cupón** (`SELECT … FOR UPDATE`), revisa todas las reglas, cuenta los usos y anota el
+    canje. Si dos clientes piden a la vez el último uso, el segundo espera al primero y, cuando le toca, ya ve el
+    cupón agotado: nunca se canjea de más. Además, la base rechaza `usos > limite_usos` (un `CHECK`).
+
+    | Si el cupón… | `POST /pedidos` y `POST /cupones/validar` responden |
+    |---|---|
+    | no existe, está desactivado o es de otro comercio | `422` `Cupón inválido` |
+    | todavía no empieza o ya venció | `422` `Cupón inválido` |
+    | no llega al mínimo de compra | `422` `Cupón inválido` |
+    | ya no tiene usos, o el cliente ya lo usó `limite_por_cliente` veces | `422` `Cupón inválido` |
+
+    El `detail` dice el motivo en palabras para el cliente. Si el cupón falla, **no se guarda el pedido**.
+
+    **Si el pedido se cancela** (por cualquier motivo), el uso **vuelve** al cupón en la misma transacción que la
+    cancelación: el cliente lo puede volver a usar y cuenta de nuevo para el límite total.
+
+    `POST /cupones/validar` sirve para que la app muestre el descuento antes de pedir. **No reserva nada**: el canje
+    de verdad es el de `POST /pedidos`, y puede fallar si en el medio se agotó.
+
+    Un cupón **no se borra** (sus canjes quedan en los pedidos): se desactiva.
+
 servers:
   - url: http://localhost:3001
     description: Desarrollo local
 
 tags:
   - name: pedidos
+  - name: cupones
+    description: (v0.9.0) Descuentos con límites de uso.
 
 security:
   - bearerAuth: []
@@ -225,7 +266,136 @@ paths:
         '403':
           $ref: '#/components/responses/Prohibido'
         '422':
-          $ref: '#/components/responses/CotizacionInvalida'
+          description: |
+            La cotización de envío no sirve (ver `CotizacionInvalida`) o, desde v0.9.0, el cupón no se puede usar
+            (`title` `Cupón inválido`, ver `CuponInvalido`). En los dos casos no se guarda el pedido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /cupones:
+    post:
+      operationId: crearCupon
+      summary: Crear un cupón (v0.9.0)
+      description: |
+        - `COMERCIO`: un cupón de su negocio. Si manda `comercio_id`, debe ser el suyo (si no → 403).
+        - `ADMIN`: sin `comercio_id` (o `null`), un cupón de la plataforma, que vale en todos los comercios; con
+          `comercio_id`, uno de ese comercio.
+        - El `codigo` se guarda en mayúsculas y es **único en toda la plataforma**: uno repetido → 409.
+        - `PORCENTAJE`: `valor` entre 1 y 100; `tope_centavos` es opcional. `MONTO_FIJO`: `valor` en centavos y
+          sin `tope_centavos` (si lo trae → 400). `vigente_hasta` debe ser posterior a `vigente_desde` y al momento
+          actual (→ 400).
+      tags: [cupones]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearCuponRequest'
+      responses:
+        '201':
+          description: Cupón creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cupon'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '409':
+          description: Ya existe un cupón con ese código
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+    get:
+      operationId: listarCupones
+      summary: Los cupones, del más nuevo al más viejo (v0.9.0)
+      description: El `COMERCIO` ve los de su negocio; el `ADMIN`, todos (hasta 200). Cada uno con sus `usos` actuales.
+      tags: [cupones]
+      responses:
+        '200':
+          description: Los cupones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cupones]
+                properties:
+                  cupones:
+                    type: array
+                    maxItems: 200
+                    items:
+                      $ref: '#/components/schemas/Cupon'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+
+  /cupones/{cuponId}/desactivar:
+    post:
+      operationId: desactivarCupon
+      summary: Desactivar un cupón (v0.9.0)
+      description: |
+        Desde ahora no se puede canjear; los pedidos que ya lo usaron no cambian. Desactivar uno ya desactivado
+        responde lo mismo (idempotente). Un cupón no se vuelve a activar: se crea otro.
+      tags: [cupones]
+      parameters:
+        - name: cuponId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: El cupón, desactivado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cupon'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  /cupones/validar:
+    post:
+      operationId: validarCupon
+      summary: Ver cuánto descuenta un cupón antes de pedir (v0.9.0)
+      description: |
+        Solo `CLIENTE`. Aplica las mismas reglas que `POST /pedidos` (incluido su límite por cliente) y devuelve el
+        descuento, pero **no reserva el uso**.
+      tags: [cupones]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidarCuponRequest'
+      responses:
+        '200':
+          description: El cupón vale para esta compra
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CuponAplicable'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/Prohibido'
+        '422':
+          $ref: '#/components/responses/CuponInvalido'
 
   /pedidos/{pedidoId}:
     get:
@@ -571,6 +741,8 @@ components:
           description: |
             (v0.6.0) La cotización firmada de despacho (`CotizacionEnvio.cotizacion`), tal cual. Debe ser del mismo
             cliente, del mismo comercio y del mismo destino que `direccion_entrega`, y no estar vencida.
+        codigo_cupon:
+          $ref: '#/components/schemas/CodigoCupon'
 
     Pedido:
       type: object
@@ -605,8 +777,19 @@ components:
         total_centavos:
           type: integer
           minimum: 1
-          description: Desde v0.6.0, `subtotal_centavos` + `costo_envio_centavos`. Es lo que se cobra.
+          description: |
+            Desde v0.6.0, `subtotal_centavos` + `costo_envio_centavos`; desde v0.9.0, menos `descuento_centavos`.
+            Es lo que se cobra.
           example: 8500
+        descuento_centavos:
+          type: integer
+          minimum: 0
+          description: (v0.9.0) Lo que descontó el cupón (solo de los productos). `0` si no usó cupón.
+          example: 0
+        codigo_cupon:
+          description: (v0.9.0) El cupón que usó, o `null`.
+          type: [string, 'null']
+          example: null
         moneda:
           $ref: '#/components/schemas/Moneda'
         direccion_entrega:
@@ -641,6 +824,141 @@ components:
         actualizado_en:
           type: string
           format: date-time
+
+    CodigoCupon:
+      type: string
+      description: (v0.9.0) Letras, números y guiones; se compara sin importar mayúsculas (se guarda en mayúsculas).
+      pattern: '^[A-Za-z0-9][A-Za-z0-9-]{3,19}$'
+      example: BIENVENIDA
+
+    TipoCupon:
+      type: string
+      enum: [PORCENTAJE, MONTO_FIJO]
+
+    CrearCuponRequest:
+      type: object
+      additionalProperties: false
+      required: [codigo, descripcion, tipo, valor, vigente_hasta, limite_usos]
+      properties:
+        codigo:
+          $ref: '#/components/schemas/CodigoCupon'
+        descripcion:
+          type: string
+          minLength: 3
+          maxLength: 120
+          example: 20 % en tu primer pedido
+        tipo:
+          $ref: '#/components/schemas/TipoCupon'
+        valor:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+          description: El porcentaje (1–100) si es `PORCENTAJE`; los centavos si es `MONTO_FIJO`.
+          example: 20
+        tope_centavos:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+          description: Solo `PORCENTAJE`, opcional. El descuento nunca pasa de esto.
+        minimo_compra_centavos:
+          type: integer
+          minimum: 0
+          maximum: 10000000
+          default: 0
+          description: El subtotal de los productos (sin envío) debe llegar a esto.
+        vigente_desde:
+          type: string
+          format: date-time
+          description: Por defecto, ahora.
+        vigente_hasta:
+          type: string
+          format: date-time
+        limite_usos:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: Cuántos pedidos en total pueden usarlo.
+        limite_por_cliente:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 1
+        comercio_id:
+          description: Solo ADMIN (un COMERCIO solo puede mandar el suyo). `null` o ausente → cupón de la plataforma.
+          type: [string, 'null']
+          format: uuid
+
+    Cupon:
+      type: object
+      required: [id, codigo, descripcion, comercio_id, tipo, valor, tope_centavos, minimo_compra_centavos, vigente_desde, vigente_hasta, limite_usos, limite_por_cliente, usos, activo, creado_en]
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+          example: BIENVENIDA
+        descripcion:
+          type: string
+        comercio_id:
+          description: "`null` = cupón de la plataforma."
+          type: [string, 'null']
+          format: uuid
+        tipo:
+          $ref: '#/components/schemas/TipoCupon'
+        valor:
+          type: integer
+        tope_centavos:
+          type: [integer, 'null']
+        minimo_compra_centavos:
+          type: integer
+        vigente_desde:
+          type: string
+          format: date-time
+        vigente_hasta:
+          type: string
+          format: date-time
+        limite_usos:
+          type: integer
+        limite_por_cliente:
+          type: integer
+        usos:
+          type: integer
+          minimum: 0
+          description: Los canjes vigentes (los de pedidos cancelados no cuentan). Nunca pasa de `limite_usos`.
+        activo:
+          type: boolean
+        creado_en:
+          type: string
+          format: date-time
+
+    ValidarCuponRequest:
+      type: object
+      additionalProperties: false
+      required: [codigo, comercio_id, subtotal_centavos]
+      properties:
+        codigo:
+          $ref: '#/components/schemas/CodigoCupon'
+        comercio_id:
+          type: string
+          format: uuid
+        subtotal_centavos:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Los productos del carrito, sin el envío.
+
+    CuponAplicable:
+      type: object
+      required: [codigo, descripcion, descuento_centavos]
+      properties:
+        codigo:
+          type: string
+        descripcion:
+          type: string
+        descuento_centavos:
+          type: integer
+          minimum: 0
 
     Estrellas:
       type: integer
@@ -925,6 +1243,14 @@ components:
                 example: debe ser mayor o igual a 1
 
   responses:
+    CuponInvalido:
+      description: |
+        (v0.9.0) El cupón no se puede usar en esta compra. El `title` es `Cupón inválido` y el `detail` dice por qué,
+        en palabras para el cliente (no existe, venció, no llega al mínimo, ya no tiene usos…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
     CotizacionInvalida:
       description: |
         (v0.6.0) La cotización de envío no sirve: firma inválida, vencida, de otro cliente o comercio, o de otro

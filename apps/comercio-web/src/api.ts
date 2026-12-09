@@ -1,4 +1,5 @@
 // Todas las llamadas del panel. Solo habla con el API Gateway (/api/...), nunca con un servicio directo.
+import type { CrearCupon, Cupon } from './cupones';
 import type { Sesion, Usuario } from './sesion';
 
 export interface Producto {
@@ -250,6 +251,10 @@ export function crearApi(sesion: ManejoDeSesion | string) {
     guardarHorario: (semana: Semana) => pedir<HorarioComercio>('PUT', '/api/comercios/me/horario', { semana }),
     /** Cierra todas las sesiones del comercio, en todos sus dispositivos (usuarios v0.3.0). */
     cerrarTodasLasSesiones: () => pedir<void>('DELETE', '/api/usuarios/me/sesiones'),
+    // Cupones (Fase 22): los de este comercio.
+    cupones: () => pedir<{ cupones: Cupon[] }>('GET', '/api/cupones').then((r) => r.cupones),
+    crearCupon: (cuerpo: CrearCupon) => pedir<Cupon>('POST', '/api/cupones', cuerpo),
+    desactivarCupon: (id: string) => pedir<Cupon>('POST', `/api/cupones/${encodeURIComponent(id)}/desactivar`),
     accionPedido: (id: string, accion: AccionPedido) => pedir<PedidoEnCurso>('POST', `/api/pedidos/${encodeURIComponent(id)}/${accion}`),
   };
 }

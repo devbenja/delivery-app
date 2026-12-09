@@ -404,10 +404,10 @@
 
 **Objetivo:** Que la plataforma y los comercios ofrezcan descuentos con límites de uso que no se puedan burlar.
 
-- [ ] Concepto explicado: *¿Qué es una condición de carrera y por qué dos personas no pueden usar a la vez el último cupón disponible?*
-- [ ] Cupones por porcentaje o monto fijo, con vencimiento, mínimo de compra y límite de usos total y por usuario.
-- [ ] Canje atómico dentro de la saga del pedido, con devolución del uso si el pedido se cancela.
-- [ ] Gestión de cupones en el panel del comercio y en el de administración.
+- [x] Concepto explicado: *¿Qué es una condición de carrera y por qué dos personas no pueden usar a la vez el último cupón disponible?*
+- [x] Cupones por porcentaje o monto fijo, con vencimiento, mínimo de compra y límite de usos total y por usuario.
+- [x] Canje atómico dentro de la saga del pedido, con devolución del uso si el pedido se cancela.
+- [x] Gestión de cupones en el panel del comercio y en el de administración.
 
 > **¿Qué aprenderás en esta fase?**
 > Controlar la concurrencia en recursos limitados y sumar reglas de negocio a una saga existente.

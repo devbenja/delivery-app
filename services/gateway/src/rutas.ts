@@ -185,6 +185,18 @@ export const RUTAS: Ruta[] = [
     destino: (m) => `/pedidos/${m[1]}/${m[2]}`,
     acceso: ['REPARTIDOR'],
   },
+  // Cupones (Fase 22): el comercio y el ADMIN los gestionan (de quién es cada uno lo decide pedidos); el cliente
+  // solo ve cuánto descuenta uno en su carrito. "validar" va antes de /{id}/desactivar, aunque no choquen.
+  { metodo: 'GET', patron: /^\/api\/cupones$/, servicio: 'pedidos', destino: () => '/cupones', acceso: ['COMERCIO', 'ADMIN'] },
+  { metodo: 'POST', patron: /^\/api\/cupones$/, servicio: 'pedidos', destino: () => '/cupones', acceso: ['COMERCIO', 'ADMIN'] },
+  { metodo: 'POST', patron: /^\/api\/cupones\/validar$/, servicio: 'pedidos', destino: () => '/cupones/validar', acceso: ['CLIENTE'] },
+  {
+    metodo: 'POST',
+    patron: /^\/api\/cupones\/([A-Za-z0-9-]+)\/desactivar$/,
+    servicio: 'pedidos',
+    destino: (m) => `/cupones/${m[1]}/desactivar`,
+    acceso: ['COMERCIO', 'ADMIN'],
+  },
   // Pagos: solo el cliente paga (con Idempotency-Key, que el proxy reenvía). De quién es cada pago lo decide pagos.
   { metodo: 'POST', patron: /^\/api\/pagos$/, servicio: 'pagos', destino: () => '/pagos', acceso: ['CLIENTE'] },
   // Propinas (Fase 20): el cliente la deja (con Idempotency-Key); el repartidor ve las suyas.

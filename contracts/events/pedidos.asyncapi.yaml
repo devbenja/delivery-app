@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Eventos del Servicio de Pedidos
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Eventos que el microservicio `pedidos` publica en RabbitMQ y los que consume para llevar la
     **saga del pedido** (docs/adr/004-saga-del-pedido.md).
@@ -538,6 +538,13 @@ components:
           type: integer
           minimum: 0
           description: (v0.5.0) El envío cotizado por despacho. Los eventos anteriores no lo traen.
+        descuento_centavos:
+          type: integer
+          minimum: 0
+          description: (v0.8.0) Lo que descontó el cupón, solo de los productos. Los eventos anteriores no lo traen.
+        codigo_cupon:
+          type: [string, 'null']
+          description: (v0.8.0) El cupón usado, o `null`. Los eventos anteriores no lo traen.
         total_centavos:
           type: integer
           minimum: 1

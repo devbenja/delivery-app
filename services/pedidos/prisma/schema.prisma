@@ -34,8 +34,12 @@ model Pedido {
   subtotalCentavos    Int          @map("subtotal_centavos")
   /// El envío tal como lo cotizó despacho al crear el pedido: no se recalcula (docs/adr/010).
   costoEnvioCentavos  Int          @default(0) @map("costo_envio_centavos")
-  /// subtotal + envío: lo que se cobra.
+  /// subtotal − descuento + envío: lo que se cobra.
   totalCentavos       Int          @map("total_centavos")
+  /// (Fase 22) Lo que descontó el cupón, solo de los productos.
+  descuentoCentavos   Int          @default(0) @map("descuento_centavos")
+  /// (Fase 22) El cupón usado (en mayúsculas), o null.
+  codigoCupon         String?      @map("codigo_cupon")
   moneda              String       @db.Char(3)
   direccionCalle      String       @map("direccion_calle")
   direccionReferencia String?      @map("direccion_referencia")
@@ -53,6 +57,7 @@ model Pedido {
   actualizadoEn       DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   items               PedidoItem[]
   calificacion        Calificacion?
+  canjeCupon          CanjeCupon?
 
   // Historial por cursor (Fase 13): del más nuevo al más viejo, con el id para desempatar.
   @@index([clienteId, creadoEn(sort: Desc), id(sort: Desc)])
@@ -113,4 +118,56 @@ model OutboxEvent {
   @@index([publishedAt, seq])
   @@index([aggregateId])
   @@map("outbox_events")
+}
+
+enum TipoCupon {
+  PORCENTAJE
+  MONTO_FIJO
+
+  @@map("tipo_cupon")
+}
+
+/// (Fase 22) Un cupón de la plataforma (comercioId null) o de un comercio. docs/adr/018-cupones.md
+/// La base garantiza 0 <= usos <= limite_usos (CHECK): ni un error del código canjea de más.
+model Cupon {
+  id                   String       @id @db.Uuid
+  codigo               String       @unique
+  descripcion          String
+  comercioId           String?      @map("comercio_id") @db.Uuid
+  tipo                 TipoCupon
+  valor                Int
+  topeCentavos         Int?         @map("tope_centavos")
+  minimoCompraCentavos Int          @default(0) @map("minimo_compra_centavos")
+  vigenteDesde         DateTime     @map("vigente_desde") @db.Timestamptz(3)
+  vigenteHasta         DateTime     @map("vigente_hasta") @db.Timestamptz(3)
+  limiteUsos           Int          @map("limite_usos")
+  limitePorCliente     Int          @map("limite_por_cliente")
+  /// Canjes vigentes (sin los devueltos). Se cambia solo con la fila bloqueada (SELECT … FOR UPDATE).
+  usos                 Int          @default(0)
+  activo               Boolean      @default(true)
+  creadoPor            String       @map("creado_por") @db.Uuid
+  creadoEn             DateTime     @default(now()) @map("creado_en") @db.Timestamptz(3)
+  actualizadoEn        DateTime     @updatedAt @map("actualizado_en") @db.Timestamptz(3)
+  canjes               CanjeCupon[]
+
+  @@index([comercioId, creadoEn(sort: Desc)])
+  @@index([creadoEn(sort: Desc)])
+  @@map("cupones")
+}
+
+/// (Fase 22) Un uso de un cupón: uno por pedido. Si el pedido se cancela, se marca devuelto (no se borra).
+model CanjeCupon {
+  id                String    @id @db.Uuid
+  cuponId           String    @map("cupon_id") @db.Uuid
+  pedidoId          String    @unique @map("pedido_id") @db.Uuid
+  clienteId         String    @map("cliente_id") @db.Uuid
+  descuentoCentavos Int       @map("descuento_centavos")
+  creadoEn          DateTime  @default(now()) @map("creado_en") @db.Timestamptz(3)
+  devueltoEn        DateTime? @map("devuelto_en") @db.Timestamptz(3)
+  cupon             Cupon     @relation(fields: [cuponId], references: [id], onDelete: Restrict)
+  pedido            Pedido    @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+
+  // El límite por cliente cuenta los canjes vigentes de ese cliente en ese cupón.
+  @@index([cuponId, clienteId])
+  @@map("canjes_cupones")
 }

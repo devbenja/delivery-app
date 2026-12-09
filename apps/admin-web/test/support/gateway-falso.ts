@@ -1,6 +1,7 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos de las rutas del panel
 // (usuarios v0.4.0, pedidos v0.7.0, despacho v0.5.0, catalogo v0.2.0, operaciones v0.1.0) y anota cada llamada.
 
+import type { Cupon } from '../../src/cupones';
 export interface Llamada {
   metodo: string;
   url: string;
@@ -97,6 +98,8 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
     conectados: [] as { repartidor_id: string; lat: number; lng: number; actualizado_en: string; ocupado: boolean; pedido_id: string | null }[],
     mensajes: [] as ReturnType<typeof mensaje>[],
     auditoria: [] as { id: string; actor_id: string; accion: string; objetivo: string; nota: string | null; trace_id: string | null; creado_en: string }[],
+    /** (Fase 22) Todos los cupones (pedidos v0.9.0). */
+    cupones: [] as Cupon[],
     /** (Fase 21) Lo que responde GET /api/ganancias/reporte. */
     reporte: reporteVacio(),
     /** Si es true, revertir responde 409 (ya se revirtió). */
@@ -190,6 +193,20 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
         return json(200, m);
       }
     }
+    if (ruta.pathname === '/api/cupones' && metodo === 'GET') return json(200, { cupones: estado.cupones });
+    if (ruta.pathname === '/api/cupones' && metodo === 'POST') {
+      if (estado.cupones.some((c) => c.codigo === body.codigo)) return problema(409, 'Conflicto', `Ya existe un cupón con el código ${body.codigo}`);
+      const nuevo = cuponFalso(body.codigo, { ...body, comercio_id: body.comercio_id ?? null, tope_centavos: body.tope_centavos ?? null, minimo_compra_centavos: body.minimo_compra_centavos ?? 0, vigente_desde: body.vigente_desde ?? new Date().toISOString() });
+      estado.cupones.unshift(nuevo);
+      return json(201, nuevo);
+    }
+    const desactivar = ruta.pathname.match(/^\/api\/cupones\/([^/]+)\/desactivar$/);
+    if (metodo === 'POST' && desactivar) {
+      const c = estado.cupones.find((x) => x.id === desactivar[1]);
+      if (!c) return problema(404, 'No encontrado');
+      c.activo = false;
+      return json(200, c);
+    }
     if (metodo === 'GET' && ruta.pathname === '/api/ganancias/reporte') {
       return json(200, { ...estado.reporte, desde: q.get('desde') ?? estado.reporte.desde, hasta: q.get('hasta') ?? estado.reporte.hasta });
     }
@@ -217,6 +234,28 @@ export function gatewayFalso({ rol = 'ADMIN' }: { rol?: string } = {}) {
   return {
     estado,
     llamadasA: (metodo: string, prefijo: string) => estado.llamadas.filter((l) => l.metodo === metodo && l.url.startsWith(prefijo)),
+  };
+}
+
+/** (Fase 22) Un cupón activo de 20 % y 100 usos; por defecto, de la plataforma. */
+export function cuponFalso(codigo: string, cambios: Partial<Cupon> = {}): Cupon {
+  return {
+    id: nuevoId(),
+    codigo,
+    descripcion: '20 % en tu pedido',
+    comercio_id: null,
+    tipo: 'PORCENTAJE',
+    valor: 20,
+    tope_centavos: null,
+    minimo_compra_centavos: 0,
+    vigente_desde: '2026-12-01T06:00:00.000Z',
+    vigente_hasta: '2099-12-31T06:00:00.000Z',
+    limite_usos: 100,
+    limite_por_cliente: 1,
+    usos: 0,
+    activo: true,
+    creado_en: '2026-12-01T06:00:00.000Z',
+    ...cambios,
   };
 }
 

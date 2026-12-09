@@ -19,6 +19,10 @@ POST /api/pedidos/{id}/cancelar        → antes de pagar; el stock vuelve al me
 - **Carrito** (`src/carrito.ts`): lógica pura e inmutable; no deja pasar del stock ni de 99 unidades por producto. Los precios igual los verifica el catálogo al reservar.
 - **Pago** (`src/pedido-flujo.ts`, `IntentoDePago`): una Idempotency-Key por intento. Si no llega respuesta y se toca "Pagar" de nuevo, se manda la misma clave y no se cobra dos veces; con otra tarjeta, otra clave. Una tarjeta rechazada **no** cancela el pedido: se puede probar otra.
 - **Entrega**: por ahora se elige uno de los barrios de Managua de `BARRIOS_MANAGUA` y una referencia opcional.
+- **Cupón** (`src/cupon.ts`, Fase 22, `docs/adr/018-cupones.md`):
+  - "¿Tienes un cupón?" en el carrito lo revisa con `POST /api/cupones/validar` y muestra el descuento en el resumen. El descuento sale de los productos; el envío se paga entero.
+  - Si el carrito cambia, se vuelve a revisar.
+  - El canje de verdad es al hacer el pedido (`codigo_cupon`). Si justo se agotó, el pedido no se crea: la app quita el cupón, dice por qué, y el cliente decide si pide igual.
 
 ## Seguimiento
 

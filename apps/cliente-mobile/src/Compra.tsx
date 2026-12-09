@@ -6,6 +6,7 @@ import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio,
 import { agruparPorComercio, debeBuscar, ESPERA_BUSQUEDA_MS, separarDestacado, textoABuscar } from './busqueda';
 import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
 import { carritoParaRepetir } from './mis-pedidos';
+import { codigoValido, cuponParaElCarrito, normalizarCodigo, totalConDescuento, type CuponAplicado } from './cupon';
 import { textoPromedio } from './calificar';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
 import {
@@ -301,6 +302,11 @@ export function Menu({
   /** `undefined` mientras carga o si no se pudo leer (el backend igual rechaza los pedidos a un comercio cerrado). */
   const [apertura, setApertura] = useState<Apertura | undefined>(undefined);
   const [cotizacion, setCotizacion] = useState<{ estado: 'cargando' } | { estado: 'lista'; c: CotizacionEnvio } | { estado: 'error'; mensaje: string }>({ estado: 'cargando' });
+  // (Fase 22) El cupón: lo que escribe el cliente y lo que respondió POST /cupones/validar.
+  const [codigo, setCodigo] = useState('');
+  const [cupon, setCupon] = useState<CuponAplicado | null>(null);
+  const [errorCupon, setErrorCupon] = useState<string | null>(null);
+  const [validandoCupon, setValidandoCupon] = useState(false);
 
   useEffect(() => {
     api
@@ -355,6 +361,37 @@ export function Menu({
     if (unidades(carrito) === 0) setPaso('menu');
   }, [carrito]);
 
+  async function aplicarCupon(texto = codigo) {
+    const normalizado = normalizarCodigo(texto);
+    if (!codigoValido(normalizado)) return setErrorCupon('El código tiene de 4 a 20 letras, números o guiones.');
+    const subtotal = totalCentavos(carrito);
+    setValidandoCupon(true);
+    setErrorCupon(null);
+    try {
+      const r = await api.validarCupon(normalizado, comercio.id, subtotal);
+      setCupon({ ...r, subtotal_centavos: subtotal });
+      setCodigo(r.codigo);
+    } catch (err) {
+      if (err instanceof SesionVencida) return alVencer();
+      setCupon(null);
+      setErrorCupon(err instanceof ErrorApi ? err.message : 'No se pudo revisar el cupón.');
+    } finally {
+      setValidandoCupon(false);
+    }
+  }
+
+  function quitarCupon() {
+    setCupon(null);
+    setCodigo('');
+    setErrorCupon(null);
+  }
+
+  // Si el carrito cambia con un cupón puesto, se vuelve a validar: el descuento (o el mínimo) depende del subtotal.
+  const subtotalActual = totalCentavos(carrito);
+  useEffect(() => {
+    if (cupon && !cuponParaElCarrito(cupon, subtotalActual) && unidades(carrito) > 0) void aplicarCupon(cupon.codigo);
+  }, [subtotalActual]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function pedir() {
     setEnviando(true);
     setError(null);
@@ -367,6 +404,7 @@ export function Menu({
         items: itemsDelPedido(carrito),
         direccion_entrega: { calle, lat, lng, ...(referencia.trim() ? { referencia: referencia.trim() } : {}) },
         cotizacion_envio: c.cotizacion,
+        ...(cuponVigente ? { codigo_cupon: cuponVigente.codigo } : {}),
       });
     try {
       // Una cotización vieja (más de ~10 min con el carrito abierto) se renueva antes de mandar el pedido.
@@ -382,7 +420,14 @@ export function Menu({
       alPedir(pedido.id);
     } catch (err) {
       if (err instanceof SesionVencida) return alVencer();
-      setError(err instanceof ErrorApi ? err.message : 'No se pudo conectar con el servidor.');
+      // El cupón se agotó (o venció) entre la vista previa y el pedido: se saca y el cliente decide si pide igual.
+      if (err instanceof ErrorApi && err.titulo === 'Cupón inválido') {
+        setCupon(null);
+        setErrorCupon(err.message);
+        setError('No hicimos tu pedido: revisa el cupón y vuelve a intentar.');
+      } else {
+        setError(err instanceof ErrorApi ? err.message : 'No se pudo conectar con el servidor.');
+      }
       setEnviando(false);
     }
   }
@@ -391,7 +436,8 @@ export function Menu({
   const restar = (p: ProductoMenu) => setCarrito((c) => quitar(c, p.id));
   const total = formatearPrecio(totalCentavos(carrito));
   const envio = cotizacion.estado === 'lista' ? cotizacion.c : null;
-  const totalConEnvio = formatearPrecio(totalCentavos(carrito) + (envio?.costo_envio_centavos ?? 0));
+  const cuponVigente = cuponParaElCarrito(cupon, subtotalActual);
+  const totalConEnvio = formatearPrecio(totalConDescuento(subtotalActual, cuponVigente?.descuento_centavos ?? 0, envio?.costo_envio_centavos ?? 0));
   const cerrado = apertura?.abierto === false;
   const lista = separarDestacado(productos ?? [], destacado);
 
@@ -451,11 +497,50 @@ export function Menu({
           />
 
           <Tarjeta>
+            <Text style={texto.micro}>¿Tienes un cupón?</Text>
+            {cuponVigente ? (
+              <View style={e.entre}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[texto.cuerpo, { fontWeight: '700', color: color.exito500 }]}>✓ {cuponVigente.codigo}</Text>
+                  <Text style={texto.pequeno}>{cuponVigente.descripcion}</Text>
+                </View>
+                <Boton texto="Quitar" alTocar={quitarCupon} variante="secundario" chico />
+              </View>
+            ) : (
+              <View style={[e.fila, { alignItems: 'flex-end' }]}>
+                <View style={{ flex: 1 }}>
+                  <Campo
+                    value={codigo}
+                    onChangeText={(t) => {
+                      setCodigo(t);
+                      setErrorCupon(null);
+                    }}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={20}
+                    placeholder="ej. BIENVENIDA"
+                    accessibilityLabel="Código del cupón"
+                    onSubmitEditing={() => void aplicarCupon()}
+                  />
+                </View>
+                <Boton texto={validandoCupon ? 'Revisando…' : 'Aplicar'} alTocar={() => void aplicarCupon()} deshabilitado={validandoCupon || codigo.trim() === ''} variante="secundario" chico />
+              </View>
+            )}
+            {errorCupon && <Mensaje texto={errorCupon} tono="aviso" />}
+          </Tarjeta>
+
+          <Tarjeta>
             <Text style={texto.micro}>Resumen</Text>
             <View style={e.entre}>
               <Text style={texto.cuerpo}>Productos ({unidades(carrito)})</Text>
               <Text style={[texto.cuerpo, numeros]}>{total}</Text>
             </View>
+            {cuponVigente && cuponVigente.descuento_centavos > 0 && (
+              <View style={e.entre}>
+                <Text style={[texto.cuerpo, { color: color.exito500 }]}>Descuento · {cuponVigente.codigo}</Text>
+                <Text style={[texto.cuerpo, numeros, { color: color.exito500 }]}>−{formatearPrecio(Math.min(cuponVigente.descuento_centavos, subtotalActual))}</Text>
+              </View>
+            )}
             <View style={e.entre}>
               <Text style={texto.cuerpo}>Envío{envio ? ` · ${(envio.distancia_m / 1000).toFixed(1)} km` : ''}</Text>
               <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>

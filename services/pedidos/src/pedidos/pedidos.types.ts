@@ -24,6 +24,8 @@ export type CrearPedidoDto = {
   notas?: string;
   /** (v0.6.0) La cotización de envío firmada por despacho. */
   cotizacion_envio: string;
+  /** (v0.9.0) El cupón a canjear. */
+  codigo_cupon?: string;
 };
 
 export type PedidoDto = {
@@ -35,6 +37,9 @@ export type PedidoDto = {
   subtotal_centavos: number;
   costo_envio_centavos: number;
   total_centavos: number;
+  /** (v0.9.0) Lo que descontó el cupón (solo de los productos) y cuál fue. */
+  descuento_centavos: number;
+  codigo_cupon: string | null;
   moneda: string;
   direccion_entrega: DireccionDto;
   notas: string | null;

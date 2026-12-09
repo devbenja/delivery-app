@@ -41,6 +41,16 @@ Un pedido ajeno responde 404 y no 403 para no revelar qué ids existen. El servi
 - El pedido guarda `repartidor_id` y `entregado_en` (llegan con `pedido.entregado.v1`) y muestra `calificacion` (solo las estrellas) en `GET /pedidos/{id}` y en "Mis pedidos".
 - La calificación y `pedido.calificado.v1` se guardan en la **misma transacción** (outbox). El evento lleva solo las estrellas; los comentarios no salen de este servicio.
 
+## Cupones (Fase 22, [`docs/adr/018-cupones.md`](../../docs/adr/018-cupones.md))
+
+- **Gestión:** `POST /cupones`, `GET /cupones` y `POST /cupones/{id}/desactivar`. El COMERCIO maneja los de su negocio; el ADMIN, los de la plataforma (`comercio_id` null, valen en todos) y los de cualquier comercio. Un cupón no se borra: se desactiva.
+- **Vista previa:** `POST /cupones/validar` (CLIENTE) dice cuánto descuenta, **sin reservar**.
+- **Canje atómico en `POST /pedidos`** (con `codigo_cupon`): en la misma transacción que guarda el pedido, `SELECT … FOR UPDATE` bloquea la fila del cupón. Así dos clientes que piden a la vez el último uso no pueden ganar los dos; el segundo espera y ve el cupón agotado (`422 Cupón inválido`, y el pedido no se guarda).
+- **Las reglas** (`src/cupones/reglas.ts`): activo, vigente, del comercio o de la plataforma, mínimo de compra, usos totales y por cliente.
+- **La última red:** `CHECK (usos >= 0 AND usos <= limite_usos)` en la base.
+- **El descuento** sale solo de los productos: `total = subtotal − descuento + envío`. Se guarda en el pedido (`descuento_centavos`, `codigo_cupon`) y viaja en `pedido.creado.v1`.
+- **Al cancelar** (por cualquier camino: todos pasan por `cancelar()`), el uso vuelve al cupón en la misma transacción. El canje queda marcado `devuelto_en`.
+
 ## Comandos (desde esta carpeta)
 
 | Tarea | Comando |

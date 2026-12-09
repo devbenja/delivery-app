@@ -5,7 +5,8 @@ import { iniciales, resumenMenu, tonoDe } from '../visual';
 import { Historial } from './Historial';
 import { FotoDelLocal } from './FotoDelLocal';
 import { Horario } from './Horario';
-import { IconoAlerta, IconoCaja, IconoCampana, IconoMenu, IconoReloj, IconoResumen, IconoSalir, Logo } from './Iconos';
+import { Cupones } from './Cupones';
+import { IconoAlerta, IconoCaja, IconoCampana, IconoEtiqueta, IconoMenu, IconoReloj, IconoResumen, IconoSalir, Logo } from './Iconos';
 import { PedidosEnCurso } from './PedidosEnCurso';
 import { PedidosNuevos } from './PedidosNuevos';
 import { Productos } from './Productos';
@@ -27,6 +28,7 @@ const SECCIONES = [
   { id: 'historial', nombre: 'Historial', icono: IconoReloj },
   { id: 'menu', nombre: 'Menú', icono: IconoMenu },
   { id: 'horario', nombre: 'Horario', icono: IconoReloj },
+  { id: 'cupones', nombre: 'Cupones', icono: IconoEtiqueta },
 ];
 
 const fecha = () => new Date().toLocaleDateString('es-NI', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -196,6 +198,10 @@ export function Panel({ sesion, manejo, alSalir, alVencer, alCerrarTodas }: Prop
         <div id="horario" className="mt-8 flex scroll-mt-24 flex-col gap-6">
           <FotoDelLocal api={api} comercioId={sesion.usuario.id} nombre={nombre} alVencer={alVencer} />
           <Horario api={api} alVencer={alVencer} />
+        </div>
+
+        <div id="cupones" className="mt-8 scroll-mt-24">
+          <Cupones api={api} alVencer={alVencer} />
         </div>
       </main>
     </div>

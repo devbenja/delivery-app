@@ -1,6 +1,8 @@
 // Un API Gateway de mentira que reemplaza a `fetch`: responde como dicen los contratos
 // (usuarios v0.3.0, catalogo v0.2.0, notificaciones, pedidos v0.6.0) y anota cada llamada para que el test la revise.
 
+import type { Cupon } from '../../src/cupones';
+
 export interface Llamada {
   metodo: string;
   url: string;
@@ -83,6 +85,28 @@ export function producto(nombre: string, precio_centavos: number, stock: number)
   };
 }
 
+/** (Fase 22) Un cupón del comercio, activo, de 20 % y 100 usos, vigente todo diciembre de 2026 y más. */
+export function cuponFalso(codigo: string, cambios: Partial<Cupon> = {}): Cupon {
+  return {
+    id: nuevoId(),
+    codigo,
+    descripcion: '20 % en tu pedido',
+    comercio_id: COMERCIO.id,
+    tipo: 'PORCENTAJE',
+    valor: 20,
+    tope_centavos: null,
+    minimo_compra_centavos: 0,
+    vigente_desde: '2026-12-01T06:00:00.000Z',
+    vigente_hasta: '2099-12-31T06:00:00.000Z',
+    limite_usos: 100,
+    limite_por_cliente: 1,
+    usos: 0,
+    activo: true,
+    creado_en: '2026-12-01T06:00:00.000Z',
+    ...cambios,
+  };
+}
+
 export function aviso(mensaje: string): AvisoFalso {
   return {
     id: nuevoId(),
@@ -159,6 +183,8 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
     abiertoAhora: false,
     /** La foto del local (catálogo v0.4.0); null = no tiene. */
     fotoLocal: null as null | { url: string; miniatura_url: string },
+    /** (Fase 22) Los cupones del comercio (pedidos v0.9.0). */
+    cupones: [] as Cupon[],
     llamadas: [] as Llamada[],
     /** Si es true, el access token del login responde 401 (venció); los que entrega la renovación sirven. */
     tokenVencido: false,
@@ -301,6 +327,21 @@ export function gatewayFalso({ rol = 'COMERCIO' }: { rol?: string } = {}) {
         semana: estado.horario?.semana ?? vacia,
         actualizado_en: estado.horario?.actualizado_en ?? null,
       });
+    }
+    if (url === '/api/cupones' && metodo === 'GET') return json(200, { cupones: estado.cupones });
+    if (url === '/api/cupones' && metodo === 'POST') {
+      if (estado.cupones.some((c) => c.codigo === body.codigo)) return json(409, { type: 'about:blank', title: 'Conflicto', status: 409, detail: `Ya existe un cupón con el código ${body.codigo}` });
+      if (body.vigente_hasta < '2026-01-01') return json(400, { type: 'about:blank', title: 'Datos inválidos', status: 400, detail: 'La solicitud no cumple el contrato', errores: [{ campo: 'vigente_hasta', mensaje: 'ya pasó' }] });
+      const nuevo = cuponFalso(body.codigo, { ...body, tope_centavos: body.tope_centavos ?? null, minimo_compra_centavos: body.minimo_compra_centavos ?? 0, vigente_desde: body.vigente_desde ?? new Date().toISOString() });
+      estado.cupones.unshift(nuevo);
+      return json(201, nuevo);
+    }
+    const desactivar = url.match(/^\/api\/cupones\/([^/]+)\/desactivar$/);
+    if (metodo === 'POST' && desactivar) {
+      const c = estado.cupones.find((x) => x.id === desactivar[1]);
+      if (!c) return problema(404, 'No encontrado');
+      c.activo = false;
+      return json(200, c);
     }
     if (metodo === 'GET' && url.startsWith('/api/notificaciones?')) {
       const noLeidas = estado.avisos.filter((a) => a.leida_en === null);

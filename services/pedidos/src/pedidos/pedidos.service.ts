@@ -4,6 +4,7 @@ import { CotizacionRechazada, filaOutbox, NoProcesable, type Sobre, ValidacionFa
 import type { EstadoPedido, Prisma } from '../generated/prisma/client';
 import { APP_CONFIG, AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
+import { type Canje, CuponesService } from '../cupones/cupones.service';
 import { aCalificacionDto, aPedidoDto, CON_DETALLE, datosDelPedido, sobrePedidoCreado } from './pedidos.mapper';
 import { codificarCursor, type Marcapaginas } from './cursor';
 import { anterioresA, origenesDe, puedePasar } from './maquina-estados';
@@ -125,6 +126,7 @@ export class PedidosService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly cupones: CuponesService,
   ) {
     this.cotizaciones = new VerificadorCotizacion(config.cotizacionPublicKeyPem);
   }
@@ -158,13 +160,27 @@ export class PedidosService {
   async crear(dto: CrearPedidoDto, traceId: string): Promise<PedidoDto> {
     const subtotalCentavos = dto.items.reduce((suma, i) => suma + i.cantidad * i.precio_unitario_centavos, 0);
     const costoEnvioCentavos = await this.costoDeEnvio(dto);
-    const totalCentavos = subtotalCentavos + costoEnvioCentavos;
-    if (totalCentavos > MAX_INT_POSTGRES) {
+    if (subtotalCentavos + costoEnvioCentavos > MAX_INT_POSTGRES) {
       throw new ValidacionFallida([{ campo: 'items', mensaje: 'el total del pedido supera el máximo permitido' }]);
     }
 
     const ahora = new Date();
     return this.prisma.$transaction(async (tx) => {
+      // (Fase 22) El cupón se canjea en ESTA transacción, con su fila bloqueada: si no sirve, no se guarda el pedido.
+      // El descuento sale solo de los productos y siempre queda algo que cobrar (el envío, o al menos 1 centavo).
+      let canje: Canje | null = null;
+      if (dto.codigo_cupon) {
+        canje = await this.cupones.reservar(tx, {
+          codigo: dto.codigo_cupon,
+          clienteId: dto.cliente_id,
+          comercioId: dto.comercio_id,
+          subtotalCentavos,
+          maximoCentavos: subtotalCentavos + costoEnvioCentavos - 1,
+        });
+      }
+      const descuentoCentavos = canje?.descuentoCentavos ?? 0;
+      const totalCentavos = subtotalCentavos - descuentoCentavos + costoEnvioCentavos;
+
       const pedido = await tx.pedido.create({
         data: {
           id: randomUUID(),
@@ -173,6 +189,8 @@ export class PedidosService {
           subtotalCentavos,
           costoEnvioCentavos,
           totalCentavos,
+          descuentoCentavos,
+          codigoCupon: canje?.cupon.codigo ?? null,
           moneda: dto.moneda,
           direccionCalle: dto.direccion_entrega.calle,
           direccionReferencia: dto.direccion_entrega.referencia ?? null,
@@ -193,6 +211,7 @@ export class PedidosService {
         },
         include: CON_DETALLE,
       });
+      if (canje) await this.cupones.anotar(tx, canje, pedido.id, dto.cliente_id);
       const respuesta = aPedidoDto(pedido);
 
       const eventId = randomUUID();
@@ -573,6 +592,8 @@ export class PedidosService {
   /** Pasa a CANCELADO si el pedido sigue en uno de `desde`, y guarda `pedido.cancelado.v1` en la outbox. */
   private async cancelar(tx: Tx, pedidoId: string, desde: EstadoPedido[], motivo: MotivoCancelacion, traceId?: string): Promise<boolean> {
     if (!(await this.pasar(tx, pedidoId, desde, 'CANCELADO', { motivoCancelacion: motivo }))) return false;
+    // (Fase 22) Si usó un cupón, el uso vuelve, en la misma transacción que la cancelación.
+    await this.cupones.devolver(tx, pedidoId);
     const pedido = await tx.pedido.findUniqueOrThrow({ where: { id: pedidoId } });
     await tx.outboxEvent.create({
       data: filaOutbox({

@@ -1,5 +1,6 @@
 // Todas las llamadas del panel de administración. Solo habla con el API Gateway (/api/...), nunca con un servicio.
 // Cada ruta de abajo solo abre con la llave ADMIN (contracts/api/gateway.openapi.yaml v0.13.0, etiqueta admin).
+import type { CrearCupon, Cupon } from './cupones';
 import type { Sesion, Usuario } from './sesion';
 
 export type EstadoPedido = 'CREADO' | 'PENDIENTE_PAGO' | 'CONFIRMADO' | 'EN_PREPARACION' | 'LISTO_PARA_RETIRO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
@@ -246,6 +247,10 @@ export function crearApi(manejo: ManejoDeSesion) {
     descartar: (id: string, nota: string) => pedir<MensajeFallido>('POST', `/api/operaciones/mensajes-fallidos/${encodeURIComponent(id)}/descartar`, { nota }),
     auditoria: (cursor?: string | null) => pedir<{ entradas: EntradaAuditoria[]; siguiente_cursor: string | null }>('GET', `/api/operaciones/auditoria${consulta({ cursor })}`),
     cerrarTodasLasSesiones: () => pedir<void>('DELETE', '/api/usuarios/me/sesiones'),
+    // Cupones (Fase 22): todos, de la plataforma y de los comercios.
+    cupones: () => pedir<{ cupones: Cupon[] }>('GET', '/api/cupones').then((r) => r.cupones),
+    crearCupon: (cuerpo: CrearCupon) => pedir<Cupon>('POST', '/api/cupones', cuerpo),
+    desactivarCupon: (id: string) => pedir<Cupon>('POST', `/api/cupones/${encodeURIComponent(id)}/desactivar`),
     // Libro contable (Fase 21).
     reporteGanancias: (desde?: string, hasta?: string) => pedir<ReporteGanancias>('GET', `/api/ganancias/reporte${consulta({ desde, hasta })}`),
     revertirAsiento: (id: string, motivo: string) => pedir<Asiento>('POST', `/api/ganancias/asientos/${encodeURIComponent(id)}/reversa`, { motivo }),
