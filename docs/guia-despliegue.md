@@ -6,7 +6,8 @@ Cómo correr la plataforma "como en producción" y cómo probar las apps en celu
 | :--- | :--- |
 | Levantar todo en contenedores, como en un servidor | [1](#1-levantar-la-composición-de-producción) |
 | Probar la app en MI teléfono, rápido | [2](#2-probar-en-tu-teléfono-con-expo-go) |
-| Darle la app a otras personas (Android) | [3](#3-un-apk-para-testers-sin-play-store) |
+| Instalar la app de verdad (APK) en teléfonos de mi Wi-Fi, sin cuentas | [2b](#2b-apk-en-tu-red-wi-fi-sin-cuentas) |
+| Darle la app a otras personas fuera de mi casa (Android) | [3](#3-un-apk-para-testers-sin-play-store) |
 | Llevarlo a un servidor de verdad | [4](#4-a-un-servidor-de-verdad) |
 | Publicar en Play Store / App Store | [5](#5-cuando-quieras-publicar-en-las-tiendas) |
 
@@ -86,6 +87,44 @@ El backend puede ser `pnpm dev` o la composición de producción. Si usas la de 
 - La computadora tiene que estar encendida y en la misma red.
 - Las notificaciones push no funcionan en Expo Go en Android.
 - Sirve para que **tú** pruebes, no para repartir la app.
+
+---
+
+## 2b. APK en tu red Wi-Fi (sin cuentas)
+
+La app **de verdad**, instalada en el teléfono, sin Expo Go, sin cuenta de Expo y sin túnel. Se compila en un contenedor Linux, así que no hace falta instalar Java ni el SDK de Android.
+
+1. Busca la IP de tu PC (como en la sección 2), por ejemplo `192.168.2.93`.
+2. En `infra/produccion/.env.produccion`:
+
+   ```
+   PUBLICAR_EN=0.0.0.0
+   URL_PUBLICA=http://192.168.2.93:3000
+   ```
+
+   y `node scripts/produccion.mjs subir`.
+3. Compila cada APK. La primera vez tarda (baja el SDK de Android); las siguientes, mucho menos:
+
+   ```powershell
+   docker build -f infra/movil/apk.Dockerfile --build-arg APP=cliente-mobile --build-arg API_URL=http://192.168.2.93:3000/api --output type=local,dest=apk .
+   ```
+
+   ```powershell
+   docker build -f infra/movil/apk.Dockerfile --build-arg APP=repartidor-mobile --build-arg API_URL=http://192.168.2.93:3000/api --output type=local,dest=apk .
+   ```
+
+   Quedan en la carpeta `apk/` (ignorada por git).
+4. Pásalos al teléfono (cable USB, Drive o WhatsApp), ábrelos y acepta "instalar apps de fuentes desconocidas".
+
+**Por qué funciona con `http://`:** ese APK lleva `PERMITIR_HTTP_LOCAL=1` (ver `app.config.js`), que le permite a Android hablar sin cifrar con tu PC dentro de tu red. Los builds de EAS y de la tienda no lo llevan y siguen exigiendo HTTPS.
+
+**Límites:**
+
+- **La IP queda escrita en el APK.** Si tu router le da otra IP a la PC, hay que recompilar. Se evita reservando la IP en el router.
+- **Mismo Wi-Fi:** el teléfono tiene que estar en la misma red que la PC.
+- **Firewall:** si Windows pregunta por Docker, permite el acceso en redes **privadas**.
+- **Teléfonos de 64 bits (arm64):** casi todos los de los últimos años. Para otros: `--build-arg ARQUITECTURAS=arm64-v8a,armeabi-v7a`.
+- **Firma de prueba:** va firmado con la clave de depuración. Sirve para probar, no para Play Store.
 
 ---
 

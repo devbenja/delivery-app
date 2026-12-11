@@ -1,7 +1,7 @@
 // La configuración de los builds con EAS (docs/guia-despliegue.md): que un cambio no rompa el APK de prueba.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 const leer = (archivo: string) => JSON.parse(readFileSync(path.join(__dirname, '..', archivo), 'utf8'));
 const app = leer('app.json').expo;
@@ -26,5 +26,26 @@ describe('publicación con EAS', () => {
     expect(JSON.stringify(eas)).not.toMatch(/EXPO_PUBLIC_API_URL|https?:\/\//);
     expect(eas.build.preview.environment).toBe('preview');
     expect(eas.build.production.environment).toBe('production');
+  });
+});
+
+describe('APK de prueba en la red local (docs/guia-despliegue.md)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const configurar = require('../app.config.js') as (c: { config: Record<string, unknown> }) => { plugins: unknown[] };
+  const plugins = () => configurar({ config: structuredClone(app) }).plugins;
+  const anterior = process.env.PERMITIR_HTTP_LOCAL;
+  afterEach(() => {
+    if (anterior === undefined) delete process.env.PERMITIR_HTTP_LOCAL;
+    else process.env.PERMITIR_HTTP_LOCAL = anterior;
+  });
+
+  it('por defecto (Play Store, EAS) Android sigue bloqueando HTTP sin cifrar', () => {
+    delete process.env.PERMITIR_HTTP_LOCAL;
+    expect(plugins()).toEqual(app.plugins);
+  });
+
+  it('con PERMITIR_HTTP_LOCAL=1 permite HTTP, para hablar con la PC por el Wi-Fi', () => {
+    process.env.PERMITIR_HTTP_LOCAL = '1';
+    expect(plugins()).toEqual([...app.plugins, './plugins/http-en-red-local']);
   });
 });

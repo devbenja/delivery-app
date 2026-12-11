@@ -71,3 +71,6 @@ infra/osrm/data/
 # Producción: claves y contraseñas reales (las genera `node scripts/produccion.mjs preparar`)
 infra/produccion/secretos/
 infra/produccion/.env.produccion
+
+# APKs de prueba compilados con infra/movil/apk.Dockerfile
+apk/
