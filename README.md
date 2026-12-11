@@ -32,6 +32,8 @@ Si ya tienes las herramientas instaladas (**Node 20+**, **pnpm** y un motor Dock
 > 🪟 **¿Estás en Windows?** Mira [docs/guia-windows-setup.md](docs/guia-windows-setup.md).
 >
 > 🖥️ **¿Quieres probar las interfaces en el navegador?** `pnpm dev` y luego `pnpm demo:preparar`. Detalle en [docs/guia-probar-en-navegador.md](docs/guia-probar-en-navegador.md).
+>
+> 📱 **¿Producción o probar en teléfonos?** `node scripts/produccion.mjs preparar` y `node scripts/produccion.mjs subir` levantan todo en contenedores. Para teléfonos: Expo Go o un APK con EAS. Detalle en [docs/guia-despliegue.md](docs/guia-despliegue.md).
 
 ### 1. Clonar el repositorio e instalar dependencias
 ```bash
@@ -65,7 +67,8 @@ Cada push y cada pull request a `main` corre el workflow **CI** en GitHub Action
 
 - revisa los contratos;
 - corre los tests y typechecks del panel y de las apps;
-- corre los tests de integración de los 7 servicios con Testcontainers.
+- corre los tests de integración de los 8 servicios con Testcontainers;
+- construye las imágenes de producción (Fase 23).
 
 Antes de hacer push puedes revisar los contratos en local:
 ```bash

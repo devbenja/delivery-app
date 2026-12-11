@@ -1,10 +1,11 @@
 # Integración continua (Fase 12): el control de calidad al final de la línea de ensamblaje.
-# Cada push y cada pull request a main pasa por tres estaciones en paralelo; si una falla, el cambio no se une a main.
+# Cada push y cada pull request a main pasa por cuatro estaciones en paralelo; si una falla, el cambio no se une a main.
 #
 #   contratos  → los YAML de /contracts están sanos ($ref, esquemas, versiones).
 #   apps       → tests y typecheck del panel del comercio y de las apps móviles; build del panel.
 #   servicios  → typecheck y tests de integración de cada microservicio, con Postgres, RabbitMQ y Redis
 #                de verdad en contenedores (Testcontainers usa el Docker que ya trae el runner de GitHub).
+#   imagenes   → las imágenes de producción se construyen (Fase 23, docs/adr/019-despliegue.md).
 #
 # Ver docs/adr/007-integracion-continua.md.
 name: CI
@@ -91,3 +92,39 @@ jobs:
         run: pnpm --filter "@delivery/${{ matrix.servicio }}" typecheck
       - name: Tests de integración (Testcontainers)
         run: pnpm --filter "@delivery/${{ matrix.servicio }}" test
+
+  # Fase 23: las imágenes de producción se construyen en cada push. Un Dockerfile roto, una dependencia
+  # que falta en producción o un archivo que el .dockerignore deja afuera se ven acá, no el día del despliegue.
+  imagenes:
+    name: Imagen ${{ matrix.nombre }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: usuarios, dockerfile: servicio.Dockerfile, arg: SERVICIO=usuarios }
+          - { nombre: pedidos, dockerfile: servicio.Dockerfile, arg: SERVICIO=pedidos }
+          - { nombre: catalogo, dockerfile: servicio.Dockerfile, arg: SERVICIO=catalogo }
+          - { nombre: notificaciones, dockerfile: servicio.Dockerfile, arg: SERVICIO=notificaciones }
+          - { nombre: despacho, dockerfile: servicio.Dockerfile, arg: SERVICIO=despacho }
+          - { nombre: pagos, dockerfile: servicio.Dockerfile, arg: SERVICIO=pagos }
+          - { nombre: operaciones, dockerfile: servicio.Dockerfile, arg: SERVICIO=operaciones }
+          - { nombre: gateway, dockerfile: servicio.Dockerfile, arg: SERVICIO=gateway }
+          - { nombre: comercio-web, dockerfile: panel.Dockerfile, arg: PANEL=comercio-web }
+          - { nombre: admin-web, dockerfile: panel.Dockerfile, arg: PANEL=admin-web }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construir (sin publicar)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/produccion/${{ matrix.dockerfile }}
+          build-args: ${{ matrix.arg }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.nombre }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.nombre }}
+      - name: La composición de producción es válida
+        if: matrix.nombre == 'gateway'
+        run: docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion.example config --quiet

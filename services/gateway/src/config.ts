@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { esProduccion, validarEntorno } from '@delivery/shared';
 
 export interface AppConfig {
   port: number;
@@ -25,11 +26,19 @@ export interface AppConfig {
   upstreamTimeoutMs: number;
   /** Límite de solicitudes por IP a login + registro (anti fuerza bruta). */
   limiteAuth: { maximo: number; ventanaMs: number };
+  /**
+   * En qué proxies confiar para leer la IP real del cliente desde X-Forwarded-For (opción "trust proxy" de Express).
+   * Sin valor (desarrollo) no se confía en nadie: la IP es la de la conexión. Detrás de nginx, todos los
+   * clientes llegarían con la IP de nginx y compartirían el límite de intentos. Ej.: "loopback, uniquelocal".
+   */
+  confiarEnProxy?: string;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  // En producción no valen los valores locales por defecto: si falta algo, no arranca (docs/adr/019-despliegue.md).
+  validarEntorno('gateway', env, ['REDIS_URL', 'JWT_PUBLIC_KEY_FILE', 'USUARIOS_URL', 'PEDIDOS_URL', 'CATALOGO_URL', 'NOTIFICACIONES_URL', 'DESPACHO_URL', 'PAGOS_URL', 'OPERACIONES_URL']);
   const archivoClave = path.resolve(env.JWT_PUBLIC_KEY_FILE ?? '../usuarios/keys/jwt-public.pem');
   let jwtPublicKeyPem: string;
   try {
@@ -48,7 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     operacionesUrl: env.OPERACIONES_URL ?? 'http://127.0.0.1:3007',
     redisUrl: env.REDIS_URL ?? 'redis://127.0.0.1:6379',
     wsAutenticacionMs: Number(env.WS_AUTENTICACION_MS ?? 5_000),
-    corsOrigenes: (env.CORS_ORIGENES ?? 'http://localhost:8081,http://localhost:8082')
+    // En producción los paneles van por el mismo origen (nginx) y las apps nativas no usan CORS: vacío por defecto.
+    corsOrigenes: (env.CORS_ORIGENES ?? (esProduccion(env) ? '' : 'http://localhost:8081,http://localhost:8082'))
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
@@ -58,5 +68,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       maximo: Number(env.AUTH_LIMITE_MAXIMO ?? 10),
       ventanaMs: Number(env.AUTH_LIMITE_VENTANA_MS ?? 60_000),
     },
+    confiarEnProxy: env.TRUST_PROXY?.trim() || undefined,
   };
 }

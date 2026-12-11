@@ -30,7 +30,7 @@ export class GatewayController {
     const { ruta, captura } = encontrada;
 
     if (ruta.limitada) {
-      // req.ip es la IP de la conexión. No se confía en X-Forwarded-For: el cliente podría inventarla.
+      // req.ip es la IP de la conexión. X-Forwarded-For solo cuenta si lo manda un proxy de confianza (TRUST_PROXY).
       const espera = this.limitador.intentar(req.ip ?? 'desconocida');
       if (espera !== undefined) throw new DemasiadosIntentos(espera);
     }

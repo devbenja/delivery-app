@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 22,
-  "phase_title": "Cupones y promociones",
-  "last_updated": "2026-12-09T19:33:01.379Z",
+  "current_phase": 23,
+  "phase_title": "Despliegue a producción",
+  "last_updated": "2026-12-11T14:57:08.878Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,9 +10,9 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 22",
+      "current_task": "Checkpoint de la Fase 23",
       "status_label": "Revisando",
-      "dialog_bubble": "¿Pasamos a la Fase 23?"
+      "dialog_bubble": "¿Lo probamos en un teléfono?"
     },
     "agente_1": {
       "id": "agente_1",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "Fase 22 documentada y probada",
+      "current_task": "Fase 23 documentada y probada",
       "status_label": "Esperando",
-      "dialog_bubble": "Una sola caja, con turno."
+      "dialog_bubble": "Todo cabe en la lonchera."
     },
     "agente_2": {
       "id": "agente_2",
@@ -30,9 +30,9 @@
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
       "status": "idle",
-      "current_task": "Cupones en las tres pantallas",
+      "current_task": "16 imágenes y la composición sana",
       "status_label": "Esperando",
-      "dialog_bubble": "🎟️"
+      "dialog_bubble": "🐳"
     }
   },
   "tasks": [
@@ -1251,6 +1251,83 @@
       "id": "t-174",
       "title": "Checkpoint: explicación de la Fase 22 y decidir si pasar a la Fase 23",
       "phase": 22,
+      "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-175",
+      "title": "Concepto: la imagen de contenedor como lonchera",
+      "phase": 23,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-176",
+      "title": "Contrato de chequeos de salud (salud.openapi.yaml v1.0.0)",
+      "phase": 23,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-177",
+      "title": "Tests de salud y de configuración de producción (rojo)",
+      "phase": 23,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-178",
+      "title": "/salud/vivo y /salud/listo en los 8 servicios y validación del entorno",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-179",
+      "title": "Gateway: IP real del cliente detrás de nginx (TRUST_PROXY)",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-180",
+      "title": "Dockerfiles multi-etapa (servicios y paneles) y .dockerignore",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-181",
+      "title": "Composición de producción: migraciones, salud, límites, secretos y entrada única",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-182",
+      "title": "EAS (APK de prueba) y guía de despliegue y pruebas en teléfonos",
+      "phase": 23,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-183",
+      "title": "Levantar producción local y pedido de punta a punta",
+      "phase": 23,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-184",
+      "title": "CI: construir las imágenes en cada push",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-185",
+      "title": "Checkpoint: explicación de la Fase 23",
+      "phase": 23,
       "assignee": "humano",
       "status": "in_progress"
     }

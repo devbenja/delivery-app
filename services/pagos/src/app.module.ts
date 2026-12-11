@@ -1,4 +1,5 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { chequeoPostgres, chequeoRabbit, proveedoresSalud, SaludController } from '@delivery/shared';
 import {
   ConsumidorEventos,
   contratoEventos,
@@ -27,9 +28,11 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [PagosController, GananciasController],
+      controllers: [SaludController, PagosController, GananciasController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
+        // Chequeos de salud para Docker (contracts/api/salud.openapi.yaml).
+        ...proveedoresSalud({ servicio: 'pagos', inject: [PrismaService], chequeos: (prisma: PrismaService) => [chequeoPostgres(prisma), chequeoRabbit(config.rabbitmqUrl)] }),
         PrismaService,
         IdempotenciaService,
         PedidosClient,

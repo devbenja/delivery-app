@@ -36,3 +36,14 @@ export { LoggerJson } from './observabilidad/logger';
 export type { OpcionesLogger } from './observabilidad/logger';
 export { middlewareTraza } from './observabilidad/http';
 export { consumirConTraza, publicarConTraza } from './observabilidad/amqp';
+export { esProduccion, validarEntorno } from './entorno';
+export {
+  CHEQUEOS_SALUD,
+  chequeoPostgres,
+  chequeoRabbit,
+  chequeoRedis,
+  revisarSalud,
+  proveedoresSalud,
+  SaludController,
+} from './salud';
+export type { Chequeo, EstadoListo, EstadoSalud, OpcionesModuloSalud, OpcionesSalud } from './salud';

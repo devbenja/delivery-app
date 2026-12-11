@@ -1,0 +1,105 @@
+openapi: 3.1.0
+info:
+  title: Chequeos de salud (común a los 8 servicios)
+  version: 1.0.0
+  description: |
+    Dos rutas que **todos** los microservicios exponen igual (usuarios, pedidos, catálogo, notificaciones,
+    despacho, pagos, operaciones y el gateway). Las usan Docker y cualquier orquestador para saber si un
+    contenedor está sano. No pasan por el gateway ni piden token: viven en el puerto interno de cada servicio.
+
+    | Ruta | Pregunta que responde | Si falla, el orquestador... |
+    |---|---|---|
+    | `GET /salud/vivo` | ¿El proceso responde? (no toca dependencias) | lo reinicia |
+    | `GET /salud/listo` | ¿Puede atender pedidos? (llega a su base, RabbitMQ y/o Redis) | no le manda tráfico, ni arranca a quien depende de él |
+
+    `/salud/vivo` **nunca** revisa dependencias: si Postgres se cae, reiniciar todos los servicios no lo arregla,
+    solo agrega ruido. Eso lo dice `/salud/listo`.
+
+    Cada dependencia tiene un plazo de 2 segundos. La respuesta **no** incluye el detalle del error
+    (podría filtrar direcciones internas): el detalle va al log del servicio.
+
+    Qué revisa `/salud/listo` en cada servicio:
+
+    | Servicio | Dependencias |
+    |---|---|
+    | usuarios | postgres |
+    | pedidos, pagos, notificaciones, operaciones | postgres, rabbitmq |
+    | catalogo | postgres, redis, rabbitmq |
+    | despacho | redis, rabbitmq |
+    | gateway | redis (no revisa a los servicios de atrás: si uno cae, el gateway responde 502 por esa ruta, no se apaga entero) |
+servers:
+  - url: http://localhost:3001
+    description: Ejemplo (pedidos). Cada servicio en su propio puerto.
+paths:
+  /salud/vivo:
+    get:
+      operationId: saludVivo
+      summary: El proceso está vivo
+      responses:
+        '200':
+          description: Responde. No revisa dependencias.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoVivo'
+  /salud/listo:
+    get:
+      operationId: saludListo
+      summary: El servicio puede atender (sus dependencias responden)
+      responses:
+        '200':
+          description: Todas las dependencias responden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoListo'
+        '503':
+          description: Al menos una dependencia no responde. Mismo cuerpo, con `estado = FALLA`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoListo'
+components:
+  schemas:
+    EstadoVivo:
+      type: object
+      additionalProperties: false
+      required: [estado, servicio]
+      properties:
+        estado:
+          type: string
+          const: OK
+        servicio:
+          type: string
+          examples: [pedidos]
+    EstadoListo:
+      type: object
+      additionalProperties: false
+      required: [estado, servicio, dependencias]
+      properties:
+        estado:
+          type: string
+          enum: [OK, FALLA]
+        servicio:
+          type: string
+          examples: [pedidos]
+        dependencias:
+          type: object
+          description: Una entrada por dependencia revisada (postgres, rabbitmq, redis).
+          additionalProperties:
+            $ref: '#/components/schemas/EstadoDependencia'
+          examples:
+            - postgres: { estado: OK, ms: 3 }
+              rabbitmq: { estado: FALLA, ms: 2000 }
+    EstadoDependencia:
+      type: object
+      additionalProperties: false
+      required: [estado, ms]
+      properties:
+        estado:
+          type: string
+          enum: [OK, FALLA]
+        ms:
+          type: integer
+          minimum: 0
+          description: Cuánto tardó en responder (o en rendirse).

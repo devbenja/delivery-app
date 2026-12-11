@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ConfigS3 } from './fotos/s3';
+import { validarEntorno } from '@delivery/shared';
 
 export interface AppConfig {
   databaseUrl: string;
@@ -25,6 +26,8 @@ export interface AppConfig {
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  // En producción no valen los valores locales por defecto: si falta algo, no arranca (docs/adr/019-despliegue.md).
+  validarEntorno('catalogo', env, ['DATABASE_URL', 'RABBITMQ_URL', 'REDIS_URL', 'JWT_PUBLIC_KEY_FILE', 'S3_ENDPOINT', 'S3_ENDPOINT_PUBLICO', 'S3_ACCESS_KEY', 'S3_SECRET_KEY']);
   if (!env.DATABASE_URL) {
     throw new Error('Falta DATABASE_URL. Copia services/catalogo/.env.example como .env');
   }

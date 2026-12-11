@@ -1,4 +1,5 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { chequeoRabbit, chequeoRedis, proveedoresSalud, SaludController } from '@delivery/shared';
 import { ConsumidorEventos, JwtAuthGuard, PublicadorEventos, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
 import { APP_CONFIG, AppConfig } from './config';
 import { consumidorPedidos } from './despacho/consumidor';
@@ -14,9 +15,11 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [DespachoController],
+      controllers: [SaludController, DespachoController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
+        // Chequeos de salud para Docker (contracts/api/salud.openapi.yaml).
+        ...proveedoresSalud({ servicio: 'despacho', chequeos: () => [chequeoRedis(config.redisUrl), chequeoRabbit(config.rabbitmqUrl)] }),
         RedisService,
         RuteoService,
         DespachoService,

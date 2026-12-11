@@ -1,0 +1,52 @@
+# La puerta de entrada pública (docs/adr/019-despliegue.md): UN solo puerto y UNA sola dirección para las apps.
+#   /api/...             → gateway (REST y el WebSocket de seguimiento)
+#   /delivery-fotos/...  → MinIO (las fotos: las apps suben y leen con URLs prefirmadas)
+# Así, para probar en teléfonos alcanza con un túnel HTTPS a este puerto.
+#
+# Es una plantilla: al arrancar, nginx reemplaza ${URL_PUBLICA} y ${S3_BUCKET} con las variables del contenedor.
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+
+    # Las URLs prefirmadas se firman con el host de URL_PUBLICA: MinIO tiene que recibir ESE host,
+    # aunque un túnel o proxy delante cambie el Host original. Se saca de la URL (sin esquema ni ruta).
+    set $publica "${URL_PUBLICA}";
+    set $host_publico $host;
+    if ($publica ~ "^https?://([^/]+)") {
+        set $host_publico $1;
+    }
+
+    location /api/ {
+        proxy_pass http://gateway:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSocket del seguimiento en vivo
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+        proxy_read_timeout 3600s;
+    }
+
+    location /${S3_BUCKET}/ {
+        proxy_pass http://minio:9000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host_publico;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Subidas directas a MinIO: sin buffer y con un tope (la foto grande ya viene comprimida por la app).
+        client_max_body_size 10m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+    }
+
+    location = /salud {
+        access_log off;
+        return 200 "OK\n";
+    }
+
+    location / {
+        return 404;
+    }
+}

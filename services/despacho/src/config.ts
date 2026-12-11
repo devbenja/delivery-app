@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { validarEntorno } from '@delivery/shared';
 
 export interface AppConfig {
   redisUrl: string;
@@ -36,6 +37,8 @@ export interface AppConfig {
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  // En producción no valen los valores locales por defecto: si falta algo, no arranca (docs/adr/019-despliegue.md).
+  validarEntorno('despacho', env, ['REDIS_URL', 'RABBITMQ_URL', 'JWT_PUBLIC_KEY_FILE', 'COTIZACION_PRIVATE_KEY_FILE']);
   const archivoClave = path.resolve(env.JWT_PUBLIC_KEY_FILE ?? '../usuarios/keys/jwt-public.pem');
   let jwtPublicKeyPem: string;
   try {

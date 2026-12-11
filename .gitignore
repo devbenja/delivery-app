@@ -67,3 +67,7 @@ infra/osrm/data/
 # Herramientas locales: registros de "pnpm dev" y cuentas de prueba de "pnpm demo:preparar"
 .logs/
 .demo/
+
+# Producción: claves y contraseñas reales (las genera `node scripts/produccion.mjs preparar`)
+infra/produccion/secretos/
+infra/produccion/.env.produccion

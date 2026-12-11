@@ -1,0 +1,407 @@
+# =================================================================================================
+# Composición de PRODUCCIÓN (docs/adr/019-despliegue.md, guía: docs/guia-despliegue.md)
+#
+#   node scripts/produccion.mjs preparar     # una vez: claves y contraseñas en infra/produccion/ (ignoradas por git)
+#   docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion up -d --build
+#
+# Diferencias con infra/docker-compose.yml (el de desarrollo):
+#   - Los 8 servicios y los 2 paneles corren en contenedores, construidos con Dockerfiles multi-etapa.
+#   - Las migraciones corren solas al arrancar (un contenedor de un solo uso por servicio).
+#   - Cada servicio espera a que sus dependencias estén LISTAS (healthcheck), no solo encendidas.
+#   - Contraseñas propias (del .env.produccion) y claves privadas montadas como secretos (archivos).
+#   - Límites de memoria y CPU, reinicio automático y logs con rotación.
+#   - Hacia afuera solo se publican la entrada (API + fotos) y los paneles. El gateway, MinIO, Postgres,
+#     RabbitMQ y Redis viven en la red interna: desde fuera de Docker no se pueden alcanzar.
+# =================================================================================================
+
+name: delivery-prod
+
+x-logs: &logs
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+# Lo común a los 8 microservicios: imagen multi-etapa, usuario sin privilegios, reinicio, límites y healthcheck.
+x-servicio: &servicio
+  <<: *logs
+  restart: unless-stopped
+  read_only: true            # el sistema de archivos de la imagen no se puede modificar...
+  tmpfs: [/tmp]              # ...salvo /tmp, en memoria
+  security_opt: [no-new-privileges:true]
+  deploy:
+    resources:
+      limits: { memory: 384m, cpus: "0.50" }
+  networks: [interna]
+
+# El healthcheck de un servicio: /salud/listo (contracts/api/salud.openapi.yaml) con el wget de Alpine.
+# Hasta que responde 200, Docker lo marca "starting"/"unhealthy" y quien depende de él no arranca.
+x-salud: &salud
+  interval: 10s
+  timeout: 4s
+  retries: 6
+  start_period: 20s
+
+# Contenedor de un solo uso que aplica las migraciones de Prisma y termina.
+x-migraciones: &migraciones
+  <<: *logs
+  restart: "no"
+  networks: [interna]
+  depends_on:
+    postgres: { condition: service_healthy }
+
+x-espera-infra: &espera-infra
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+
+services:
+  # ---------------------------------------------------------------------------------------------
+  # Infraestructura (solo red interna)
+  # ---------------------------------------------------------------------------------------------
+  postgres:
+    <<: *logs
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: delivery
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env.produccion}
+      POSTGRES_DB: delivery_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../init-scripts:/docker-entrypoint-initdb.d:ro
+    deploy: { resources: { limits: { memory: 768m, cpus: "1.0" } } }
+    networks: [interna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U delivery -d delivery_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    <<: *logs
+    image: rabbitmq:3.13-alpine     # sin el panel web de administración: en producción no se expone
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: delivery
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Falta RABBITMQ_PASSWORD en .env.produccion}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    deploy: { resources: { limits: { memory: 512m, cpus: "0.75" } } }
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    <<: *logs
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Con contraseña: en desarrollo no tiene, porque solo escucha en 127.0.0.1.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Falta REDIS_PASSWORD en .env.produccion}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    deploy: { resources: { limits: { memory: 256m, cpus: "0.50" } } }
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    <<: *logs
+    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c # RELEASE.2026-12-07T00-10-36Z
+    restart: unless-stopped
+    command: ["server", "/data"]    # sin la consola web
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER:?Falta MINIO_USER en .env.produccion}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?Falta MINIO_PASSWORD en .env.produccion}
+    volumes:
+      - minio_data:/data
+    deploy: { resources: { limits: { memory: 512m, cpus: "0.50" } } }
+    networks: [interna]
+    healthcheck:
+      test: ["CMD", "/usr/bin/minio", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  osrm:
+    <<: *logs
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: ["ruteo"]             # opcional: sin OSRM, despacho estima la ETA en línea recta
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /data/mapa.osrm
+    volumes:
+      - ../osrm/data:/data:ro
+    deploy: { resources: { limits: { memory: 1g } } }
+    networks: [interna]
+
+  # ---------------------------------------------------------------------------------------------
+  # Migraciones (corren una vez y terminan; los servicios esperan a que terminen BIEN)
+  # ---------------------------------------------------------------------------------------------
+  migraciones-usuarios:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: usuarios } }
+    image: delivery/usuarios-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=usuarios" }
+  migraciones-pedidos:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: pedidos } }
+    image: delivery/pedidos-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=pedidos" }
+  migraciones-catalogo:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: catalogo } }
+    image: delivery/catalogo-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=catalogo" }
+  migraciones-notificaciones:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: notificaciones } }
+    image: delivery/notificaciones-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=notificaciones" }
+  migraciones-pagos:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: pagos } }
+    image: delivery/pagos-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=pagos" }
+  migraciones-operaciones:
+    <<: *migraciones
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, target: migraciones, args: { SERVICIO: operaciones } }
+    image: delivery/operaciones-migraciones:${VERSION:-local}
+    environment: { DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=operaciones" }
+
+  # ---------------------------------------------------------------------------------------------
+  # Microservicios (solo red interna; se entra por el gateway)
+  # ---------------------------------------------------------------------------------------------
+  usuarios:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: usuarios } }
+    image: delivery/usuarios:${VERSION:-local}
+    environment:
+      PORT: 3002
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=usuarios"
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_privada
+    secrets: [jwt_privada]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/salud/listo"] }
+    depends_on:
+      postgres: { condition: service_healthy }
+      migraciones-usuarios: { condition: service_completed_successfully }
+
+  pedidos:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: pedidos } }
+    image: delivery/pedidos:${VERSION:-local}
+    environment:
+      PORT: 3001
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=pedidos"
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      COTIZACION_PUBLIC_KEY_FILE: /run/secrets/cotizacion_publica
+    secrets: [jwt_publica, cotizacion_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/salud/listo"] }
+    depends_on:
+      <<: *espera-infra
+      migraciones-pedidos: { condition: service_completed_successfully }
+
+  catalogo:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: catalogo } }
+    image: delivery/catalogo:${VERSION:-local}
+    environment:
+      PORT: 3003
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=catalogo"
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      S3_ENDPOINT: http://minio:9000
+      # Las fotos se ven por la entrada pública (/delivery-fotos/...): con esa dirección se firman las URLs.
+      S3_ENDPOINT_PUBLICO: ${URL_PUBLICA:?Falta URL_PUBLICA en .env.produccion}
+      S3_ACCESS_KEY: ${MINIO_USER}
+      S3_SECRET_KEY: ${MINIO_PASSWORD}
+    secrets: [jwt_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3003/salud/listo"] }
+    depends_on:
+      <<: *espera-infra
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+      migraciones-catalogo: { condition: service_completed_successfully }
+
+  notificaciones:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: notificaciones } }
+    image: delivery/notificaciones:${VERSION:-local}
+    environment:
+      PORT: 3004
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=notificaciones"
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+    secrets: [jwt_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3004/salud/listo"] }
+    depends_on:
+      <<: *espera-infra
+      migraciones-notificaciones: { condition: service_completed_successfully }
+
+  despacho:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: despacho } }
+    image: delivery/despacho:${VERSION:-local}
+    environment:
+      PORT: 3005
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      COTIZACION_PRIVATE_KEY_FILE: /run/secrets/cotizacion_privada
+      OSRM_URL: http://osrm:5000
+    secrets: [jwt_publica, cotizacion_privada]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3005/salud/listo"] }
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  pagos:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: pagos } }
+    image: delivery/pagos:${VERSION:-local}
+    environment:
+      PORT: 3006
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=pagos"
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      PEDIDOS_URL: http://pedidos:3001
+    secrets: [jwt_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3006/salud/listo"] }
+    depends_on:
+      <<: *espera-infra
+      migraciones-pagos: { condition: service_completed_successfully }
+
+  operaciones:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: operaciones } }
+    image: delivery/operaciones:${VERSION:-local}
+    environment:
+      PORT: 3007
+      DATABASE_URL: "postgresql://delivery:${POSTGRES_PASSWORD}@postgres:5432/delivery_db?schema=operaciones"
+      RABBITMQ_URL: "amqp://delivery:${RABBITMQ_PASSWORD}@rabbitmq:5672"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+    secrets: [jwt_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3007/salud/listo"] }
+    depends_on:
+      <<: *espera-infra
+      migraciones-operaciones: { condition: service_completed_successfully }
+
+  # ---------------------------------------------------------------------------------------------
+  # La puerta de entrada: gateway, entrada pública y los dos paneles
+  # ---------------------------------------------------------------------------------------------
+  gateway:
+    <<: *servicio
+    build: { context: ../.., dockerfile: infra/produccion/servicio.Dockerfile, args: { SERVICIO: gateway } }
+    image: delivery/gateway:${VERSION:-local}
+    environment:
+      PORT: 3000
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379"
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_publica
+      USUARIOS_URL: http://usuarios:3002
+      PEDIDOS_URL: http://pedidos:3001
+      CATALOGO_URL: http://catalogo:3003
+      NOTIFICACIONES_URL: http://notificaciones:3004
+      DESPACHO_URL: http://despacho:3005
+      PAGOS_URL: http://pagos:3006
+      OPERACIONES_URL: http://operaciones:3007
+      CORS_ORIGENES: ${CORS_ORIGENES:-}
+      # Delante hay nginx (entrada y paneles): la IP real del cliente viene en X-Forwarded-For, y solo se cree
+      # si lo manda alguien de la red interna. Sin esto, todos compartirían el límite de intentos de login.
+      TRUST_PROXY: "loopback, uniquelocal"
+    secrets: [jwt_publica]
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/salud/listo"] }
+    depends_on:
+      redis: { condition: service_healthy }
+      usuarios: { condition: service_healthy }
+      pedidos: { condition: service_healthy }
+      catalogo: { condition: service_healthy }
+      notificaciones: { condition: service_healthy }
+      despacho: { condition: service_healthy }
+      pagos: { condition: service_healthy }
+      operaciones: { condition: service_healthy }
+
+  # Un solo puerto público para las apps: /api → gateway y /delivery-fotos → MinIO (nginx-entrada.conf.template).
+  entrada:
+    <<: *logs
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Ahí escribe nginx la configuración ya completada desde la plantilla: del usuario nginx (uid 101), no de root.
+      - /etc/nginx/conf.d:uid=101,gid=101
+    security_opt: [no-new-privileges:true]
+    environment:
+      URL_PUBLICA: ${URL_PUBLICA}
+      S3_BUCKET: delivery-fotos
+      NGINX_ENVSUBST_FILTER: "^(URL_PUBLICA|S3_BUCKET)$"
+    volumes:
+      - ./nginx-entrada.conf.template:/etc/nginx/templates/default.conf.template:ro
+    deploy: { resources: { limits: { memory: 64m, cpus: "0.50" } } }
+    networks: [interna]
+    ports:
+      - "${PUBLICAR_EN:-127.0.0.1}:${PUERTO_ENTRADA:-3000}:8080"
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/salud"] }
+    depends_on:
+      gateway: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  comercio-web:
+    <<: *logs
+    build: { context: ../.., dockerfile: infra/produccion/panel.Dockerfile, args: { PANEL: comercio-web } }
+    image: delivery/comercio-web:${VERSION:-local}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    deploy: { resources: { limits: { memory: 64m, cpus: "0.25" } } }
+    networks: [interna]
+    ports:
+      - "${PUBLICAR_EN:-127.0.0.1}:${PUERTO_COMERCIO:-8080}:8080"
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/salud"] }
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  admin-web:
+    <<: *logs
+    build: { context: ../.., dockerfile: infra/produccion/panel.Dockerfile, args: { PANEL: admin-web } }
+    image: delivery/admin-web:${VERSION:-local}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    deploy: { resources: { limits: { memory: 64m, cpus: "0.25" } } }
+    networks: [interna]
+    ports:
+      # La torre de control: por defecto SOLO en esta máquina, aunque el resto se publique.
+      - "127.0.0.1:${PUERTO_ADMIN:-8090}:8080"
+    healthcheck: { <<: *salud, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/salud"] }
+    depends_on:
+      gateway: { condition: service_healthy }
+
+# Las claves privadas y públicas como archivos (los genera `node scripts/produccion.mjs preparar`).
+# Cada servicio recibe SOLO las que necesita: pedidos nunca ve la clave privada de usuarios.
+secrets:
+  jwt_privada: { file: ./secretos/jwt-private.pem }
+  jwt_publica: { file: ./secretos/jwt-public.pem }
+  cotizacion_privada: { file: ./secretos/cotizacion-private.pem }
+  cotizacion_publica: { file: ./secretos/cotizacion-public.pem }
+
+networks:
+  interna:
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  redis_data:
+  minio_data:

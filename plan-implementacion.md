@@ -418,11 +418,11 @@
 
 **Objetivo:** Que la plataforma pueda correr fuera de la computadora de desarrollo, de forma repetible y segura.
 
-- [ ] Concepto explicado: *¿Qué es una imagen de contenedor y por qué es como una lonchera que lleva todo lo necesario para comer en cualquier lugar?*
-- [ ] Dockerfiles multi-etapa para cada servicio y para el panel web.
-- [ ] Composición de producción: migraciones al arrancar, chequeos de salud y límites de recursos.
-- [ ] Manejo de secretos fuera del repositorio y configuración por entorno.
-- [ ] Builds de las apps móviles con EAS y guía de publicación.
+- [x] Concepto explicado: *¿Qué es una imagen de contenedor y por qué es como una lonchera que lleva todo lo necesario para comer en cualquier lugar?*
+- [x] Dockerfiles multi-etapa para cada servicio y para el panel web.
+- [x] Composición de producción: migraciones al arrancar, chequeos de salud y límites de recursos.
+- [x] Manejo de secretos fuera del repositorio y configuración por entorno.
+- [x] Builds de las apps móviles con EAS (APK de prueba sin tienda) y guía de publicación ([docs/guia-despliegue.md](docs/guia-despliegue.md)).
 
 > **¿Qué aprenderás en esta fase?**
 > Empaquetar y desplegar un sistema distribuido completo con prácticas de producción.

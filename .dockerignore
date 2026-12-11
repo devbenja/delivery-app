@@ -1,0 +1,29 @@
+# Lo que NUNCA entra al contexto de construcción de las imágenes (docs/adr/019-despliegue.md).
+# Secretos: llaves, .env y cuentas de prueba. Cada imagen se arma desde el código fuente, sin nada local.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/keys/
+.demo/
+infra/produccion/secretos/
+infra/produccion/.env.produccion
+
+# Se regeneran dentro de la imagen
+**/node_modules/
+**/dist/
+**/src/generated/
+**/*.tsbuildinfo
+**/.expo/
+**/web-build/
+
+# No hacen falta para construir
+.git/
+.github/
+.logs/
+.claude/
+marketing/
+docs/
+infra/osrm/data/
+**/coverage/

@@ -1021,6 +1021,32 @@ describe('API Gateway', () => {
       }
     });
 
+    it('sin proxy de confianza, inventar X-Forwarded-For no esquiva el límite', async () => {
+      const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 60_000 } });
+      try {
+        await login(gateway).set('x-forwarded-for', '203.0.113.1');
+        const res = await login(gateway).set('x-forwarded-for', '203.0.113.2');
+        esperarProblema(res, 429);
+      } finally {
+        await gateway.close();
+      }
+    });
+
+    it('detrás de un proxy de confianza (nginx), cada cliente tiene su propio contador', async () => {
+      // Los tests se conectan desde 127.0.0.1: confiar en "loopback" simula a nginx en la red interna.
+      const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 60_000 }, confiarEnProxy: 'loopback' });
+      try {
+        usuarios.responder({ status: 401, body: { status: 401, title: 'Credenciales inválidas' } });
+        expect((await login(gateway).set('x-forwarded-for', '203.0.113.1')).status).toBe(401);
+        // Otro cliente detrás del mismo proxy: no hereda el bloqueo del primero.
+        expect((await login(gateway).set('x-forwarded-for', '203.0.113.2')).status).toBe(401);
+        // El primero sí está bloqueado.
+        esperarProblema(await login(gateway).set('x-forwarded-for', '203.0.113.1'), 429);
+      } finally {
+        await gateway.close();
+      }
+    });
+
     it('renovar la sesión no cuenta para el límite: una app con muchas pestañas no se bloquea', async () => {
       const gateway = await crearGateway({ limiteAuth: { maximo: 1, ventanaMs: 60_000 } });
       try {

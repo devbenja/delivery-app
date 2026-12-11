@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { validarEntorno } from '@delivery/shared';
 
 export interface AppConfig {
   databaseUrl: string;
@@ -17,6 +18,8 @@ export interface AppConfig {
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  // En producción no valen los valores locales por defecto: si falta algo, no arranca (docs/adr/019-despliegue.md).
+  validarEntorno('usuarios', env, ['DATABASE_URL', 'JWT_PRIVATE_KEY_FILE']);
   if (!env.DATABASE_URL) {
     throw new Error('Falta DATABASE_URL. Copia services/usuarios/.env.example como .env');
   }

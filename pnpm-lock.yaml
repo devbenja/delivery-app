@@ -221,6 +221,9 @@ importers:
       amqplib:
         specifier: ^0.10.4
         version: 0.10.9
+      ioredis:
+        specifier: ^5.8.0
+        version: 5.11.1
       jose:
         specifier: ^6.0.0
         version: 6.3.0

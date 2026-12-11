@@ -1,4 +1,5 @@
 import { DynamicModule, Module } from '@nestjs/common';
+import { chequeoPostgres, chequeoRabbit, proveedoresSalud, SaludController } from '@delivery/shared';
 import { JwtAuthGuard, VERIFICADOR_JWT, VerificadorJwt } from '@delivery/shared';
 import { AuditoriaController } from './auditoria/auditoria.controller';
 import { APP_CONFIG, AppConfig } from './config';
@@ -13,9 +14,11 @@ export class AppModule {
   static register(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [MensajesController, AuditoriaController],
+      controllers: [SaludController, MensajesController, AuditoriaController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
+        // Chequeos de salud para Docker (contracts/api/salud.openapi.yaml).
+        ...proveedoresSalud({ servicio: 'operaciones', inject: [PrismaService], chequeos: (prisma: PrismaService) => [chequeoPostgres(prisma), chequeoRabbit(config.rabbitmqUrl)] }),
         PrismaService,
         RecolectorDlq,
         PublicadorReprocesos,
