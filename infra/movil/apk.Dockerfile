@@ -44,12 +44,13 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter "@delivery/${APP}..."
 
 WORKDIR /repo/apps/${APP}
-# La dirección del backend queda escrita en el APK. PERMITIR_HTTP_LOCAL activa HTTP sin cifrar (app.config.js).
+# La dirección del backend queda escrita en el APK. Si es http:// (tu Wi-Fi), PERMITIR_HTTP_LOCAL=1
+# activa HTTP sin cifrar (app.config.js). Con https:// (túnel o dominio) el APK no lo permite.
 ENV EXPO_PUBLIC_API_URL=${API_URL} \
-    PERMITIR_HTTP_LOCAL=1 \
     NODE_ENV=production
-RUN test -n "$API_URL" || (echo "Falta --build-arg API_URL=http://<IP de tu PC>:3000/api" && exit 1)
-RUN npx expo prebuild --platform android --no-install --clean
+RUN test -n "$API_URL" || (echo "Falta --build-arg API_URL=http://<IP de tu PC>:3000/api o https://<túnel>/api" && exit 1)
+RUN case "$API_URL" in http://*) export PERMITIR_HTTP_LOCAL=1 ;; esac \
+ && npx expo prebuild --platform android --no-install --clean
 RUN --mount=type=cache,id=gradle,target=/root/.gradle \
     --mount=type=cache,id=android-ndk,target=/opt/android-sdk/ndk \
     --mount=type=cache,id=android-cmake,target=/opt/android-sdk/cmake \

@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 23,
   "phase_title": "Despliegue a producción",
-  "last_updated": "2026-12-11T14:57:08.878Z",
+  "last_updated": "2026-12-11T21:01:08.907Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -1323,6 +1323,13 @@
       "phase": 23,
       "assignee": "agente_2",
       "status": "done"
+    },
+    {
+      "id": "t-186",
+      "title": "Túnel ngrok para probar fuera del Wi-Fi + APK con HTTPS",
+      "phase": 23,
+      "assignee": "agente_2",
+      "status": "in_progress"
     },
     {
       "id": "t-185",

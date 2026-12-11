@@ -67,12 +67,46 @@ function preparar() {
   console.log('  node scripts/produccion.mjs subir');
 }
 
+/** Lee .env.produccion como pares clave=valor (sin mostrar nada). */
+function leerEnv() {
+  const valores = {};
+  for (const linea of readFileSync(ENV, 'utf8').split(/\r?\n/)) {
+    const m = linea.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m) valores[m[1]] = m[2];
+  }
+  return valores;
+}
+
+/**
+ * Perfiles opcionales según .env.produccion. Con NGROK_DOMINIO se suma el túnel, y antes se revisa
+ * que lo demás calce: sin token ngrok no conecta, y si URL_PUBLICA no es el dominio del túnel las
+ * fotos se firmarían para otra dirección y los teléfonos no podrían abrirlas.
+ */
+function perfiles() {
+  const env = leerEnv();
+  const dominio = env.NGROK_DOMINIO;
+  if (!dominio) return [];
+  const errores = [];
+  if (!env.NGROK_AUTHTOKEN) errores.push('NGROK_AUTHTOKEN está vacío (el token de tu cuenta de ngrok)');
+  if (/^https?:\/\//.test(dominio) || dominio.includes('/')) {
+    errores.push('NGROK_DOMINIO va sin https:// ni barras, por ejemplo: antojo-xyz.ngrok-free.app');
+  } else if (env.URL_PUBLICA !== `https://${dominio}`) {
+    errores.push(`URL_PUBLICA tiene que ser https://${dominio} (la dirección del túnel)`);
+  }
+  if (errores.length) {
+    console.error('El túnel está a medio configurar en .env.produccion:');
+    for (const e of errores) console.error(`  ✗ ${e}`);
+    process.exit(1);
+  }
+  return ['--profile', 'tunel'];
+}
+
 function docker(args) {
   if (!existsSync(ENV)) {
     console.error('Falta infra/produccion/.env.produccion. Corre primero: node scripts/produccion.mjs preparar');
     process.exit(1);
   }
-  const r = spawnSync('docker', [...COMPOSE, ...args], { stdio: 'inherit', cwd: ROOT });
+  const r = spawnSync('docker', [...COMPOSE, ...perfiles(), ...args], { stdio: 'inherit', cwd: ROOT });
   process.exit(r.status ?? 1);
 }
 

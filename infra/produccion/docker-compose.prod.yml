@@ -356,6 +356,32 @@ services:
       gateway: { condition: service_healthy }
       minio: { condition: service_healthy }
 
+  # Túnel público (opcional): ngrok publica la entrada en https://<NGROK_DOMINIO> sin abrir puertos
+  # en el router (sirve aunque el proveedor de internet use CGNAT). Se activa solo si NGROK_DOMINIO
+  # está en .env.produccion: scripts/produccion.mjs agrega entonces el perfil "tunel".
+  tunel:
+    <<: *logs
+    image: ngrok/ngrok:3-alpine
+    profiles: ["tunel"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    # Sin el script de arranque de la imagen: ese escribe el token en un archivo (y el disco es de
+    # solo lectura). ngrok lee NGROK_AUTHTOKEN del entorno por sí mismo.
+    entrypoint: ["ngrok"]
+    command: ["http", "--url=https://${NGROK_DOMINIO:-sin-dominio}", "--log=stdout", "entrada:8080"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    deploy: { resources: { limits: { memory: 64m, cpus: "0.50" } } }
+    networks: [interna]
+    # Sano solo cuando el túnel ya está conectado y tiene su dirección pública.
+    healthcheck:
+      <<: *salud
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4040/api/tunnels | grep -q public_url"]
+    depends_on:
+      entrada: { condition: service_healthy }
+
   comercio-web:
     <<: *logs
     build: { context: ../.., dockerfile: infra/produccion/panel.Dockerfile, args: { PANEL: comercio-web } }

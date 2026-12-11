@@ -116,7 +116,9 @@ La app **de verdad**, instalada en el teléfono, sin Expo Go, sin cuenta de Expo
    Quedan en la carpeta `apk/` (ignorada por git).
 4. Pásalos al teléfono (cable USB, Drive o WhatsApp), ábrelos y acepta "instalar apps de fuentes desconocidas".
 
-**Por qué funciona con `http://`:** ese APK lleva `PERMITIR_HTTP_LOCAL=1` (ver `app.config.js`), que le permite a Android hablar sin cifrar con tu PC dentro de tu red. Los builds de EAS y de la tienda no lo llevan y siguen exigiendo HTTPS.
+**Por qué funciona con `http://`:** cuando `API_URL` empieza con `http://`, el Dockerfile compila con `PERMITIR_HTTP_LOCAL=1` (ver `app.config.js`), que le permite a Android hablar sin cifrar con tu PC dentro de tu red. Con `https://` no lo hace. Los builds de EAS y de la tienda tampoco lo llevan y siguen exigiendo HTTPS.
+
+**Fuera de tu Wi-Fi:** el mismo APK, apuntando a un túnel ngrok ([sección 3.1](#31-el-backend-necesita-una-dirección-https-pública)).
 
 **Límites:**
 
@@ -145,15 +147,28 @@ Como la URL de la API queda **escrita dentro del APK**, conviene una dirección 
 
 Para el APK, usa ngrok con su dominio fijo. Cloudflare rápido sirve para una prueba puntual.
 
-Luego, en `infra/produccion/.env.produccion`:
+**ngrok ya viene en la composición de producción** (servicio `tunel`): no hace falta instalarlo en la PC.
 
-```
-URL_PUBLICA=https://tu-nombre.ngrok-free.app
-```
+1. Crea una cuenta gratis en [ngrok.com](https://ngrok.com). En su panel copia:
+   - tu **authtoken** ("Your Authtoken");
+   - tu **dominio gratis** ("Domains"), por ejemplo `tu-nombre.ngrok-free.app`.
+2. En `infra/produccion/.env.produccion` (no va a git):
 
-y vuelve a subir: `node scripts/produccion.mjs subir`. Las fotos también salen por esa misma dirección, en `/delivery-fotos/...`.
+   ```
+   NGROK_DOMINIO=tu-nombre.ngrok-free.app
+   NGROK_AUTHTOKEN=<tu token>
+   URL_PUBLICA=https://tu-nombre.ngrok-free.app
+   PUBLICAR_EN=127.0.0.1
+   ```
 
-Prueba desde el navegador del teléfono, con datos móviles: `https://tu-nombre.ngrok-free.app/salud` debe responder `OK`.
+   `PUBLICAR_EN=127.0.0.1`: con el túnel ya nadie necesita entrar por tu Wi-Fi.
+3. `node scripts/produccion.mjs subir`. Al ver `NGROK_DOMINIO`, levanta también el túnel. Si falta el token o `URL_PUBLICA` no coincide con el dominio, avisa y no levanta nada. Las fotos también salen por esa dirección, en `/delivery-fotos/...`.
+
+Prueba desde el navegador del teléfono, con datos móviles: `https://tu-nombre.ngrok-free.app/salud` debe responder `OK`. La primera vez, ngrok gratis muestra en el navegador una página de aviso ("You are about to visit…"): tócala y sigue. Las apps no la ven.
+
+**Sin cuenta de Expo:** con el túnel arriba, el APK de la [sección 2b](#2b-apk-en-tu-red-wi-fi-sin-cuentas) también sirve fuera de tu casa. Compílalo con `API_URL=https://tu-nombre.ngrok-free.app/api`. Al ser `https://`, el APK no habilita HTTP sin cifrar.
+
+**Límite:** la PC tiene que estar encendida, con Docker corriendo. Si se apaga, la app deja de responder para todos.
 
 ### 3.2 Compilar el APK con EAS
 
