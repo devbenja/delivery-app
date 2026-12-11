@@ -54,9 +54,12 @@ RUN --mount=type=cache,id=gradle,target=/root/.gradle \
     --mount=type=cache,id=android-ndk,target=/opt/android-sdk/ndk \
     --mount=type=cache,id=android-cmake,target=/opt/android-sdk/cmake \
     cd android \
- && ./gradlew assembleRelease --no-daemon --max-workers=4 \
+ # Memoria contenida: Docker Desktop suele tener ~8 GB. Con 4 hilos, 3 GB de Gradle y un daemon de
+ # Kotlin aparte, la máquina virtual se quedó sin memoria y se colgó. 2 hilos y Kotlin en el mismo proceso.
+ && ./gradlew assembleRelease --no-daemon --max-workers=2 \
       -PreactNativeArchitectures=${ARQUITECTURAS} \
-      -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g" \
+      -Pkotlin.compiler.execution.strategy=in-process \
+      -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m" \
  && cp app/build/outputs/apk/release/app-release.apk /${APP}.apk
 
 # -----------------------------------------------------------------------------------------------
