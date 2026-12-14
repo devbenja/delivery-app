@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View, type ImageStyle, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { fuenteDeFoto, type Foto } from './fotos';
+import { Icono, type NombreIcono } from './pantalla';
 import { color, espacio, radio, sombra, texto } from './tema';
 import { iconoProducto, tonoDe } from './visual';
 
@@ -14,6 +15,7 @@ export function Boton({
   deshabilitado,
   variante = 'principal',
   etiqueta,
+  icono,
   chico,
   estilo,
 }: {
@@ -22,9 +24,11 @@ export function Boton({
   deshabilitado?: boolean;
   variante?: Variante;
   etiqueta?: string;
+  icono?: NombreIcono;
   chico?: boolean;
   estilo?: StyleProp<ViewStyle>;
 }) {
+  const tinta = variante === 'principal' || variante === 'peligro' ? color.blanco : color.tinta900;
   return (
     <Pressable
       onPress={alTocar}
@@ -41,23 +45,24 @@ export function Boton({
         estilo,
       ]}
     >
-      <Text style={[e.botonTexto, chico && { fontSize: 14 }, { color: variante === 'principal' || variante === 'peligro' ? color.blanco : color.tinta900 }]}>
+      {icono && <Icono nombre={icono} tamano={chico ? 16 : 20} tinta={tinta} />}
+      <Text style={[e.botonTexto, chico && { fontSize: 14 }, { color: tinta }]} numberOfLines={1}>
         {contenido}
       </Text>
     </Pressable>
   );
 }
 
-/** Botón redondo con un solo símbolo (volver, +, −). Siempre lleva etiqueta para el lector de pantalla. */
+/** Botón redondo de sumar o quitar. Siempre lleva etiqueta para el lector de pantalla. */
 export function BotonRedondo({
-  simbolo,
+  icono,
   etiqueta,
   alTocar,
   deshabilitado,
   claro,
   tamano = 36,
 }: {
-  simbolo: string;
+  icono: NombreIcono;
   etiqueta: string;
   alTocar: () => void;
   deshabilitado?: boolean;
@@ -68,6 +73,7 @@ export function BotonRedondo({
     <Pressable
       onPress={alTocar}
       disabled={deshabilitado}
+      hitSlop={6}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!deshabilitado }}
       aria-label={etiqueta}
@@ -79,7 +85,7 @@ export function BotonRedondo({
         deshabilitado && { opacity: 0.35 },
       ]}
     >
-      <Text style={{ fontSize: tamano * 0.5, fontWeight: '700', color: color.tinta900, lineHeight: tamano * 0.6 }}>{simbolo}</Text>
+      <Icono nombre={icono} tamano={tamano * 0.55} />
     </Pressable>
   );
 }
@@ -108,7 +114,6 @@ export function Insignia({ texto: contenido, tono = 'neutro', punto }: { texto: 
   );
 }
 
-/** El cuadrado de color con el emoji del producto (todavía no hay fotos). */
 /**
  * (Fase 18) La foto, y si no hay o no carga (sin conexión, la bodega caída), el `respaldo`: el emoji de siempre.
  * Nunca queda un recuadro roto.
@@ -150,8 +155,8 @@ export function Mensaje({ texto: contenido, tono = 'peligro' }: { texto: string;
 }
 
 export const e = StyleSheet.create({
-  boton: { borderRadius: radio.md, paddingVertical: 14, paddingHorizontal: espacio.xl, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
-  botonChico: { paddingVertical: 8, paddingHorizontal: espacio.md, minHeight: 36 },
+  boton: { flexDirection: 'row', gap: espacio.sm, borderRadius: radio.md, paddingVertical: 14, paddingHorizontal: espacio.xl, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  botonChico: { paddingVertical: 8, paddingHorizontal: espacio.md, minHeight: 44 },
   principal: { backgroundColor: color.marca500, ...sombra.sm },
   secundario: { backgroundColor: color.tinta100 },
   peligro: { backgroundColor: color.peligro500 },
@@ -175,7 +180,6 @@ export const e = StyleSheet.create({
     color: color.tinta900,
   },
   mensaje: { borderRadius: radio.sm, paddingVertical: 10, paddingHorizontal: 12, fontSize: 14, fontWeight: '600', overflow: 'hidden' },
-  pantalla: { padding: espacio.lg, paddingBottom: 120, gap: espacio.lg, maxWidth: 560, width: '100%', alignSelf: 'center' },
   fila: { flexDirection: 'row', alignItems: 'center', gap: espacio.md },
   entre: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espacio.md },
 });

@@ -429,6 +429,21 @@
 
 ---
 
+### Fase 24 — Apps móviles: diseño pensado para el teléfono
+
+**Objetivo:** Que las apps del cliente y del repartidor se sientan como apps, no como páginas web dentro del teléfono.
+
+- [x] Concepto explicado: *¿Qué son los márgenes seguros y por qué son como el paspartú de un cuadro?*
+- [x] Ninguna pantalla se dibuja debajo de la hora, la batería o los botones del sistema.
+- [x] Pestañas abajo en las dos apps, con la cuenta separada de las acciones de compra y entrega.
+- [x] Pedido en curso a la vista en el inicio del cliente; ganancias y "Cómo llegar" en la app del repartidor.
+- [x] El botón "atrás" de Android vuelve a la pantalla anterior.
+
+> **¿Qué aprenderás en esta fase?**
+> Diseñar para el pulgar y para los bordes de la pantalla, con piezas compartidas en vez de arreglos sueltos.
+
+---
+
 ## 5. Criterio de Avance
 
 Avanzamos de fase cuando:

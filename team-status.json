@@ -1,8 +1,8 @@
 {
   "project_name": "Delivery App (Estilo PedidosYa)",
-  "current_phase": 23,
-  "phase_title": "Despliegue a producción",
-  "last_updated": "2026-12-11T21:57:54.676Z",
+  "current_phase": 24,
+  "phase_title": "Apps móviles: diseño para el teléfono",
+  "last_updated": "2026-12-14T14:08:22.430Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -10,7 +10,7 @@
       "role": "Product Owner / Tech Lead",
       "avatar_type": "leader",
       "status": "active",
-      "current_task": "Checkpoint de la Fase 23",
+      "current_task": "Probar las apps en el teléfono",
       "status_label": "Revisando",
       "dialog_bubble": "¿Lo probamos en un teléfono?"
     },
@@ -29,10 +29,10 @@
       "name": "Agente 2 (Core Developer)",
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
-      "status": "idle",
-      "current_task": "16 imágenes y la composición sana",
-      "status_label": "Esperando",
-      "dialog_bubble": "🐳"
+      "status": "active",
+      "current_task": "Compilando los APK con el diseño nuevo",
+      "status_label": "Compilando",
+      "dialog_bubble": "📱"
     }
   },
   "tasks": [
@@ -1336,6 +1336,34 @@
       "title": "Checkpoint: explicación de la Fase 23",
       "phase": 23,
       "assignee": "humano",
+      "status": "done"
+    },
+    {
+      "id": "t-187",
+      "title": "Márgenes seguros y estructura común de pantalla",
+      "phase": 24,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-188",
+      "title": "App del cliente: pestañas, cuenta y pedido en curso",
+      "phase": 24,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-189",
+      "title": "App del repartidor: pestañas, ganancias y cómo llegar",
+      "phase": 24,
+      "assignee": "agente_2",
+      "status": "done"
+    },
+    {
+      "id": "t-190",
+      "title": "Compilar y entregar los APK nuevos",
+      "phase": 24,
+      "assignee": "agente_2",
       "status": "in_progress"
     }
   ],

@@ -1,12 +1,15 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type Comercio, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
+import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { Avisos } from './src/Avisos';
 import { CalificarPedido, DejarPropina } from './src/CalificarPantalla';
 import { puedeCalificar, PLAZO_CALIFICAR_MS, textoPromedio } from './src/calificar';
+import { Cuenta } from './src/Cuenta';
 import { MisPedidos } from './src/MisPedidos';
+import { atras, pestanaDe, type ClavePestana, type Vista } from './src/navegacion';
+import { BarraDePestanas, BotonIcono, Icono, IconoEnCirculo, Raiz, useAtras, useMargenes, type NombreIcono, type Pestana } from './src/pantalla';
 import { INTERVALO_ETA_MS } from './src/config';
 import Mapa from './src/Mapa';
 import { textoMotivo } from './src/pedido-flujo';
@@ -15,10 +18,13 @@ import { useAvisos } from './src/push-expo';
 import { conPosicion, momentoDelPedido, type ClaveMomento } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
-import { Boton, BotonRedondo, Campo, e, Insignia, Mensaje } from './src/ui';
+import { Boton, Campo, e, Insignia, Mensaje } from './src/ui';
 
-/** Dónde está el cliente: el inicio, sus pedidos, sus avisos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la saga, o el mapa. */
-type Vista = { tipo: 'inicio' } | { tipo: 'mis-pedidos' } | { tipo: 'avisos' } | { tipo: 'menu'; comercio: Comercio; repetir?: Pedido; destacado?: string } | { tipo: 'pedido'; pedidoId: string } | { tipo: 'seguimiento'; pedidoId: string };
+const PESTANAS: Pestana<ClavePestana>[] = [
+  { clave: 'inicio', texto: 'Inicio', icono: 'home-outline', iconoActivo: 'home' },
+  { clave: 'mis-pedidos', texto: 'Mis pedidos', icono: 'receipt-outline', iconoActivo: 'receipt' },
+  { clave: 'cuenta', texto: 'Cuenta', icono: 'person-outline', iconoActivo: 'person' },
+];
 
 export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(null);
@@ -35,7 +41,7 @@ export default function App() {
   const vencer = () => salir('Tu sesión venció. Vuelve a entrar.');
 
   return (
-    <View style={{ flex: 1, backgroundColor: sesion ? color.fondo : color.marca500 }}>
+    <Raiz fondo={sesion ? color.fondo : color.marca500}>
       <StatusBar style={sesion ? 'dark' : 'light'} />
       {!sesion || !manejo ? (
         <Login
@@ -59,7 +65,7 @@ export default function App() {
           alVencer={vencer}
         />
       )}
-    </View>
+    </Raiz>
   );
 }
 
@@ -86,9 +92,10 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
   }
 
   const mensaje = error ?? aviso;
+  const margen = useMargenes();
   return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-      <View style={l.hero}>
+    <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" bounces={false}>
+      <View style={[l.hero, { paddingTop: margen.top + espacio.xl }]}>
         <Text style={l.emojis} aria-hidden>
           🍕 🫔 🥤 🍔
         </Text>
@@ -96,7 +103,7 @@ function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion
         <Text style={l.lema}>Lo que se te antoja, en la puerta de tu casa.</Text>
       </View>
       <View style={l.hoja}>
-        <View style={l.formulario}>
+        <View style={[l.formulario, { paddingBottom: margen.bottom + espacio.xxxl }]}>
           <View style={{ gap: 4, marginBottom: espacio.sm }}>
             <Text style={texto.tituloLg}>Bienvenido 👋</Text>
             <Text style={texto.cuerpo}>Entra para pedir en Managua.</Text>
@@ -148,52 +155,64 @@ function Cliente({
       .then(() => api.cerrarTodasLasSesiones())
       .then(alCerradas)
       .catch((err) => err instanceof SesionVencida && alVencer());
-  const inicio = () => irA({ tipo: 'inicio' });
-  switch (vista.tipo) {
-    case 'inicio':
-      return (
-        <Inicio
-          usuario={sesion.usuario}
-          api={api}
-          alElegirComercio={(comercio, destacado) => irA({ tipo: 'menu', comercio, destacado })}
-          alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
-          alMisPedidos={() => irA({ tipo: 'mis-pedidos' })}
-          alAvisos={() => irA({ tipo: 'avisos' })}
-          alSalir={salir}
-          alCerrarTodas={cerrarTodas}
-        />
-      );
-    case 'avisos':
-      return <Avisos api={api} estado={avisos} alVolver={inicio} alVencer={alVencer} />;
-    case 'mis-pedidos':
-      return (
-        <MisPedidos
-          api={api}
-          alVer={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
-          alRepetir={(pedido, comercio) => irA({ tipo: 'menu', comercio, repetir: pedido })}
-          alVolver={inicio}
-          alVencer={alVencer}
-        />
-      );
-    case 'menu':
-      return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} destacado={vista.destacado} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={inicio} alVencer={alVencer} />;
-    case 'pedido':
-      return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId })} alVolver={inicio} alVencer={alVencer} />;
-    case 'seguimiento':
-      return <Seguimiento manejo={manejo} pedidoId={vista.pedidoId} alVolver={inicio} alVencer={alVencer} />;
+  const anterior = atras(vista);
+  const volver = () => irA(anterior ?? { tipo: 'inicio' });
+  useAtras(anterior ? volver : null);
+
+  function pantalla() {
+    switch (vista.tipo) {
+      case 'inicio':
+        return (
+          <Inicio
+            usuario={sesion.usuario}
+            api={api}
+            alElegirComercio={(comercio, destacado) => irA({ tipo: 'menu', comercio, destacado })}
+            alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
+            alCuenta={() => irA({ tipo: 'cuenta' })}
+          />
+        );
+      case 'cuenta':
+        return <Cuenta usuario={sesion.usuario} alAvisos={() => irA({ tipo: 'avisos' })} alSalir={salir} alCerrarTodas={cerrarTodas} />;
+      case 'avisos':
+        return <Avisos api={api} estado={avisos} alVolver={volver} alVencer={alVencer} />;
+      case 'mis-pedidos':
+        return (
+          <MisPedidos
+            api={api}
+            alVer={(pedidoId) => irA({ tipo: 'pedido', pedidoId, desde: 'mis-pedidos' })}
+            alRepetir={(pedido, comercio) => irA({ tipo: 'menu', comercio, repetir: pedido, desde: 'mis-pedidos' })}
+            alInicio={() => irA({ tipo: 'inicio' })}
+            alVencer={alVencer}
+          />
+        );
+      case 'menu':
+        return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} destacado={vista.destacado} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={volver} alVencer={alVencer} />;
+      case 'pedido':
+        return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId, desde: vista.desde })} alVolver={volver} alVencer={alVencer} />;
+      case 'seguimiento':
+        return <Seguimiento manejo={manejo} pedidoId={vista.pedidoId} alVolver={volver} alVencer={alVencer} />;
+    }
   }
+
+  const pestana = pestanaDe(vista);
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>{pantalla()}</View>
+      {pestana && <BarraDePestanas pestanas={PESTANAS} activa={pestana} alElegir={(tipo) => irA({ tipo })} />}
+    </View>
+  );
 }
 
 /** Cada cuánto se mira el estado del pedido (la cocina) en el mapa: lo cambia el comercio a mano, no hace falta más seguido. */
 const INTERVALO_PEDIDO_MS = 5_000;
 
-const ASPECTO: Record<ClaveMomento, { icono: string; fondo: string }> = {
-  esperando_comercio: { icono: '🧾', fondo: color.aviso50 },
-  cocinando: { icono: '👨‍🍳', fondo: color.aviso50 },
-  listo: { icono: '🛍️', fondo: color.exito50 },
-  en_camino: { icono: '🛵', fondo: color.marca50 },
-  entregado: { icono: '✅', fondo: color.exito50 },
-  cancelado: { icono: '✕', fondo: color.peligro50 },
+const ASPECTO: Record<ClaveMomento, { icono: NombreIcono; fondo: string; tinta: string }> = {
+  esperando_comercio: { icono: 'receipt', fondo: color.aviso50, tinta: color.aviso500 },
+  cocinando: { icono: 'flame', fondo: color.aviso50, tinta: color.aviso500 },
+  listo: { icono: 'bag-check', fondo: color.exito50, tinta: color.exito500 },
+  en_camino: { icono: 'bicycle', fondo: color.marca50, tinta: color.marca600 },
+  entregado: { icono: 'checkmark', fondo: color.exito50, tinta: color.exito500 },
+  cancelado: { icono: 'close', fondo: color.peligro50, tinta: color.peligro500 },
 };
 
 const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'aviso' | 'neutro' }> = {
@@ -205,6 +224,7 @@ const CONEXION: Record<EstadoSeguimiento, { texto: string; tono: 'exito' | 'avis
 
 function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoDeSesion; pedidoId: string; alVolver: () => void; alVencer: () => void }) {
   const api = useMemo(() => crearApi(manejo), [manejo]);
+  const margen = useMargenes();
   const [foto, setFoto] = useState<SeguimientoInicial | null>(null);
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [conexion, setConexion] = useState<EstadoSeguimiento>('conectando');
@@ -290,23 +310,23 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
     <View style={{ flex: 1 }}>
       <View style={StyleSheet.absoluteFill}>{datosMapa && <Mapa datos={datosMapa} />}</View>
 
-      <View style={sg.arriba} pointerEvents="box-none">
-        <BotonRedondo simbolo="←" etiqueta="Volver al inicio" alTocar={alVolver} claro tamano={42} />
+      {/* Para que la hora y la batería se lean encima de las calles. */}
+      <View style={[sg.velo, { height: margen.top }]} pointerEvents="none" />
+      <View style={[sg.arriba, { top: margen.top + espacio.sm }]} pointerEvents="box-none">
+        <BotonIcono icono="arrow-back" etiqueta="Volver" alTocar={alVolver} flotante />
         <View style={[sg.pildora, sombra.md]}>
           <Insignia texto={CONEXION[conexion].texto} tono={CONEXION[conexion].tono} punto />
         </View>
       </View>
 
-      <View style={sg.hoja}>
+      <View style={[sg.hoja, { paddingBottom: margen.bottom + espacio.xl }]}>
         <View style={sg.agarre} />
         {error && <Mensaje texto={error} />}
         {!foto && !error && <Text style={texto.pequeno}>Cargando el seguimiento…</Text>}
         {foto && estado && (
           <>
             <View style={e.fila}>
-              <View style={[sg.icono, { backgroundColor: estado.fondo }]}>
-                <Text style={{ fontSize: 26 }}>{estado.icono}</Text>
-              </View>
+              <IconoEnCirculo nombre={estado.icono} fondo={estado.fondo} tinta={estado.tinta} tamano={52} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={texto.tituloMd}>{estado.titulo}</Text>
                 <Text style={texto.pequeno}>{estado.detalle}</Text>
@@ -324,7 +344,7 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
               </Text>
             )}
             <View style={sg.direccion}>
-              <Text style={{ fontSize: 18 }}>📍</Text>
+              <Icono nombre="location" tamano={22} tinta={color.marca500} />
               <View style={{ flex: 1 }}>
                 <Text style={texto.micro}>Entrega en</Text>
                 <Text style={[texto.cuerpo, { color: color.tinta900, fontWeight: '600' }]}>{foto.entrega.calle}</Text>
@@ -333,7 +353,7 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
             {foto.repartidor && foto.estado !== 'ENTREGADO' && (
               <Text style={texto.pequeno}>Tu repartidor: {textoPromedio(foto.calificacion_repartidor)}</Text>
             )}
-            <Text style={[texto.pequeno, { fontFamily: 'monospace' }]}>Pedido #{pedidoId.slice(0, 8)}</Text>
+            <Text style={texto.pequeno}>Pedido #{pedidoId.slice(0, 8)}</Text>
             {pedido?.estado === 'ENTREGADO' && pedido.entregado_en && Date.now() - Date.parse(pedido.entregado_en) <= PLAZO_CALIFICAR_MS && (
               <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: espacio.md }}>
                 {puedeCalificar(pedido) ? (
@@ -357,16 +377,17 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
 }
 
 const l = StyleSheet.create({
-  hero: { backgroundColor: color.marca500, paddingTop: 72, paddingBottom: 64, paddingHorizontal: espacio.xxl, alignItems: 'center', gap: espacio.sm },
+  hero: { backgroundColor: color.marca500, paddingBottom: 52, paddingHorizontal: espacio.xxl, alignItems: 'center', gap: espacio.sm },
   emojis: { fontSize: 34, letterSpacing: 6, marginBottom: espacio.sm },
   logo: { color: color.blanco, fontSize: 52, fontWeight: '900', letterSpacing: -2 },
   lema: { color: 'rgba(255,255,255,0.9)', fontSize: 16, fontWeight: '500', textAlign: 'center' },
-  hoja: { flex: 1, backgroundColor: color.fondo, borderTopLeftRadius: radio.xl + 8, borderTopRightRadius: radio.xl + 8, marginTop: -28, paddingTop: espacio.xxxl },
-  formulario: { gap: espacio.lg, paddingHorizontal: espacio.xxl, maxWidth: 440, width: '100%', alignSelf: 'center', paddingBottom: espacio.xxxl },
+  hoja: { flex: 1, backgroundColor: color.fondo, borderTopLeftRadius: radio.xl + 8, borderTopRightRadius: radio.xl + 8, marginTop: -28, paddingTop: espacio.xxl },
+  formulario: { gap: espacio.lg, paddingHorizontal: espacio.xxl, maxWidth: 440, width: '100%', alignSelf: 'center' },
 });
 
 const sg = StyleSheet.create({
-  arriba: { position: 'absolute', top: espacio.lg, left: espacio.lg, right: espacio.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  velo: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(255,255,255,0.85)' },
+  arriba: { position: 'absolute', left: espacio.lg, right: espacio.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pildora: { backgroundColor: color.blanco, borderRadius: radio.full, padding: 4 },
   hoja: {
     position: 'absolute',
@@ -385,7 +406,6 @@ const sg = StyleSheet.create({
     ...sombra.lg,
   },
   agarre: { width: 40, height: 5, borderRadius: 3, backgroundColor: color.tinta200, alignSelf: 'center', marginBottom: espacio.xs },
-  icono: { width: 52, height: 52, borderRadius: radio.md, alignItems: 'center', justifyContent: 'center' },
   eta: { alignItems: 'center', backgroundColor: color.tinta900, borderRadius: radio.md, paddingVertical: 6, paddingHorizontal: 12 },
   etaNumero: { color: color.blanco, fontSize: 22, fontWeight: '800' },
   etaUnidad: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '700' },

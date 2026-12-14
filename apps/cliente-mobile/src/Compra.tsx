@@ -1,11 +1,12 @@
 // Pantallas de compra: elegir comercio → armar el carrito → pedir → (saga) reservar, pagar → seguir la moto.
 // Cada paso de la saga lo decide el backend; la app solo mira el estado del pedido y muestra la pantalla que toca.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { crearApi, ErrorApi, SesionVencida, type Comercio, type CotizacionEnvio, type ManejoDeSesion, type Pago, type Pedido, type ProductoEncontrado, type Usuario } from './api';
 import { agruparPorComercio, debeBuscar, ESPERA_BUSQUEDA_MS, separarDestacado, textoABuscar } from './busqueda';
 import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from './envio';
-import { carritoParaRepetir } from './mis-pedidos';
+import { carritoParaRepetir, etiquetaEstado, pedidoEnCurso, resumenDeItems } from './mis-pedidos';
 import { codigoValido, cuponParaElCarrito, normalizarCodigo, totalConDescuento, type CuponAplicado } from './cupon';
 import { textoPromedio } from './calificar';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
@@ -20,6 +21,7 @@ import {
   textoMotivo,
   textoRechazo,
 } from './pedido-flujo';
+import { BotonIcono, Icono, IconoEnCirculo, Pantalla, Pie, useAtras, useMargenes, type NombreIcono } from './pantalla';
 import { color, espacio, numeros, radio, sombra, texto } from './tema';
 import { fuenteDeFoto, porComercio, type Foto } from './fotos';
 import { Boton, BotonRedondo, Campo, e, Ficha, ImagenConRespaldo, Insignia, Mensaje, Tarjeta } from './ui';
@@ -30,7 +32,8 @@ type Api = ReturnType<typeof crearApi>;
 /** Cada cuánto se mira el estado del pedido mientras la saga avanza (reserva y confirmación tardan ~1 s). */
 const INTERVALO_SAGA_MS = 1_000;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Cada cuánto se refresca la tarjeta "pedido en curso" del inicio. */
+const INTERVALO_EN_CURSO_MS = 20_000;
 
 const normalizar = (t: string) =>
   t
@@ -45,22 +48,14 @@ export function Inicio({
   api,
   alElegirComercio,
   alSeguir,
-  alMisPedidos,
-  alAvisos,
-  alSalir,
-  alCerrarTodas,
+  alCuenta,
 }: {
   usuario: Usuario;
   api: Api;
   /** `productoId`: el producto que se eligió en la búsqueda (Fase 17), para mostrarlo arriba del menú. */
   alElegirComercio: (c: Comercio, productoId?: string) => void;
   alSeguir: (pedidoId: string) => void;
-  alMisPedidos: () => void;
-  /** (Fase 19) Qué avisos suenan en el celular. */
-  alAvisos: () => void;
-  alSalir: () => void;
-  /** Cerrar la sesión en todos los dispositivos (si perdiste el teléfono o entraste en uno ajeno). */
-  alCerrarTodas: () => void;
+  alCuenta: () => void;
 }) {
   const [comercios, setComercios] = useState<Comercio[] | null>(null);
   /** Horario de cada comercio (Fase 14). `null` mientras carga o si no se pudo leer: entonces no se muestra la insignia. */
@@ -71,10 +66,26 @@ export function Inicio({
   const [estrellas, setEstrellas] = useState<Map<string, { promedio: number; cantidad: number }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
-  const [numero, setNumero] = useState('');
+  /** El pedido que todavía no llegó: va arriba de todo, es lo primero que se quiere ver. */
+  const [enCurso, setEnCurso] = useState<Pedido | null>(null);
   /** Resultados de la búsqueda de productos (Fase 17): `null` si no se buscó; 'error' si falló. */
   const [encontrados, setEncontrados] = useState<ProductoEncontrado[] | 'error' | null>(null);
-  const valido = UUID.test(numero.trim());
+
+  // Si falla, simplemente no se muestra: el pedido sigue en "Mis pedidos".
+  useEffect(() => {
+    let vigente = true;
+    const mirar = () =>
+      api
+        .misPedidos()
+        .then((pagina) => vigente && setEnCurso(pedidoEnCurso(pagina.pedidos)))
+        .catch(() => undefined);
+    void mirar();
+    const timer = setInterval(mirar, INTERVALO_EN_CURSO_MS);
+    return () => {
+      vigente = false;
+      clearInterval(timer);
+    };
+  }, [api]);
 
   // Se busca cuando el cliente deja de escribir (no en cada tecla). Si escribe otra cosa antes de que llegue la
   // respuesta, la vieja se ignora: nunca se muestran resultados de un texto que ya no está en el campo.
@@ -122,28 +133,49 @@ export function Inicio({
   const buscandoProductos = debeBuscar(busqueda);
 
   return (
-    <ScrollView contentContainerStyle={e.pantalla}>
-      <View style={e.entre}>
-        <View style={{ gap: 2 }}>
-          <Text style={texto.micro}>Entregar en</Text>
-          <Text style={[texto.tituloMd, { fontSize: 16 }]}>📍 Managua, Nicaragua</Text>
-        </View>
-        <View style={e.fila}>
-          <Boton texto="🧾 Mis pedidos" alTocar={alMisPedidos} variante="secundario" chico />
-          <BotonRedondo simbolo="🔔" etiqueta="Avisos" alTocar={alAvisos} />
-          <Boton texto="Salir" alTocar={alSalir} variante="fantasma" chico />
-          <View style={[s.avatar, { backgroundColor: tonoDe(usuario.nombre) }]} aria-hidden>
-            <Text style={s.avatarTexto}>{iniciales(usuario.nombre)}</Text>
+    <Pantalla
+      conPestanas
+      cabecera={
+        <View style={[e.fila, { gap: espacio.sm }]}>
+          <Icono nombre="location" tamano={24} tinta={color.marca500} />
+          <View style={{ flex: 1 }}>
+            <Text style={texto.micro}>Entregar en</Text>
+            <Text style={[texto.tituloMd, { fontSize: 16 }]} numberOfLines={1}>
+              Managua, Nicaragua
+            </Text>
           </View>
         </View>
-      </View>
-
-      <View style={{ gap: 4, marginTop: espacio.sm }}>
+      }
+      derecha={
+        <Pressable onPress={alCuenta} accessibilityRole="button" aria-label="Mi cuenta" style={({ pressed }) => [s.avatar, { backgroundColor: tonoDe(usuario.nombre) }, pressed && { opacity: 0.7 }]}>
+          <Text style={s.avatarTexto}>{iniciales(usuario.nombre)}</Text>
+        </Pressable>
+      }
+    >
+      <View style={{ gap: 4 }}>
         <Text style={texto.cuerpo}>Hola, {nombre} 👋</Text>
         <Text style={texto.tituloXl}>¿Qué se te antoja hoy?</Text>
       </View>
 
-      <Campo value={busqueda} onChangeText={setBusqueda} placeholder="🔍  Buscar comercio o comida" accessibilityLabel="Buscar comercio o comida" style={{ backgroundColor: color.tinta100, borderColor: color.tinta100 }} />
+      <View style={s.buscador}>
+        <Icono nombre="search" tamano={20} tinta={color.tinta500} />
+        <TextInput
+          value={busqueda}
+          onChangeText={setBusqueda}
+          placeholder="Buscar comercio o comida"
+          placeholderTextColor={color.tinta500}
+          accessibilityLabel="Buscar comercio o comida"
+          returnKeyType="search"
+          style={s.buscadorTexto}
+        />
+        {busqueda !== '' && (
+          <Pressable onPress={() => setBusqueda('')} hitSlop={12} accessibilityRole="button" aria-label="Borrar la búsqueda">
+            <Icono nombre="close-circle" tamano={20} tinta={color.tinta500} />
+          </Pressable>
+        )}
+      </View>
+
+      {enCurso && !buscandoProductos && <EnCurso pedido={enCurso} comercio={comercios?.find((c) => c.id === enCurso.comercio_id)?.nombre} alTocar={() => alSeguir(enCurso.id)} />}
 
       {buscandoProductos && (
         <View style={{ gap: espacio.md }} aria-label="Productos encontrados">
@@ -190,15 +222,18 @@ export function Inicio({
         </View>
       )}
 
-      <View style={s.banner}>
-        <View style={{ flex: 1, gap: 6 }}>
-          <Text style={s.bannerTitulo}>Pide, paga y míralo llegar</Text>
-          <Text style={s.bannerTexto}>Pagas con tarjeta en la app y sigues a tu repartidor en el mapa, en vivo.</Text>
+      {/* Con un pedido en curso o una búsqueda, el anuncio solo estorba. */}
+      {!enCurso && !buscandoProductos && (
+        <View style={s.banner}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={s.bannerTitulo}>Pide, paga y míralo llegar</Text>
+            <Text style={s.bannerTexto}>Sigue a tu repartidor en el mapa, en vivo.</Text>
+          </View>
+          <Text style={{ fontSize: 48 }} aria-hidden>
+            🛵
+          </Text>
         </View>
-        <Text style={{ fontSize: 52 }} aria-hidden>
-          🛵
-        </Text>
-      </View>
+      )}
 
       {/* Si se encontraron productos pero ningún comercio por su nombre, la lista vacía de comercios no aporta nada. */}
       {!(buscandoProductos && grupos.length > 0 && visibles.length === 0) && (
@@ -234,37 +269,37 @@ export function Inicio({
             <View style={{ padding: espacio.lg, gap: 4 }}>
               <View style={e.entre}>
                 <Text style={[texto.tituloMd, { flex: 1 }]}>{c.nombre}</Text>
-                {estrellas && <Text style={[texto.pequeno, numeros, { color: color.tinta900, fontWeight: '700' }]}>{textoPromedio(estrellas.get(c.id))}</Text>}
+                {estrellas && <Insignia texto={textoPromedio(estrellas.get(c.id))} tono={estrellas.get(c.id) ? 'aviso' : 'neutro'} />}
               </View>
-              <Text style={texto.pequeno}>🛵 Delivery en Managua · 💳 Pago con tarjeta</Text>
+              <View style={[e.fila, { gap: 6 }]}>
+                <Icono nombre="bicycle" tamano={16} tinta={color.tinta500} />
+                <Text style={[texto.pequeno, { flex: 1 }]} numberOfLines={1}>
+                  Delivery en Managua · Pago con tarjeta
+                </Text>
+              </View>
             </View>
           </Pressable>
         );
       })}
+    </Pantalla>
+  );
+}
 
-      <Tarjeta estilo={{ marginTop: espacio.sm }}>
-        <View style={e.fila}>
-          <View style={s.iconoCirculo}>
-            <Text style={{ fontSize: 20 }}>📦</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={texto.tituloMd}>¿Ya pediste?</Text>
-            <Text style={texto.pequeno}>Pega tu número de pedido para seguirlo.</Text>
-          </View>
-        </View>
-        <Campo
-          value={numero}
-          onChangeText={setNumero}
-          autoCapitalize="none"
-          placeholder="ej. 3f2b6c1e-…"
-          accessibilityLabel="Número de pedido"
-          onSubmitEditing={() => valido && alSeguir(numero.trim())}
-        />
-        <Boton texto="Ver mi pedido" alTocar={() => alSeguir(numero.trim())} deshabilitado={!valido} variante="secundario" />
-      </Tarjeta>
-
-      <Boton texto="Cerrar sesión en todos los dispositivos" alTocar={alCerrarTodas} variante="fantasma" chico />
-    </ScrollView>
+/** "Tu pedido va en camino": un toque y se abre el seguimiento (o el pago, si todavía falta pagar). */
+function EnCurso({ pedido, comercio, alTocar }: { pedido: Pedido; comercio?: string; alTocar: () => void }) {
+  const estado = etiquetaEstado(pedido);
+  return (
+    <Pressable onPress={alTocar} accessibilityRole="button" aria-label={`Seguir tu pedido: ${estado.texto}`} style={({ pressed }) => [s.enCurso, pressed && { opacity: 0.9 }]}>
+      <IconoEnCirculo nombre={pedido.estado === 'EN_CAMINO' ? 'bicycle' : pedido.estado === 'PENDIENTE_PAGO' ? 'card' : 'time'} fondo={color.marca500} tinta={color.blanco} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.enCursoSobre}>Tu pedido{comercio ? ` · ${comercio}` : ''}</Text>
+        <Text style={s.bannerTitulo}>{estado.texto}</Text>
+        <Text style={s.bannerTexto} numberOfLines={1}>
+          {resumenDeItems(pedido)}
+        </Text>
+      </View>
+      <Icono nombre="chevron-forward" tamano={22} tinta={color.blanco} />
+    </Pressable>
   );
 }
 
@@ -307,6 +342,11 @@ export function Menu({
   const [cupon, setCupon] = useState<CuponAplicado | null>(null);
   const [errorCupon, setErrorCupon] = useState<string | null>(null);
   const [validandoCupon, setValidandoCupon] = useState(false);
+  const margen = useMargenes();
+  /** Al bajar por el menú, la foto se va y aparece una cabecera fija con el nombre: el menú nunca pasa por debajo de la hora. */
+  const [compacta, setCompacta] = useState(false);
+  // En el carrito, el "atrás" de Android vuelve al menú, no al inicio.
+  useAtras(paso === 'carrito' ? () => setPaso('menu') : null);
 
   useEffect(() => {
     api
@@ -443,134 +483,136 @@ export function Menu({
 
   if (paso === 'carrito') {
     return (
-      <View style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={e.pantalla}>
-          <View style={e.fila}>
-            <BotonRedondo simbolo="←" etiqueta="Volver al menú" alTocar={() => setPaso('menu')} />
-            <View>
-              <Text style={texto.tituloLg}>Tu pedido</Text>
-              <Text style={texto.pequeno}>{comercio.nombre}</Text>
-            </View>
-          </View>
-          {avisos.length > 0 && <Mensaje texto={`Ajustamos tu pedido al menú de hoy: ${avisos.join(' ')}`} tono="aviso" />}
-          {cerrado && <Mensaje texto={`${comercio.nombre} está cerrado ahora (${apertura.texto.replace(/^Cerrado · /, '')}). Tu carrito te espera.`} tono="aviso" />}
-
-          <Tarjeta>
-            {carrito.lineas.map(({ producto: p, cantidad }) => (
-              <View key={p.id} style={e.fila}>
-                <Ficha nombre={p.nombre} tamano={44} foto={p.foto} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[texto.cuerpo, { fontWeight: '600', color: color.tinta900 }]}>{p.nombre}</Text>
-                  <Text style={[texto.pequeno, numeros]}>{formatearPrecio(p.precio_centavos * cantidad)}</Text>
-                </View>
-                <Contador producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
-              </View>
-            ))}
-          </Tarjeta>
-
-          <Text style={texto.tituloMd}>¿A dónde lo llevamos?</Text>
-          <View style={{ gap: espacio.sm }}>
-            {BARRIOS_MANAGUA.map((b, i) => {
-              const activo = i === barrio;
-              return (
-                <Pressable
-                  key={b.calle}
-                  onPress={() => setBarrio(i)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: activo }}
-                  style={[s.opcion, activo && s.opcionActiva]}
-                >
-                  <Text style={{ fontSize: 18 }}>📍</Text>
-                  <Text style={[texto.cuerpo, { flex: 1, color: color.tinta900, fontWeight: activo ? '700' : '500' }]}>{b.calle}</Text>
-                  <View style={[s.radio, activo && s.radioActivo]} />
-                </Pressable>
-              );
-            })}
-          </View>
-          <Campo
-            etiqueta="Referencia para el repartidor"
-            value={referencia}
-            onChangeText={setReferencia}
-            maxLength={200}
-            placeholder="ej. del semáforo, 2 c. al lago"
-            accessibilityLabel="Referencia"
-          />
-
-          <Tarjeta>
-            <Text style={texto.micro}>¿Tienes un cupón?</Text>
-            {cuponVigente ? (
-              <View style={e.entre}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[texto.cuerpo, { fontWeight: '700', color: color.exito500 }]}>✓ {cuponVigente.codigo}</Text>
-                  <Text style={texto.pequeno}>{cuponVigente.descripcion}</Text>
-                </View>
-                <Boton texto="Quitar" alTocar={quitarCupon} variante="secundario" chico />
-              </View>
-            ) : (
-              <View style={[e.fila, { alignItems: 'flex-end' }]}>
-                <View style={{ flex: 1 }}>
-                  <Campo
-                    value={codigo}
-                    onChangeText={(t) => {
-                      setCodigo(t);
-                      setErrorCupon(null);
-                    }}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    maxLength={20}
-                    placeholder="ej. BIENVENIDA"
-                    accessibilityLabel="Código del cupón"
-                    onSubmitEditing={() => void aplicarCupon()}
-                  />
-                </View>
-                <Boton texto={validandoCupon ? 'Revisando…' : 'Aplicar'} alTocar={() => void aplicarCupon()} deshabilitado={validandoCupon || codigo.trim() === ''} variante="secundario" chico />
-              </View>
-            )}
-            {errorCupon && <Mensaje texto={errorCupon} tono="aviso" />}
-          </Tarjeta>
-
-          <Tarjeta>
-            <Text style={texto.micro}>Resumen</Text>
-            <View style={e.entre}>
-              <Text style={texto.cuerpo}>Productos ({unidades(carrito)})</Text>
-              <Text style={[texto.cuerpo, numeros]}>{total}</Text>
-            </View>
-            {cuponVigente && cuponVigente.descuento_centavos > 0 && (
-              <View style={e.entre}>
-                <Text style={[texto.cuerpo, { color: color.exito500 }]}>Descuento · {cuponVigente.codigo}</Text>
-                <Text style={[texto.cuerpo, numeros, { color: color.exito500 }]}>−{formatearPrecio(Math.min(cuponVigente.descuento_centavos, subtotalActual))}</Text>
-              </View>
-            )}
-            <View style={e.entre}>
-              <Text style={texto.cuerpo}>Envío{envio ? ` · ${(envio.distancia_m / 1000).toFixed(1)} km` : ''}</Text>
-              <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>
-            </View>
-            <View style={[e.entre, s.totalFila]}>
-              <Text style={texto.tituloMd}>Total</Text>
-              <Text style={[texto.tituloMd, numeros]}>{envio ? totalConEnvio : '…'}</Text>
-            </View>
-            {cotizacion.estado === 'error' && <Mensaje texto={cotizacion.mensaje} />}
-            <Text style={texto.pequeno}>
-              El envío se calcula por la distancia de ruta y se respeta por 10 minutos. Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.
-            </Text>
-          </Tarjeta>
-          {error && <Mensaje texto={error} />}
-        </ScrollView>
-        <View style={s.barraInferior}>
+      <Pantalla
+        titulo="Tu pedido"
+        subtitulo={comercio.nombre}
+        alVolver={() => setPaso('menu')}
+        etiquetaVolver="Volver al menú"
+        pie={
           <Boton
             texto={enviando ? 'Enviando…' : cerrado ? 'Cerrado ahora' : envio ? `Hacer pedido · ${totalConEnvio}` : 'Calculando el envío…'}
             alTocar={pedir}
             deshabilitado={enviando || cerrado || !envio}
           />
+        }
+      >
+        {avisos.length > 0 && <Mensaje texto={`Ajustamos tu pedido al menú de hoy: ${avisos.join(' ')}`} tono="aviso" />}
+        {cerrado && <Mensaje texto={`${comercio.nombre} está cerrado ahora (${apertura.texto.replace(/^Cerrado · /, '')}). Tu carrito te espera.`} tono="aviso" />}
+
+        <Tarjeta>
+          {carrito.lineas.map(({ producto: p, cantidad }) => (
+            <View key={p.id} style={e.fila}>
+              <Ficha nombre={p.nombre} tamano={44} foto={p.foto} />
+              <View style={{ flex: 1 }}>
+                <Text style={[texto.cuerpo, { fontWeight: '600', color: color.tinta900 }]}>{p.nombre}</Text>
+                <Text style={[texto.pequeno, numeros]}>{formatearPrecio(p.precio_centavos * cantidad)}</Text>
+              </View>
+              <Contador producto={p} carrito={carrito} alSumar={sumar} alRestar={restar} />
+            </View>
+          ))}
+        </Tarjeta>
+
+        <Text style={texto.tituloMd}>¿A dónde lo llevamos?</Text>
+        <View style={{ gap: espacio.sm }}>
+          {BARRIOS_MANAGUA.map((b, i) => {
+            const activo = i === barrio;
+            return (
+              <Pressable
+                key={b.calle}
+                onPress={() => setBarrio(i)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: activo }}
+                style={[s.opcion, activo && s.opcionActiva]}
+              >
+                <Icono nombre={activo ? 'location' : 'location-outline'} tamano={20} tinta={activo ? color.marca500 : color.tinta500} />
+                <Text style={[texto.cuerpo, { flex: 1, color: color.tinta900, fontWeight: activo ? '700' : '500' }]}>{b.calle}</Text>
+                <View style={[s.radio, activo && s.radioActivo]} />
+              </Pressable>
+            );
+          })}
         </View>
-      </View>
+        <Campo
+          etiqueta="Referencia para el repartidor"
+          value={referencia}
+          onChangeText={setReferencia}
+          maxLength={200}
+          placeholder="ej. del semáforo, 2 c. al lago"
+          accessibilityLabel="Referencia"
+        />
+
+        <Tarjeta>
+          <Text style={texto.micro}>¿Tienes un cupón?</Text>
+          {cuponVigente ? (
+            <View style={e.entre}>
+              <View style={{ flex: 1 }}>
+                <Text style={[texto.cuerpo, { fontWeight: '700', color: color.exito500 }]}>✓ {cuponVigente.codigo}</Text>
+                <Text style={texto.pequeno}>{cuponVigente.descripcion}</Text>
+              </View>
+              <Boton texto="Quitar" alTocar={quitarCupon} variante="secundario" chico />
+            </View>
+          ) : (
+            <View style={[e.fila, { alignItems: 'flex-end' }]}>
+              <View style={{ flex: 1 }}>
+                <Campo
+                  value={codigo}
+                  onChangeText={(t) => {
+                    setCodigo(t);
+                    setErrorCupon(null);
+                  }}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={20}
+                  placeholder="ej. BIENVENIDA"
+                  accessibilityLabel="Código del cupón"
+                  onSubmitEditing={() => void aplicarCupon()}
+                />
+              </View>
+              <Boton texto={validandoCupon ? 'Revisando…' : 'Aplicar'} alTocar={() => void aplicarCupon()} deshabilitado={validandoCupon || codigo.trim() === ''} variante="secundario" chico />
+            </View>
+          )}
+          {errorCupon && <Mensaje texto={errorCupon} tono="aviso" />}
+        </Tarjeta>
+
+        <Tarjeta>
+          <Text style={texto.micro}>Resumen</Text>
+          <View style={e.entre}>
+            <Text style={texto.cuerpo}>Productos ({unidades(carrito)})</Text>
+            <Text style={[texto.cuerpo, numeros]}>{total}</Text>
+          </View>
+          {cuponVigente && cuponVigente.descuento_centavos > 0 && (
+            <View style={e.entre}>
+              <Text style={[texto.cuerpo, { color: color.exito500 }]}>Descuento · {cuponVigente.codigo}</Text>
+              <Text style={[texto.cuerpo, numeros, { color: color.exito500 }]}>−{formatearPrecio(Math.min(cuponVigente.descuento_centavos, subtotalActual))}</Text>
+            </View>
+          )}
+          <View style={e.entre}>
+            <Text style={texto.cuerpo}>Envío{envio ? ` · ${(envio.distancia_m / 1000).toFixed(1)} km` : ''}</Text>
+            <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>
+          </View>
+          <View style={[e.entre, s.totalFila]}>
+            <Text style={texto.tituloMd}>Total</Text>
+            <Text style={[texto.tituloMd, numeros]}>{envio ? totalConEnvio : '…'}</Text>
+          </View>
+          {cotizacion.estado === 'error' && <Mensaje texto={cotizacion.mensaje} />}
+          <Text style={texto.pequeno}>
+            El envío se calcula por la distancia de ruta y se respeta por 10 minutos. Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.
+          </Text>
+        </Tarjeta>
+        {error && <Mensaje texto={error} />}
+      </Pantalla>
     );
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={[e.pantalla, { paddingTop: 0, paddingHorizontal: 0 }]}>
-        <View style={[s.cabeceraMenu, { backgroundColor: tonoDe(comercio.nombre) }]}>
+    <View style={{ flex: 1, backgroundColor: color.fondo }}>
+      <StatusBar style={compacta || !comercio.foto ? 'dark' : 'light'} />
+      <ScrollView
+        style={{ flex: 1 }}
+        scrollEventThrottle={32}
+        onScroll={(ev) => setCompacta(ev.nativeEvent.contentOffset.y > ALTO_PORTADA - 60)}
+        contentContainerStyle={{ gap: espacio.lg, paddingBottom: espacio.xxl + (unidades(carrito) > 0 ? 0 : margen.bottom) }}
+      >
+        <View style={[s.cabeceraMenu, { height: ALTO_PORTADA + margen.top, backgroundColor: tonoDe(comercio.nombre) }]}>
           <ImagenConRespaldo
             uri={fuenteDeFoto(comercio.foto, 400)}
             estilo={StyleSheet.absoluteFill}
@@ -580,11 +622,13 @@ export function Menu({
               </Text>
             }
           />
-          <View style={s.volverFlotante}>
-            <BotonRedondo simbolo="←" etiqueta="Volver a los comercios" alTocar={alVolver} claro />
+          {/* Oscurece la foto detrás de la hora y la batería para que se lean. */}
+          {comercio.foto && <View style={[s.velo, { height: margen.top }]} />}
+          <View style={[s.volverFlotante, { top: margen.top + espacio.sm }]}>
+            <BotonIcono icono="arrow-back" etiqueta="Volver a los comercios" alTocar={alVolver} flotante />
           </View>
         </View>
-        <View style={{ paddingHorizontal: espacio.lg, gap: espacio.lg }}>
+        <View style={s.cuerpoMenu}>
           <View style={s.tarjetaComercio}>
             <Text style={texto.tituloLg}>{comercio.nombre}</Text>
             <View style={[e.fila, { flexWrap: 'wrap', gap: espacio.sm }]}>
@@ -613,8 +657,19 @@ export function Menu({
         </View>
       </ScrollView>
 
+      {compacta && (
+        <View style={[s.cabeceraCompacta, { paddingTop: margen.top }]}>
+          <View style={s.cabeceraCompactaFila}>
+            <BotonIcono icono="arrow-back" etiqueta="Volver a los comercios" alTocar={alVolver} />
+            <Text style={[texto.tituloMd, { flex: 1 }]} numberOfLines={1}>
+              {comercio.nombre}
+            </Text>
+          </View>
+        </View>
+      )}
+
       {unidades(carrito) > 0 && (
-        <View style={s.barraInferior}>
+        <Pie>
           <Pressable onPress={() => setPaso('carrito')} accessibilityRole="button" style={({ pressed }) => [s.botonCarrito, pressed && { backgroundColor: color.marca600 }]}>
             <View style={s.contadorCarrito}>
               <Text style={{ color: color.marca600, fontWeight: '800' }}>{unidades(carrito)}</Text>
@@ -622,7 +677,7 @@ export function Menu({
             <Text style={s.botonCarritoTexto}>Ver mi pedido</Text>
             <Text style={[s.botonCarritoTexto, numeros, { flex: 0 }]}>{total}</Text>
           </Pressable>
-        </View>
+        </Pie>
       )}
     </View>
   );
@@ -677,17 +732,17 @@ function Contador({ producto: p, carrito, alSumar, alRestar }: { producto: Produ
         aria-label={`Sumar un ${p.nombre}`}
         style={({ pressed }) => [s.agregar, pressed && { backgroundColor: color.marca600 }, sinMas && { backgroundColor: color.tinta300 }]}
       >
-        <Text style={s.agregarTexto}>+</Text>
+        <Icono nombre="add" tamano={26} tinta={color.blanco} />
       </Pressable>
     );
   }
   return (
     <View style={s.contador}>
-      <BotonRedondo simbolo="−" etiqueta={`Quitar un ${p.nombre}`} alTocar={() => alRestar(p)} tamano={32} claro />
+      <BotonRedondo icono="remove" etiqueta={`Quitar un ${p.nombre}`} alTocar={() => alRestar(p)} tamano={32} claro />
       <Text style={[texto.tituloMd, numeros, { minWidth: 22, textAlign: 'center' }]} accessibilityLabel={`Cantidad de ${p.nombre}`}>
         {cantidad}
       </Text>
-      <BotonRedondo simbolo="+" etiqueta={`Sumar un ${p.nombre}`} alTocar={() => alSumar(p)} deshabilitado={sinMas} tamano={32} claro />
+      <BotonRedondo icono="add" etiqueta={`Sumar un ${p.nombre}`} alTocar={() => alSumar(p)} deshabilitado={sinMas} tamano={32} claro />
     </View>
   );
 }
@@ -761,23 +816,14 @@ export function PedidoEnCurso({
   }, [pantalla]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <ScrollView contentContainerStyle={e.pantalla}>
-      <View style={e.fila}>
-        <BotonRedondo simbolo="←" etiqueta="Volver al inicio" alTocar={alVolver} />
-        <View style={{ flex: 1 }}>
-          <Text style={texto.tituloLg}>Tu pedido</Text>
-          <Text style={[texto.pequeno, { fontFamily: 'monospace' }]}>#{pedidoId.slice(0, 8)}</Text>
-        </View>
-        {pedido && <Text style={[texto.tituloMd, numeros]}>{formatearPrecio(pedido.total_centavos)}</Text>}
-      </View>
-
+    <Pantalla titulo="Tu pedido" subtitulo={`#${pedidoId.slice(0, 8)}`} alVolver={alVolver} derecha={pedido && <Text style={[texto.tituloMd, numeros]}>{formatearPrecio(pedido.total_centavos)}</Text>}>
       {pedido && pantalla !== 'cancelado' && <Progreso paso={pasoDelPedido(pedido.estado)} />}
 
       {error && <Mensaje texto={error} tono="aviso" />}
       {!pedido && !error && <View style={[s.esqueleto, { height: 160 }]} />}
 
       {pantalla === 'reservando' && (
-        <Estado icono="⏳" titulo="Reservando tus productos…" texto="El comercio está apartando lo que pediste. Tarda unos segundos." tono={color.info50} />
+        <Estado icono="hourglass-outline" titulo="Reservando tus productos…" texto="El comercio está apartando lo que pediste. Tarda unos segundos." tono={color.info50} tinta={color.info500} />
       )}
 
       {pantalla === 'pagar' && pedido && (
@@ -785,20 +831,18 @@ export function PedidoEnCurso({
       )}
 
       {pantalla === 'seguimiento' && (
-        <Estado icono="👨‍🍳" titulo="¡Pedido confirmado!" texto="Pago aprobado. Le avisamos al comercio para que lo acepte…" tono={color.exito50} />
+        <Estado icono="checkmark" titulo="¡Pedido confirmado!" texto="Pago aprobado. Le avisamos al comercio para que lo acepte…" tono={color.exito50} tinta={color.exito500} />
       )}
 
       {pantalla === 'cancelado' && pedido && (
         <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>
-          <View style={[s.iconoGrande, { backgroundColor: color.peligro50 }]}>
-            <Text style={{ fontSize: 36 }}>✕</Text>
-          </View>
+          <IconoEnCirculo nombre="close" fondo={color.peligro50} tinta={color.peligro500} tamano={76} />
           <Text style={texto.tituloLg}>Pedido cancelado</Text>
           <Text style={[texto.cuerpo, { textAlign: 'center' }]}>{textoMotivo(pedido.motivo_cancelacion)}</Text>
           <Boton texto="Volver a los comercios" alTocar={alVolver} estilo={{ alignSelf: 'stretch', marginTop: espacio.sm }} />
         </Tarjeta>
       )}
-    </ScrollView>
+    </Pantalla>
   );
 }
 
@@ -826,12 +870,10 @@ function Progreso({ paso }: { paso: number }) {
   );
 }
 
-function Estado({ icono, titulo, texto: detalle, tono }: { icono: string; titulo: string; texto: string; tono: string }) {
+function Estado({ icono, titulo, texto: detalle, tono, tinta }: { icono: NombreIcono; titulo: string; texto: string; tono: string; tinta: string }) {
   return (
     <Tarjeta estilo={{ alignItems: 'center', paddingVertical: espacio.xxxl }}>
-      <View style={[s.iconoGrande, { backgroundColor: tono }]}>
-        <Text style={{ fontSize: 36 }}>{icono}</Text>
-      </View>
+      <IconoEnCirculo nombre={icono} fondo={tono} tinta={tinta} tamano={76} />
       <Text style={[texto.tituloLg, { textAlign: 'center' }]}>{titulo}</Text>
       <Text style={[texto.cuerpo, { textAlign: 'center', maxWidth: 320 }]}>{detalle}</Text>
     </Tarjeta>
@@ -889,7 +931,7 @@ function Pagar({
   }
 
   if (resultado?.estado === 'APROBADO') {
-    return <Estado icono="✅" titulo="Pago aprobado" texto="Confirmando el pedido con la cocina…" tono={color.exito50} />;
+    return <Estado icono="checkmark" titulo="Pago aprobado" texto="Confirmando el pedido con la cocina…" tono={color.exito50} tinta={color.exito500} />;
   }
 
   return (
@@ -897,7 +939,7 @@ function Pagar({
       <Tarjeta>
         <View style={e.entre}>
           <Text style={texto.tituloMd}>Paga tu pedido</Text>
-          {minutos !== null && <Insignia texto={`⏱ ${minutos} min para pagar`} tono={minutos <= 3 ? 'peligro' : 'aviso'} />}
+          {minutos !== null && <Insignia texto={`${minutos} min para pagar`} tono={minutos <= 3 ? 'peligro' : 'aviso'} />}
         </View>
         <Text style={texto.pequeno}>Tus productos ya están reservados. Si no pagas a tiempo, vuelven al menú.</Text>
         <View style={[e.entre, s.totalFila]}>
@@ -937,7 +979,10 @@ function Pagar({
       {error && <Mensaje texto={error} />}
       <Boton texto={enviando ? 'Procesando…' : `Pagar ${formatearPrecio(pedido.total_centavos)}`} alTocar={pagar} deshabilitado={enviando} />
       <Boton texto="Cancelar pedido" alTocar={cancelar} deshabilitado={enviando} variante="fantasma" />
-      <Text style={[texto.pequeno, { textAlign: 'center' }]}>🔒 La app nunca ve el número de tu tarjeta: la pasarela le da un token.</Text>
+      <View style={[e.fila, { gap: espacio.sm, justifyContent: 'center' }]}>
+        <Icono nombre="lock-closed" tamano={14} tinta={color.tinta500} />
+        <Text style={[texto.pequeno, { flexShrink: 1 }]}>La app nunca ve el número de tu tarjeta: la pasarela le da un token.</Text>
+      </View>
     </View>
   );
 }
@@ -955,19 +1000,30 @@ function useMinutosRestantes(venceEn: string): number | null {
 
 export const useApi = (sesion: ManejoDeSesion | string) => useMemo(() => crearApi(sesion), [sesion]);
 
+/** Alto de la foto del comercio, sin contar la barra de estado. */
+const ALTO_PORTADA = 180;
+
 const s = StyleSheet.create({
-  avatar: { width: 40, height: 40, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center' },
+  buscador: { flexDirection: 'row', alignItems: 'center', gap: espacio.sm, backgroundColor: color.blanco, borderRadius: radio.full, borderWidth: 1, borderColor: color.tinta200, paddingHorizontal: espacio.lg, minHeight: 50, ...sombra.sm },
+  buscadorTexto: { flex: 1, fontSize: 16, color: color.tinta900, paddingVertical: espacio.md },
+  enCurso: { flexDirection: 'row', alignItems: 'center', gap: espacio.md, backgroundColor: color.tinta900, borderRadius: radio.lg, padding: espacio.lg, ...sombra.md },
+  enCursoSobre: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '600' },
+  velo: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(21,23,28,0.45)' },
+  cuerpoMenu: { paddingHorizontal: espacio.lg, gap: espacio.lg, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  cabeceraCompacta: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: color.blanco, borderBottomWidth: 1, borderBottomColor: color.tinta200 },
+  cabeceraCompactaFila: { flexDirection: 'row', alignItems: 'center', gap: espacio.md, minHeight: 60, paddingHorizontal: espacio.lg, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  avatar: { width: 44, height: 44, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center' },
   avatarTexto: { fontWeight: '800', color: color.tinta900 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: espacio.md, backgroundColor: color.tinta900, borderRadius: radio.lg, padding: espacio.xl, overflow: 'hidden' },
   bannerTitulo: { color: color.blanco, fontSize: 18, fontWeight: '800' },
   bannerTexto: { color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 18 },
   esqueleto: { height: 200, borderRadius: radio.lg, backgroundColor: color.tinta100 },
   comercio: { backgroundColor: color.blanco, borderRadius: radio.lg, overflow: 'hidden', borderWidth: 1, borderColor: color.tinta200, ...sombra.sm },
-  portada: { height: 128, alignItems: 'center', justifyContent: 'center' },
+  portada: { height: 150, alignItems: 'center', justifyContent: 'center' },
   iconoCirculo: { width: 44, height: 44, borderRadius: radio.full, backgroundColor: color.marca50, alignItems: 'center', justifyContent: 'center' },
-  cabeceraMenu: { height: 180, alignItems: 'center', justifyContent: 'center' },
+  cabeceraMenu: { alignItems: 'center', justifyContent: 'center' },
   insigniaPortada: { position: 'absolute', left: espacio.md, top: espacio.md },
-  volverFlotante: { position: 'absolute', top: espacio.lg, left: espacio.lg, zIndex: 1 },
+  volverFlotante: { position: 'absolute', left: espacio.lg, zIndex: 1 },
   tarjetaComercio: {
     backgroundColor: color.blanco,
     borderRadius: radio.lg,
@@ -991,20 +1047,8 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.tinta200,
   },
-  agregar: { width: 40, height: 40, borderRadius: radio.full, backgroundColor: color.marca500, alignItems: 'center', justifyContent: 'center', ...sombra.sm },
-  agregarTexto: { color: color.blanco, fontSize: 24, fontWeight: '700', lineHeight: 26 },
+  agregar: { width: 44, height: 44, borderRadius: radio.full, backgroundColor: color.marca500, alignItems: 'center', justifyContent: 'center', ...sombra.sm },
   contador: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.tinta100, borderRadius: radio.full, padding: 4 },
-  barraInferior: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: espacio.lg,
-    backgroundColor: color.blanco,
-    borderTopLeftRadius: radio.xl,
-    borderTopRightRadius: radio.xl,
-    ...sombra.lg,
-  },
   botonCarrito: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1013,9 +1057,6 @@ const s = StyleSheet.create({
     borderRadius: radio.md,
     paddingVertical: 14,
     paddingHorizontal: espacio.lg,
-    maxWidth: 528,
-    width: '100%',
-    alignSelf: 'center',
   },
   contadorCarrito: { minWidth: 28, height: 28, borderRadius: radio.full, backgroundColor: color.blanco, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   botonCarritoTexto: { color: color.blanco, fontWeight: '800', fontSize: 16, flex: 1 },
@@ -1035,7 +1076,6 @@ const s = StyleSheet.create({
   totalFila: { borderTopWidth: 1, borderTopColor: color.tinta200, paddingTop: espacio.md },
   marcaTarjeta: { width: 48, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   marcaTarjetaTexto: { color: color.blanco, fontWeight: '900', fontSize: 11, fontStyle: 'italic', letterSpacing: 0.5 },
-  iconoGrande: { width: 76, height: 76, borderRadius: radio.full, alignItems: 'center', justifyContent: 'center', marginBottom: espacio.sm },
   progreso: { flexDirection: 'row', backgroundColor: color.blanco, borderRadius: radio.lg, paddingVertical: espacio.lg, borderWidth: 1, borderColor: color.tinta200 },
   progresoLinea: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', justifyContent: 'center' },
   tramo: { flex: 1, height: 3, borderRadius: 2 },

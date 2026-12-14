@@ -24,7 +24,7 @@ export default function Mapa({ datos }: { datos: DatosMapa }) {
       source={{ html, baseUrl: 'https://localhost/' }}
       originWhitelist={['*']}
       onLoadEnd={() => vista.current?.injectJavaScript(`window.actualizar(${JSON.stringify(ultimo.current)}); true;`)}
-      style={{ flex: 1, borderRadius: 14 }}
+      style={{ flex: 1 }}
     />
   );
 }

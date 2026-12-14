@@ -67,3 +67,9 @@ export function juntarPaginas(actuales: Pedido[], nuevos: Pedido[]): Pedido[] {
   const vistos = new Set(actuales.map((p) => p.id));
   return [...actuales, ...nuevos.filter((p) => !vistos.has(p.id))];
 }
+
+/** Un pedido terminado ya no se sigue: solo se puede repetir o calificar. */
+export const terminado = (p: Pedido) => p.estado === 'ENTREGADO' || p.estado === 'CANCELADO';
+
+/** El pedido que se muestra arriba en el inicio: el más nuevo sin terminar (la lista viene del más nuevo al más viejo). */
+export const pedidoEnCurso = (pedidos: Pedido[]): Pedido | null => pedidos.find((p) => !terminado(p)) ?? null;

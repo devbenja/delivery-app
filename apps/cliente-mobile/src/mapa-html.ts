@@ -25,6 +25,7 @@ export function mapaHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
 <link rel="stylesheet" href="${MAPLIBRE}/maplibre-gl.css" integrity="${SRI_CSS}" crossorigin="anonymous" />
 <style>html,body,#mapa{margin:0;height:100%;width:100%;background:#e5e7eb}
+.maplibregl-ctrl-top-right{top:16%}
 .marca{font-size:28px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}</style>
 <script type="importmap">${importMap}</script>
 </head>
@@ -59,7 +60,10 @@ export function mapaHtml(): string {
     },
     center: [-86.2514, 12.1364], // Managua
     zoom: 13,
+    attributionControl: false,
   });
+  // Arriba y no abajo: la hoja del pedido taparía el crédito a OpenStreetMap, que es obligatorio.
+  mapa.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
 
   function marca(texto, titulo) {
     const el = document.createElement('div');
@@ -71,6 +75,9 @@ export function mapaHtml(): string {
   const casa = marca('🏠', 'Entrega');
   const moto = marca('🛵', 'Repartidor');
   let encuadrado = false;
+  // La app dibuja encima una hoja abajo y los botones arriba: se encuadra en lo que queda a la vista.
+  const alto = document.getElementById('mapa').clientHeight;
+  const margenes = { top: Math.round(alto * 0.16), bottom: Math.round(alto * 0.42), left: 50, right: 50 };
 
   function dibujar(datos) {
     if (!datos || !datos.entrega) return;
@@ -84,9 +91,9 @@ export function mapaHtml(): string {
         const b = new maplibregl.LngLatBounds();
         b.extend([datos.entrega.lng, datos.entrega.lat]);
         b.extend([datos.repartidor.lng, datos.repartidor.lat]);
-        mapa.fitBounds(b, { padding: 60, maxZoom: 16, duration: 0 });
+        mapa.fitBounds(b, { padding: margenes, maxZoom: 16, duration: 0 });
       } else {
-        mapa.jumpTo({ center: [datos.entrega.lng, datos.entrega.lat], zoom: 15 });
+        mapa.jumpTo({ center: [datos.entrega.lng, datos.entrega.lat], zoom: 15, padding: margenes });
       }
     }
   }

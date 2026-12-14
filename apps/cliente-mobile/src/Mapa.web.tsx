@@ -16,6 +16,6 @@ export default function Mapa({ datos }: { datos: DatosMapa }) {
     title: 'Mapa del pedido',
     // Al terminar de cargar, se le manda el último dato (los anteriores pudieron llegar antes de tiempo).
     onLoad: () => marco.current?.contentWindow?.postMessage({ tipo: 'actualizar-mapa', datos }, '*'),
-    style: { border: 0, width: '100%', height: '100%', borderRadius: 14 },
+    style: { border: 0, width: '100%', height: '100%' },
   });
 }

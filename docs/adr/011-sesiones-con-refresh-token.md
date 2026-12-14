@@ -59,7 +59,7 @@ Desde la Fase 2, el login entregaba un solo JWT válido por **1 hora**. Eso ten�
 
 - **Manejador de sesión:** el panel y las dos apps tienen uno (`crearManejoDeSesion`). Renueva **antes** de que venza el access token (30 s de margen), y también al recibir un 401: renueva y repite la llamada una vez. Si renovar responde 401, vuelve al login con "Tu sesión venció".
 - **"Salir":** avisa al servidor y nunca bloquea. Sin red, la sesión igual se olvida en el dispositivo.
-- **"Cerrar sesión en todos los dispositivos":** está en el menú de la cuenta del panel y al final de la pantalla principal de cada app.
+- **"Cerrar sesión en todos los dispositivos":** está en el menú de la cuenta del panel y en la pestaña Cuenta de cada app.
 - **WebSocket de seguimiento:** el de la app del cliente pide un token vigente en cada conexión, así que una reconexión a los 20 minutos usa un token renovado.
 - **Dónde vive la sesión:** en el panel, en `sessionStorage` (una por pestaña, así dos pestañas no compiten por el mismo refresh token). En las apps vive en memoria.
 

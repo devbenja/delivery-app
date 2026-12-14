@@ -1,10 +1,10 @@
 # 🛵 App del Repartidor (Expo)
 
-App de React Native (Expo) para repartidores: con el interruptor **Conectado** manda su posición cada 5 s a
+App de React Native (Expo) para repartidores: con el botón **Conectarme** manda su posición cada 5 s a
 `PUT /api/repartidores/me/ubicacion`, consulta su pedido asignado y lo marca como entregado.
 
-- **GPS real** con `expo-location` (pide permiso al activar "Conectado").
-- **Ubicación simulada** para probar sin GPS: una moto que arranca cerca del centro de Managua y avanza 150 m por vuelta, primero al comercio (si cargó su ubicación) y después a la entrega.
+- **GPS real** con `expo-location` (pide permiso al tocar "Conectarme").
+- **Ubicación simulada** (pestaña Cuenta) para probar sin GPS: una moto que arranca cerca del centro de Managua y avanza 150 m por vuelta, primero al comercio (si cargó su ubicación) y después a la entrega.
 - **Avisos al celular** (Fase 19, `docs/adr/015-notificaciones-push.md`):
   - avisa "te tocó un pedido", "pasa a retirarlo" y "te quitamos el pedido", aunque la app esté cerrada;
   - el celular se registra al entrar y se da de baja al salir;

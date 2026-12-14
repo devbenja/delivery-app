@@ -69,6 +69,22 @@ Los montos usan números tabulares (`tabular-nums`) para que las columnas queden
 | Tarjeta | Fondo blanco, borde `tinta-200`, radio `lg`, sombra `sm` |
 | Ficha de producto | Cuadrado con fondo de color suave y un emoji según el nombre (`visual.ts`). No hay fotos todavía. |
 
+## Pantallas en el celular
+
+Android dibuja la app de borde a borde: la hora y la batería quedan encima de ella, y los botones del sistema también. Ninguna pantalla empieza en `y = 0`; todas usan las piezas de `src/pantalla.tsx` (idéntico en las dos apps, con un test que avisa si se separan):
+
+| Pieza | Para qué |
+| :--- | :--- |
+| `Raiz` | Una sola vez, alrededor de la app: mide los márgenes del sistema y hace lugar al teclado |
+| `Pantalla` | Cabecera fija con título y volver, contenido que se desliza y un `pie` con la acción principal |
+| `BarraDePestanas` | Navegación principal, al alcance del pulgar (hasta 4 pestañas) |
+| `Grupo` y `Opcion` | Listas de ajustes, como las del teléfono |
+| `useAtras` | El botón "atrás" de Android: vuelve a la pantalla anterior en vez de cerrar la app |
+
+- **Íconos:** Ionicons, con `Icono`. Los emojis quedan para la comida (cuando no hay foto) y los saludos.
+- **Tamaño táctil:** 44 como mínimo en todo lo que se toca.
+- **Cuenta aparte:** cerrar sesión y los ajustes viven en la pestaña Cuenta, lejos de los botones de comprar o entregar.
+
 ## Accesibilidad
 
 - Contraste: el texto normal va en `tinta-700` o más oscuro sobre blanco.
