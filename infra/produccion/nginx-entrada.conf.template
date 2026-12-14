@@ -10,6 +10,12 @@ server {
     server_name _;
     server_tokens off;
 
+    # nginx busca la IP de un nombre fijo una sola vez, al arrancar: si se recrea el contenedor del gateway, le
+    # seguiría hablando a la IP vieja (502). Con el DNS de Docker y una variable, vuelve a preguntar cada 10 s.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $gateway "http://gateway:3000";
+    set $minio "http://minio:9000";
+
     # Las URLs prefirmadas se firman con el host de URL_PUBLICA: MinIO tiene que recibir ESE host,
     # aunque un túnel o proxy delante cambie el Host original. Se saca de la URL (sin esquema ni ruta).
     set $publica "${URL_PUBLICA}";
@@ -19,7 +25,7 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://gateway:3000;
+        proxy_pass $gateway;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -31,7 +37,7 @@ server {
     }
 
     location /${S3_BUCKET}/ {
-        proxy_pass http://minio:9000;
+        proxy_pass $minio;
         proxy_http_version 1.1;
         proxy_set_header Host $host_publico;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

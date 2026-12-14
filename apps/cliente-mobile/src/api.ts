@@ -67,6 +67,19 @@ export async function login(email: string, password: string, base = API_URL): Pr
   return aSesion((await res.json()) as RespuestaSesion);
 }
 
+/** Lo que pide el formulario "Crear cuenta". */
+export interface DatosRegistro {
+  nombre: string;
+  email: string;
+  password: string;
+}
+
+/** (Fase 25) Crea una cuenta de cliente. No abre la sesión: para eso está `login`. */
+export async function registrar({ nombre, email, password }: DatosRegistro, base = API_URL): Promise<void> {
+  const res = await postJson(`${base}/auth/registro`, { nombre: nombre.trim(), email: email.trim(), password, rol: 'CLIENTE' });
+  if (!res.ok) throw await errorDe(res);
+}
+
 /** Margen: el access token se renueva un poco antes de vencer, para no gastar una llamada en un 401. */
 const MARGEN_MS = 30_000;
 
@@ -135,6 +148,22 @@ export interface Direccion {
   referencia?: string;
   lat: number;
   lng: number;
+}
+
+/** (Fase 25) Lo que se manda para guardar o corregir una dirección de la libreta. */
+export interface DireccionNueva extends Direccion {
+  nombre: string;
+}
+
+/** (Fase 25) Una dirección de la libreta (usuarios v0.5.0). La predeterminada es a donde va el próximo pedido. */
+export interface DireccionGuardada {
+  id: string;
+  nombre: string;
+  calle: string;
+  referencia: string | null;
+  lat: number;
+  lng: number;
+  predeterminada: boolean;
 }
 
 export interface CrearPedido {
@@ -271,6 +300,12 @@ export function crearApi(sesion: ManejoDeSesion | string, base = API_URL) {
   return {
     /** Cierra todas las sesiones del cliente, en todos sus dispositivos (usuarios v0.3.0). */
     cerrarTodasLasSesiones: () => pedir<void>('/usuarios/me/sesiones', { method: 'DELETE' }),
+    // La libreta de direcciones (Fase 25).
+    direcciones: async () => (await pedir<{ direcciones: DireccionGuardada[] }>('/usuarios/me/direcciones')).direcciones,
+    guardarDireccion: (d: DireccionNueva) => pedir<DireccionGuardada>('/usuarios/me/direcciones', { method: 'POST', body: d }),
+    cambiarDireccion: (direccionId: string, d: DireccionNueva) => pedir<DireccionGuardada>(`/usuarios/me/direcciones/${id(direccionId)}`, { method: 'PUT', body: d }),
+    elegirDireccion: (direccionId: string) => pedir<void>(`/usuarios/me/direcciones/${id(direccionId)}/predeterminada`, { method: 'PUT' }),
+    borrarDireccion: (direccionId: string) => pedir<void>(`/usuarios/me/direcciones/${id(direccionId)}`, { method: 'DELETE' }),
     // Avisos al celular (Fase 19, src/push.ts).
     registrarDispositivo: (token: string, plataforma: 'ios' | 'android') => pedir<void>('/notificaciones/dispositivos', { method: 'POST', body: { token, plataforma } }),
     darDeBajaDispositivo: (token: string) => pedir<void>(`/notificaciones/dispositivos/${encodeURIComponent(token)}`, { method: 'DELETE' }),

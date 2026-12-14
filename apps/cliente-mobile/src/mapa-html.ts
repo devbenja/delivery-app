@@ -13,7 +13,22 @@ const MAPLIBRE = 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist';
 const SRI_JS = 'sha384-WjYP49XXainFWgjVvmNPQTymOSyf+IjkeoWzDZrDDU6YMJBCcKfn6nwpRILu29/I';
 const SRI_CSS = 'sha384-S+OnE5M4U3Qc2nR0RgljGrVs06xqfRg8L7uFk/pOF5+sRuSDG4oKkqKZmFrx7w09';
 
-export function mapaHtml(): string {
+/** La página de un mapa: carga MapLibre y las calles, y deja `mapa` listo para el `script` de cada uso. */
+export function paginaDeMapa({
+  estilo,
+  cuerpo = '',
+  centro,
+  zoom,
+  creditos,
+  script,
+}: {
+  estilo: string;
+  cuerpo?: string;
+  centro: Punto;
+  zoom: number;
+  creditos: 'top-right' | 'bottom-right';
+  script: string;
+}): string {
   const importMap = JSON.stringify({
     imports: { 'maplibre-gl': `${MAPLIBRE}/maplibre-gl.mjs` },
     integrity: { [`${MAPLIBRE}/maplibre-gl.mjs`]: SRI_JS },
@@ -25,12 +40,12 @@ export function mapaHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
 <link rel="stylesheet" href="${MAPLIBRE}/maplibre-gl.css" integrity="${SRI_CSS}" crossorigin="anonymous" />
 <style>html,body,#mapa{margin:0;height:100%;width:100%;background:#e5e7eb}
-.maplibregl-ctrl-top-right{top:16%}
-.marca{font-size:28px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}</style>
+${estilo}</style>
 <script type="importmap">${importMap}</script>
 </head>
 <body>
 <div id="mapa"></div>
+${cuerpo}
 <script>
   // Hasta que el mapa cargue, se guarda el último dato recibido.
   window.__pendiente = null;
@@ -58,13 +73,27 @@ export function mapaHtml(): string {
       },
       layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
     },
-    center: [-86.2514, 12.1364], // Managua
-    zoom: 13,
+    center: [${centro.lng}, ${centro.lat}],
+    zoom: ${zoom},
     attributionControl: false,
   });
-  // Arriba y no abajo: la hoja del pedido taparía el crédito a OpenStreetMap, que es obligatorio.
-  mapa.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
+  // El crédito a OpenStreetMap es obligatorio: va donde la app no lo tape.
+  mapa.addControl(new maplibregl.AttributionControl({ compact: true }), '${creditos}');
+${script}
+</script>
+</body>
+</html>`;
+}
 
+/** El mapa del seguimiento: la casa y la moto. */
+export function mapaHtml(): string {
+  return paginaDeMapa({
+    estilo: `.maplibregl-ctrl-top-right{top:16%}
+.marca{font-size:28px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4))}`,
+    centro: { lat: 12.1364, lng: -86.2514 }, // Managua
+    zoom: 13,
+    creditos: 'top-right', // abajo lo taparía la hoja del pedido
+    script: `
   function marca(texto, titulo) {
     const el = document.createElement('div');
     el.className = 'marca';
@@ -102,8 +131,6 @@ export function mapaHtml(): string {
     window.actualizar = dibujar;
     dibujar(window.__pendiente);
     document.body.dataset.listo = 'si';
+  });`,
   });
-</script>
-</body>
-</html>`;
 }

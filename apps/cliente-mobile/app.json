@@ -29,6 +29,12 @@
         {
           "color": "#FF5A1F"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Antojo usa tu ubicación para marcar en el mapa tu dirección de entrega."
+        }
       ]
     ]
   }

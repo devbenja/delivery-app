@@ -80,6 +80,8 @@ Por eso un nginx `entrada` hace de recepcionista:
 
 Las URLs prefirmadas se firman con el host de `URL_PUBLICA`. Si un túnel cambia el `Host`, nginx igual le entrega a MinIO el host con que se firmó.
 
+Ese nginx y los de los paneles le preguntan al DNS de Docker cada 10 segundos dónde está el gateway (`resolver`). Sin eso, recrear solo el contenedor del gateway cambiaba su IP y todo respondía 502 hasta reiniciar nginx (pasó en la Fase 25).
+
 ### 3.6 La IP real del cliente detrás de nginx
 
 El gateway limita los intentos de login por IP (Fase 15). Detrás de nginx, todas las conexiones llegan desde la IP de nginx, así que **todos los usuarios compartirían el mismo contador**: diez intentos fallidos de cualquiera bloquearían a todo el mundo.

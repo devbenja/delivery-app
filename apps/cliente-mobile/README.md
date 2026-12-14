@@ -18,7 +18,11 @@ POST /api/pedidos/{id}/cancelar        → antes de pagar; el stock vuelve al me
 - **Fotos** (`src/fotos.ts`, Fase 18): la foto del local (de `GET /api/comercios/fotos`) en la lista y en la cabecera del menú, y la de cada producto en el menú, el carrito y la búsqueda. Miniatura en las listas, grande en las portadas. Si no hay foto **o no carga**, se ve el emoji (`ImagenConRespaldo` en `src/ui.tsx`).
 - **Carrito** (`src/carrito.ts`): lógica pura e inmutable; no deja pasar del stock ni de 99 unidades por producto. Los precios igual los verifica el catálogo al reservar.
 - **Pago** (`src/pedido-flujo.ts`, `IntentoDePago`): una Idempotency-Key por intento. Si no llega respuesta y se toca "Pagar" de nuevo, se manda la misma clave y no se cobra dos veces; con otra tarjeta, otra clave. Una tarjeta rechazada **no** cancela el pedido: se puede probar otra.
-- **Entrega**: por ahora se elige uno de los barrios de Managua de `BARRIOS_MANAGUA` y una referencia opcional.
+- **Crear cuenta** (`src/Acceso.tsx`, `src/registro.ts`, Fase 25): nombre, email y contraseña; al terminar entra sola. Siempre con rol `CLIENTE`.
+- **Entrega** (`src/DireccionesPantalla.tsx`, Fase 25, `docs/adr/020-direcciones-del-cliente.md`):
+  - El cliente guarda hasta 10 direcciones. La última que eligió es a donde va el próximo pedido; se cambia desde el inicio, la Cuenta o el carrito.
+  - El punto se marca moviendo el mapa por debajo de un pin fijo (`src/MapaElegir.tsx`), o con el GPS. El permiso de ubicación se pide solo al tocar **Usar mi ubicación**.
+  - El pedido se lleva una **copia** (`aDireccionDeEntrega`): corregir o borrar una dirección no cambia los pedidos ya hechos.
 - **Cupón** (`src/cupon.ts`, Fase 22, `docs/adr/018-cupones.md`):
   - "¿Tienes un cupón?" en el carrito lo revisa con `POST /api/cupones/validar` y muestra el descuento en el resumen. El descuento sale de los productos; el envío se paga entero.
   - Si el carrito cambia, se vuelve a revisar.

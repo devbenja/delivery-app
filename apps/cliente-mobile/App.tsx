@@ -1,12 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { crearApi, crearManejoDeSesion, ErrorApi, login, SesionVencida, urlSeguimiento, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
+import { crearApi, crearManejoDeSesion, SesionVencida, urlSeguimiento, type ManejoDeSesion, type Pedido, type Sesion } from './src/api';
+import { Acceso } from './src/Acceso';
 import { Inicio, Menu, PedidoEnCurso, useApi } from './src/Compra';
 import { Avisos } from './src/Avisos';
 import { CalificarPedido, DejarPropina } from './src/CalificarPantalla';
 import { puedeCalificar, PLAZO_CALIFICAR_MS, textoPromedio } from './src/calificar';
 import { Cuenta } from './src/Cuenta';
+import { Direcciones, useLibreta } from './src/DireccionesPantalla';
 import { MisPedidos } from './src/MisPedidos';
 import { atras, pestanaDe, type ClavePestana, type Vista } from './src/navegacion';
 import { BarraDePestanas, BotonIcono, Icono, IconoEnCirculo, Raiz, useAtras, useMargenes, type NombreIcono, type Pestana } from './src/pantalla';
@@ -18,7 +20,7 @@ import { useAvisos } from './src/push-expo';
 import { conPosicion, momentoDelPedido, type ClaveMomento } from './src/seguimiento-estado';
 import { seguirPedido, type EstadoSeguimiento, type SeguimientoInicial } from './src/seguimiento-socket';
 import { color, espacio, numeros, radio, sombra, texto } from './src/tema';
-import { Boton, Campo, e, Insignia, Mensaje } from './src/ui';
+import { e, Insignia, Mensaje } from './src/ui';
 
 const PESTANAS: Pestana<ClavePestana>[] = [
   { clave: 'inicio', texto: 'Inicio', icono: 'home-outline', iconoActivo: 'home' },
@@ -44,7 +46,7 @@ export default function App() {
     <Raiz fondo={sesion ? color.fondo : color.marca500}>
       <StatusBar style={sesion ? 'dark' : 'light'} />
       {!sesion || !manejo ? (
-        <Login
+        <Acceso
           aviso={aviso}
           alEntrar={(s) => {
             setAviso(null);
@@ -66,63 +68,6 @@ export default function App() {
         />
       )}
     </Raiz>
-  );
-}
-
-function Login({ aviso, alEntrar }: { aviso: string | null; alEntrar: (s: Sesion) => void }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-
-  async function entrar() {
-    setEnviando(true);
-    setError(null);
-    try {
-      const s = await login(email.trim(), password);
-      if (s.usuario.rol !== 'CLIENTE') setError('Esta app es para clientes.');
-      else alEntrar(s);
-    } catch (err) {
-      if (err instanceof ErrorApi && err.status === 401) setError('Email o contraseña incorrectos.');
-      else if (err instanceof ErrorApi && err.status === 429) setError('Demasiados intentos. Espera un minuto.');
-      else setError('No se pudo conectar con el servidor.');
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  const mensaje = error ?? aviso;
-  const margen = useMargenes();
-  return (
-    <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" bounces={false}>
-      <View style={[l.hero, { paddingTop: margen.top + espacio.xl }]}>
-        <Text style={l.emojis} aria-hidden>
-          🍕 🫔 🥤 🍔
-        </Text>
-        <Text style={l.logo}>antojo</Text>
-        <Text style={l.lema}>Lo que se te antoja, en la puerta de tu casa.</Text>
-      </View>
-      <View style={l.hoja}>
-        <View style={[l.formulario, { paddingBottom: margen.bottom + espacio.xxxl }]}>
-          <View style={{ gap: 4, marginBottom: espacio.sm }}>
-            <Text style={texto.tituloLg}>Bienvenido 👋</Text>
-            <Text style={texto.cuerpo}>Entra para pedir en Managua.</Text>
-          </View>
-          <Campo
-            etiqueta="Email"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            placeholder="tu@correo.com"
-            accessibilityLabel="Email"
-          />
-          <Campo etiqueta="Contraseña" value={password} onChangeText={setPassword} secureTextEntry accessibilityLabel="Contraseña" onSubmitEditing={entrar} />
-          {mensaje && <Mensaje texto={mensaje} />}
-          <Boton texto={enviando ? 'Entrando…' : 'Entrar'} alTocar={entrar} deshabilitado={enviando} estilo={{ marginTop: espacio.sm }} />
-        </View>
-      </View>
-    </ScrollView>
   );
 }
 
@@ -155,6 +100,7 @@ function Cliente({
       .then(() => api.cerrarTodasLasSesiones())
       .then(alCerradas)
       .catch((err) => err instanceof SesionVencida && alVencer());
+  const libreta = useLibreta(api, alVencer);
   const anterior = atras(vista);
   const volver = () => irA(anterior ?? { tipo: 'inicio' });
   useAtras(anterior ? volver : null);
@@ -166,13 +112,17 @@ function Cliente({
           <Inicio
             usuario={sesion.usuario}
             api={api}
+            libreta={libreta}
+            alDirecciones={() => irA({ tipo: 'direcciones' })}
             alElegirComercio={(comercio, destacado) => irA({ tipo: 'menu', comercio, destacado })}
             alSeguir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })}
             alCuenta={() => irA({ tipo: 'cuenta' })}
           />
         );
       case 'cuenta':
-        return <Cuenta usuario={sesion.usuario} alAvisos={() => irA({ tipo: 'avisos' })} alSalir={salir} alCerrarTodas={cerrarTodas} />;
+        return <Cuenta usuario={sesion.usuario} alDirecciones={() => irA({ tipo: 'direcciones', desde: 'cuenta' })} alAvisos={() => irA({ tipo: 'avisos' })} alSalir={salir} alCerrarTodas={cerrarTodas} />;
+      case 'direcciones':
+        return <Direcciones libreta={libreta} alVolver={volver} alListo={volver} />;
       case 'avisos':
         return <Avisos api={api} estado={avisos} alVolver={volver} alVencer={alVencer} />;
       case 'mis-pedidos':
@@ -186,7 +136,7 @@ function Cliente({
           />
         );
       case 'menu':
-        return <Menu usuario={sesion.usuario} api={api} comercio={vista.comercio} repetir={vista.repetir} destacado={vista.destacado} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={volver} alVencer={alVencer} />;
+        return <Menu usuario={sesion.usuario} api={api} libreta={libreta} comercio={vista.comercio} repetir={vista.repetir} destacado={vista.destacado} alPedir={(pedidoId) => irA({ tipo: 'pedido', pedidoId })} alVolver={volver} alVencer={alVencer} />;
       case 'pedido':
         return <PedidoEnCurso api={api} pedidoId={vista.pedidoId} alConfirmado={() => irA({ tipo: 'seguimiento', pedidoId: vista.pedidoId, desde: vista.desde })} alVolver={volver} alVencer={alVencer} />;
       case 'seguimiento':
@@ -348,6 +298,7 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
               <View style={{ flex: 1 }}>
                 <Text style={texto.micro}>Entrega en</Text>
                 <Text style={[texto.cuerpo, { color: color.tinta900, fontWeight: '600' }]}>{foto.entrega.calle}</Text>
+                {foto.entrega.referencia && <Text style={texto.pequeno}>{foto.entrega.referencia}</Text>}
               </View>
             </View>
             {foto.repartidor && foto.estado !== 'ENTREGADO' && (
@@ -375,15 +326,6 @@ function Seguimiento({ manejo, pedidoId, alVolver, alVencer }: { manejo: ManejoD
     </View>
   );
 }
-
-const l = StyleSheet.create({
-  hero: { backgroundColor: color.marca500, paddingBottom: 52, paddingHorizontal: espacio.xxl, alignItems: 'center', gap: espacio.sm },
-  emojis: { fontSize: 34, letterSpacing: 6, marginBottom: espacio.sm },
-  logo: { color: color.blanco, fontSize: 52, fontWeight: '900', letterSpacing: -2 },
-  lema: { color: 'rgba(255,255,255,0.9)', fontSize: 16, fontWeight: '500', textAlign: 'center' },
-  hoja: { flex: 1, backgroundColor: color.fondo, borderTopLeftRadius: radio.xl + 8, borderTopRightRadius: radio.xl + 8, marginTop: -28, paddingTop: espacio.xxl },
-  formulario: { gap: espacio.lg, paddingHorizontal: espacio.xxl, maxWidth: 440, width: '100%', alignSelf: 'center' },
-});
 
 const sg = StyleSheet.create({
   velo: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: 'rgba(255,255,255,0.85)' },

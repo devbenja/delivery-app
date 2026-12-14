@@ -7,12 +7,13 @@ export type ClavePestana = 'inicio' | 'mis-pedidos' | 'cuenta';
 type Desde = { desde?: 'mis-pedidos' };
 
 /**
- * Las tres pestañas, los avisos, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la
+ * Las tres pestañas, los avisos, la libreta de direcciones, el menú de un comercio (quizás repitiendo un pedido), un pedido mientras corre la
  * saga, o el mapa.
  */
 export type Vista =
   | { tipo: ClavePestana }
   | { tipo: 'avisos' }
+  | { tipo: 'direcciones'; desde?: 'cuenta' }
   | ({ tipo: 'menu'; comercio: Comercio; repetir?: Pedido; destacado?: string } & Desde)
   | ({ tipo: 'pedido'; pedidoId: string } & Desde)
   | ({ tipo: 'seguimiento'; pedidoId: string } & Desde);

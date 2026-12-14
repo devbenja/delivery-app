@@ -5,7 +5,7 @@ import { Grupo, Opcion, Pantalla } from './pantalla';
 import { color, espacio, radio, texto } from './tema';
 import { iniciales, tonoDe } from './visual';
 
-export function Cuenta({ usuario, alAvisos, alSalir, alCerrarTodas }: { usuario: Usuario; alAvisos: () => void; alSalir: () => void; alCerrarTodas: () => void }) {
+export function Cuenta({ usuario, alDirecciones, alAvisos, alSalir, alCerrarTodas }: { usuario: Usuario; alDirecciones: () => void; alAvisos: () => void; alSalir: () => void; alCerrarTodas: () => void }) {
   return (
     <Pantalla titulo="Mi cuenta" conPestanas>
       <View style={c.perfil}>
@@ -21,7 +21,8 @@ export function Cuenta({ usuario, alAvisos, alSalir, alCerrarTodas }: { usuario:
       </View>
 
       <Grupo titulo="Preferencias">
-        <Opcion primera icono="notifications-outline" titulo="Avisos" detalle="Qué cambios de tu pedido suenan en el celular" alTocar={alAvisos} />
+        <Opcion primera icono="location-outline" titulo="Mis direcciones" detalle="Casa, trabajo y cómo llegar" alTocar={alDirecciones} />
+        <Opcion icono="notifications-outline" titulo="Avisos" detalle="Qué cambios de tu pedido suenan en el celular" alTocar={alAvisos} />
       </Grupo>
 
       <Grupo titulo="Sesión">

@@ -1,12 +1,13 @@
 openapi: 3.1.0
 info:
   title: Servicio de Usuarios
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST del microservicio `usuarios` (Fase 2): registro, login y consulta del usuario autenticado.
     Desde v0.2.0 también publica el directorio de comercios (`GET /comercios`), que usa la app del cliente.
     Desde v0.3.0 (Fase 15) las sesiones se renuevan con un refresh token y se pueden cerrar desde el servidor.
     Desde v0.4.0 (Fase 16) el panel de administración lista las cuentas por rol (`GET /usuarios`, solo `ADMIN`).
+    Desde v0.5.0 (Fase 25) el cliente guarda sus direcciones de entrega (`/usuarios/me/direcciones`).
 
     ## Administradores (v0.4.0)
 
@@ -53,6 +54,17 @@ info:
     - Cerrar una sesión impide renovarla. Un `access_token` ya emitido sigue valiendo hasta que vence (como
       máximo 15 minutos): por eso dura poco.
 
+    ## Direcciones (v0.5.0, docs/adr/020-direcciones-del-cliente.md)
+
+    Es la **libreta de direcciones** del cliente. El pedido no la referencia: lleva su propia **copia**
+    (`direccion_entrega` en `pedidos.openapi.yaml`), como el sobre de una carta. Cambiar o borrar una dirección
+    nunca altera un pedido ya hecho.
+
+    - Solo el rol `CLIENTE` tiene libreta, y cada uno ve solo la suya (una ajena responde 404).
+    - Hasta **10** direcciones por cliente.
+    - Si hay al menos una, **exactamente una** es la `predeterminada`: a dónde va el próximo pedido. La primera lo es
+      sola; al borrar la predeterminada, pasa a serlo la más nueva de las que quedan.
+
 servers:
   - url: http://localhost:3002
     description: Desarrollo local
@@ -60,6 +72,7 @@ servers:
 tags:
   - name: auth
   - name: usuarios
+  - name: direcciones
   - name: comercios
 
 paths:
@@ -204,6 +217,125 @@ paths:
         '401':
           $ref: '#/components/responses/NoAutenticado'
 
+  /usuarios/me/direcciones:
+    get:
+      operationId: listarDirecciones
+      summary: Mis direcciones de entrega (v0.5.0)
+      description: La predeterminada primero; las demás, de la más nueva a la más vieja.
+      tags: [direcciones]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: La libreta (vacía si todavía no guardó ninguna)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListaDirecciones'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloClientes'
+    post:
+      operationId: guardarDireccion
+      summary: Guardar una dirección nueva (v0.5.0)
+      description: Queda como predeterminada, porque quien agrega una dirección la quiere usar ahora.
+      tags: [direcciones]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DireccionRequest'
+      responses:
+        '201':
+          description: Guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DireccionGuardada'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloClientes'
+        '409':
+          description: Ya tiene 10 direcciones guardadas
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problema'
+
+  /usuarios/me/direcciones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DireccionId'
+    put:
+      operationId: cambiarDireccion
+      summary: Corregir una dirección (v0.5.0)
+      description: Reemplaza todos sus datos. No cambia cuál es la predeterminada ni los pedidos ya hechos.
+      tags: [direcciones]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DireccionRequest'
+      responses:
+        '200':
+          description: Corregida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DireccionGuardada'
+        '400':
+          $ref: '#/components/responses/ErrorValidacion'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloClientes'
+        '404':
+          $ref: '#/components/responses/DireccionNoEncontrada'
+    delete:
+      operationId: borrarDireccion
+      summary: Borrar una dirección (v0.5.0)
+      tags: [direcciones]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Borrada
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloClientes'
+        '404':
+          $ref: '#/components/responses/DireccionNoEncontrada'
+
+  /usuarios/me/direcciones/{id}/predeterminada:
+    parameters:
+      - $ref: '#/components/parameters/DireccionId'
+    put:
+      operationId: elegirDireccion
+      summary: Entregar en esta dirección (v0.5.0)
+      description: La marca como predeterminada y desmarca la anterior, todo o nada. Es idempotente.
+      tags: [direcciones]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Es la predeterminada
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SoloClientes'
+        '404':
+          $ref: '#/components/responses/DireccionNoEncontrada'
+
   /usuarios:
     get:
       operationId: listarUsuarios
@@ -270,7 +402,84 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  parameters:
+    DireccionId:
+      name: id
+      in: path
+      required: true
+      description: Un id que no es un UUID responde 404, igual que uno que no existe.
+      schema:
+        type: string
+        format: uuid
+
   schemas:
+    DireccionRequest:
+      type: object
+      additionalProperties: false
+      required: [nombre, calle, lat, lng]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '\S'
+          description: Cómo la llama el cliente.
+          example: Casa
+        calle:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '\S'
+          description: Barrio, calle o residencial. Viaja como `direccion_entrega.calle` en el pedido.
+          example: Altamira, Managua
+        referencia:
+          type: string
+          maxLength: 200
+          description: Cómo llegar, como se dice en Managua. La ve el repartidor.
+          example: Del semáforo, 2 cuadras al lago, portón verde
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+          example: 12.1205
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+          example: -86.256
+
+    DireccionGuardada:
+      type: object
+      additionalProperties: false
+      required: [id, nombre, calle, referencia, lat, lng, predeterminada]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        calle:
+          type: string
+        referencia:
+          type: [string, 'null']
+        lat:
+          type: number
+        lng:
+          type: number
+        predeterminada:
+          type: boolean
+
+    ListaDirecciones:
+      type: object
+      additionalProperties: false
+      required: [direcciones]
+      properties:
+        direcciones:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/DireccionGuardada'
+
     Rol:
       type: string
       enum: [CLIENTE, COMERCIO, REPARTIDOR, ADMIN]
@@ -466,6 +675,18 @@ components:
                 example: debe tener al menos 8 caracteres
 
   responses:
+    SoloClientes:
+      description: El token es válido, pero solo el rol `CLIENTE` tiene direcciones
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
+    DireccionNoEncontrada:
+      description: No existe, o es de otro cliente (no se revela cuál de las dos)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problema'
     ErrorValidacion:
       description: El cuerpo no cumple el contrato
       content:

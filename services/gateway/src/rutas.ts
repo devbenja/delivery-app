@@ -30,6 +30,30 @@ export const RUTAS: Ruta[] = [
   { metodo: 'POST', patron: /^\/api\/auth\/logout$/, servicio: 'usuarios', destino: () => '/auth/logout', acceso: 'publica' },
   { metodo: 'GET', patron: /^\/api\/usuarios\/me$/, servicio: 'usuarios', destino: () => '/usuarios/me', acceso: TODOS },
   { metodo: 'DELETE', patron: /^\/api\/usuarios\/me\/sesiones$/, servicio: 'usuarios', destino: () => '/usuarios/me/sesiones', acceso: TODOS },
+  // La libreta de direcciones (Fase 25): de quién es cada una lo decide usuarios (ajena → 404).
+  { metodo: 'GET', patron: /^\/api\/usuarios\/me\/direcciones$/, servicio: 'usuarios', destino: () => '/usuarios/me/direcciones', acceso: ['CLIENTE'] },
+  { metodo: 'POST', patron: /^\/api\/usuarios\/me\/direcciones$/, servicio: 'usuarios', destino: () => '/usuarios/me/direcciones', acceso: ['CLIENTE'] },
+  {
+    metodo: 'PUT',
+    patron: /^\/api\/usuarios\/me\/direcciones\/([A-Za-z0-9-]+)$/,
+    servicio: 'usuarios',
+    destino: (m) => `/usuarios/me/direcciones/${m[1]}`,
+    acceso: ['CLIENTE'],
+  },
+  {
+    metodo: 'DELETE',
+    patron: /^\/api\/usuarios\/me\/direcciones\/([A-Za-z0-9-]+)$/,
+    servicio: 'usuarios',
+    destino: (m) => `/usuarios/me/direcciones/${m[1]}`,
+    acceso: ['CLIENTE'],
+  },
+  {
+    metodo: 'PUT',
+    patron: /^\/api\/usuarios\/me\/direcciones\/([A-Za-z0-9-]+)\/predeterminada$/,
+    servicio: 'usuarios',
+    destino: (m) => `/usuarios/me/direcciones/${m[1]}/predeterminada`,
+    acceso: ['CLIENTE'],
+  },
   // Panel de administración (Fase 16): las llaves del edificio. Estas rutas solo abren con la llave ADMIN
   // (y cada servicio lo vuelve a comprobar). El query string (?rol=...&limite=...) viaja tal cual.
   { metodo: 'GET', patron: /^\/api\/usuarios$/, servicio: 'usuarios', destino: () => '/usuarios', acceso: ['ADMIN'] },

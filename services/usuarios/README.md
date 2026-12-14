@@ -21,6 +21,7 @@ GET  /usuarios/me   ──► JwtAuthGuard verifica firma + vencimiento + emisor
 - **Sin pistas para atacantes:** el login responde el mismo `401` exista o no el email, y tarda lo mismo: si el email no existe, se verifica contra un hash ficticio.
 - Nadie puede registrarse como `ADMIN`. Los administradores se crean con un comando local (`admin:crear`, Fase 16), que nunca convierte una cuenta existente.
 - `GET /usuarios?rol=&limite=` lista las cuentas, solo para `ADMIN` (el directorio del panel de administración).
+- `/usuarios/me/direcciones` es la libreta de direcciones del cliente (Fase 25, [ADR-020](../../docs/adr/020-direcciones-del-cliente.md)). Los pedidos no la consultan: llevan su propia copia.
 
 ## Comandos (desde esta carpeta)
 

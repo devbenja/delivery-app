@@ -29,6 +29,12 @@ describe('publicación con EAS', () => {
   });
 });
 
+it('pide la ubicación explicando para qué, y solo con la app abierta', () => {
+  const [, opciones] = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === 'expo-location');
+  expect(opciones.locationWhenInUsePermission).toMatch(/dirección/);
+  expect(opciones.isAndroidBackgroundLocationEnabled).not.toBe(true);
+});
+
 describe('APK de prueba en la red local (docs/guia-despliegue.md)', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const configurar = require('../app.config.js') as (c: { config: Record<string, unknown> }) => { plugins: unknown[] };

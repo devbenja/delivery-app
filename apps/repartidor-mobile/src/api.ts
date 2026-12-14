@@ -15,7 +15,7 @@ export interface Asignacion {
   /** `true` cuando el comercio lo marcó listo: recién ahí se puede retirar. */
   listo_para_retirar: boolean;
   retiro: Punto | null;
-  entrega: Punto & { calle: string };
+  entrega: Punto & { calle: string; referencia?: string };
 }
 
 export interface Usuario {

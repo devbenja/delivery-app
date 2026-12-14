@@ -1,5 +1,5 @@
 // Qué pantalla mostrar según el estado del pedido (la saga) y los textos para el cliente.
-import { BARRIOS_MANAGUA, formatearPrecio, IntentoDePago, nuevaClave, pantallaDelPedido, pasoDelPedido, PASOS_DEL_PEDIDO, textoMotivo, textoRechazo, TARJETAS_DE_PRUEBA } from '../src/pedido-flujo';
+import { formatearPrecio, IntentoDePago, nuevaClave, pantallaDelPedido, pasoDelPedido, PASOS_DEL_PEDIDO, textoMotivo, textoRechazo, TARJETAS_DE_PRUEBA } from '../src/pedido-flujo';
 
 describe('flujo del pedido', () => {
   it('cada estado de la saga lleva a su pantalla', () => {
@@ -31,14 +31,7 @@ describe('flujo del pedido', () => {
     expect(formatearPrecio(145050)).toBe('C$1,450.50');
   });
 
-  it('los barrios de entrega son de Managua y las tarjetas cumplen el patrón del contrato', () => {
-    expect(BARRIOS_MANAGUA.length).toBeGreaterThanOrEqual(3);
-    for (const b of BARRIOS_MANAGUA) {
-      expect(b.lat).toBeGreaterThan(12.0);
-      expect(b.lat).toBeLessThan(12.25);
-      expect(b.lng).toBeGreaterThan(-86.4);
-      expect(b.lng).toBeLessThan(-86.1);
-    }
+  it('las tarjetas cumplen el patrón del contrato', () => {
     for (const t of TARJETAS_DE_PRUEBA) expect(t.token).toMatch(/^tok_[a-z0-9_]{3,60}$/);
     expect(TARJETAS_DE_PRUEBA.some((t) => t.token === 'tok_fondos_insuficientes')).toBe(true);
   });

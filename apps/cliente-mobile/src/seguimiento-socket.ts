@@ -19,7 +19,7 @@ export interface SeguimientoInicial {
   /** contracts/events/seguimiento.asyncapi.yaml v0.2.0: EN_CAMINO (ya lo retiró) y CANCELADO se suman en la Fase 11. */
   estado: 'BUSCANDO_REPARTIDOR' | 'ASIGNADO' | 'EN_CAMINO' | 'ENTREGADO' | 'CANCELADO';
   repartidor: PosicionRepartidor | null;
-  entrega: Punto & { calle: string };
+  entrega: Punto & { calle: string; referencia?: string };
   eta: { distancia_m: number; duracion_s: number; fuente: 'OSRM' | 'ESTIMADA' } | null;
   /** (despacho v0.6.0) El promedio de estrellas del repartidor asignado; null si no hay o nadie lo calificó. */
   calificacion_repartidor?: { promedio: number; cantidad: number } | null;

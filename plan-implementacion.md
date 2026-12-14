@@ -444,6 +444,22 @@
 
 ---
 
+### Fase 25 — Registro y direcciones del cliente
+
+**Objetivo:** Que cualquier persona pueda crear su cuenta en la app y pedir a su propia puerta, no a un punto fijo.
+
+- [x] Concepto explicado: *¿Por qué el pedido copia la dirección, como el sobre de una carta, en vez de apuntar a la libreta?*
+- [x] Contrato de la libreta de direcciones (`/usuarios/me/direcciones`) y [ADR-020](docs/adr/020-direcciones-del-cliente.md).
+- [x] Crear cuenta desde la app del cliente.
+- [x] Elegir el punto exacto con el GPS o moviendo el mapa, con una referencia escrita.
+- [x] Guardar varias direcciones y elegir a cuál va cada pedido.
+- [x] La referencia le llega al repartidor.
+
+> **¿Qué aprenderás en esta fase?**
+> La diferencia entre guardar una copia y guardar una referencia, y cómo hacer que la base de datos garantice una regla ("una sola predeterminada").
+
+---
+
 ## 5. Criterio de Avance
 
 Avanzamos de fase cuando:

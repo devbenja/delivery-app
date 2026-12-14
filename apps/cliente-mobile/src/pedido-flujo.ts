@@ -59,15 +59,6 @@ const cordobas = new Intl.NumberFormat('es-NI', { style: 'currency', currency: '
 /** 145050 → "C$1,450.50" (los montos viajan en centavos). */
 export const formatearPrecio = (centavos: number): string => cordobas.format(centavos / 100);
 
-/** Puntos de entrega de la v1: barrios de Managua (todavía no hay buscador de direcciones). */
-export const BARRIOS_MANAGUA = [
-  { calle: 'Centro de Managua', lat: 12.1364, lng: -86.2514 },
-  { calle: 'Altamira, Managua', lat: 12.1205, lng: -86.256 },
-  { calle: 'Bolonia, Managua', lat: 12.142, lng: -86.274 },
-  { calle: 'Los Robles, Managua', lat: 12.1153, lng: -86.2615 },
-  { calle: 'Villa Fontana, Managua', lat: 12.1035, lng: -86.2705 },
-] as const;
-
 /**
  * Tarjetas de la pasarela simulada (services/pagos). En producción la pasarela entrega el token
  * a cambio de la tarjeta: la app nunca ve ni manda el número.

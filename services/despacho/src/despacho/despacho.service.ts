@@ -5,12 +5,20 @@ import { RedisService } from '../redis/redis.service';
 import { CLAVE_OUTBOX, eventoParaOutbox, OutboxRedis } from './outbox-redis';
 import { Eta, Punto, RuteoService } from './ruteo.service';
 
+/** A dónde va el pedido. `referencia` (v0.7.0): cómo llegar, escrito por el cliente; falta si no escribió nada. */
+export interface Destino {
+  calle: string;
+  referencia?: string;
+  lat: number;
+  lng: number;
+}
+
 /** Lo que despacho necesita de un `pedido.confirmado.v1` (contracts/events/pedidos.asyncapi.yaml). */
 export interface PedidoNuevo {
   pedido_id: string;
   cliente_id: string;
   comercio_id: string;
-  direccion_entrega: { calle: string; lat: number; lng: number };
+  direccion_entrega: Destino;
   creado_en: string;
 }
 
@@ -34,7 +42,7 @@ export interface Seguimiento {
   pedido_id: string;
   estado: Estado;
   repartidor: Posicion | null;
-  entrega: { calle: string; lat: number; lng: number };
+  entrega: Destino;
   eta: Eta | null;
   /** (v0.6.0) El promedio del repartidor asignado; null si no hay o nadie lo calificó. */
   calificacion_repartidor: PromedioEstrellas | null;
@@ -44,6 +52,13 @@ export interface PromedioEstrellas {
   promedio: number;
   cantidad: number;
 }
+
+const destinoDe = (pedido: Record<string, string>): Destino => ({
+  calle: pedido.calle ?? '',
+  ...(pedido.referencia && { referencia: pedido.referencia }),
+  lat: Number(pedido.entrega_lat ?? 0),
+  lng: Number(pedido.entrega_lng ?? 0),
+});
 
 // Las claves de Redis. Todo lo de despacho empieza con "despacho:".
 const GEO_REPARTIDORES = 'despacho:repartidores:geo'; // GEO: dónde está cada repartidor
@@ -261,6 +276,7 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
       'entrega_lng', p.direccion_entrega.lng,
       'creado_en', p.creado_en,
     ];
+    if (p.direccion_entrega.referencia) campos.push('referencia', p.direccion_entrega.referencia);
     if (retiro.lat) campos.push('retiro_lat', retiro.lat, 'retiro_lng', retiro.lng);
 
     const nuevo = await this.r.eval(LUA_REGISTRAR, 2, clavePedido(p.pedido_id), PENDIENTES, Date.parse(p.creado_en), ...campos);
@@ -413,7 +429,7 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
         estado: pedido.estado,
         listo_para_retirar: pedido.listo === '1',
         retiro: pedido.retiro_lat ? { lat: Number(pedido.retiro_lat), lng: Number(pedido.retiro_lng) } : null,
-        entrega: { calle: pedido.calle, lat: Number(pedido.entrega_lat), lng: Number(pedido.entrega_lng) },
+        entrega: destinoDe(pedido),
       },
     };
   }
@@ -448,7 +464,7 @@ export class DespachoService implements OnApplicationBootstrap, OnModuleDestroy 
 
     const estado = pedido.estado as Estado;
     // Una lápida (cancelado antes de llegar) no tiene dirección: solo la ve un ADMIN, y sin datos de entrega.
-    const entrega = { calle: pedido.calle ?? '', lat: Number(pedido.entrega_lat ?? 0), lng: Number(pedido.entrega_lng ?? 0) };
+    const entrega = destinoDe(pedido);
     const repartidor = pedido.repartidor_id ? await this.posicion(pedido.repartidor_id) : null;
     const enViaje = estado === 'ASIGNADO' || estado === 'EN_CAMINO';
     const eta = enViaje && repartidor ? await this.ruteo.eta(repartidor, entrega) : null;

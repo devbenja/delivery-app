@@ -9,9 +9,10 @@ import { cotizacionVigente, estadoDeApertura, type Apertura, type Semana } from 
 import { carritoParaRepetir, etiquetaEstado, pedidoEnCurso, resumenDeItems } from './mis-pedidos';
 import { codigoValido, cuponParaElCarrito, normalizarCodigo, totalConDescuento, type CuponAplicado } from './cupon';
 import { textoPromedio } from './calificar';
+import { aDireccionDeEntrega } from './direcciones';
+import { Direcciones, type Libreta } from './DireccionesPantalla';
 import { agregar, cantidadDe, carritoVacio, itemsDelPedido, quitar, totalCentavos, unidades, type Carrito, type ProductoMenu } from './carrito';
 import {
-  BARRIOS_MANAGUA,
   formatearPrecio,
   IntentoDePago,
   pantallaDelPedido,
@@ -46,12 +47,17 @@ const normalizar = (t: string) =>
 export function Inicio({
   usuario,
   api,
+  libreta,
+  alDirecciones,
   alElegirComercio,
   alSeguir,
   alCuenta,
 }: {
   usuario: Usuario;
   api: Api;
+  /** (Fase 25) A dónde va el próximo pedido. */
+  libreta: Libreta;
+  alDirecciones: () => void;
   /** `productoId`: el producto que se eligió en la búsqueda (Fase 17), para mostrarlo arriba del menú. */
   alElegirComercio: (c: Comercio, productoId?: string) => void;
   alSeguir: (pedidoId: string) => void;
@@ -136,15 +142,16 @@ export function Inicio({
     <Pantalla
       conPestanas
       cabecera={
-        <View style={[e.fila, { gap: espacio.sm }]}>
+        <Pressable onPress={alDirecciones} accessibilityRole="button" aria-label="Cambiar la dirección de entrega" style={({ pressed }) => [e.fila, { gap: espacio.sm, minHeight: 44 }, pressed && { opacity: 0.6 }]}>
           <Icono nombre="location" tamano={24} tinta={color.marca500} />
           <View style={{ flex: 1 }}>
             <Text style={texto.micro}>Entregar en</Text>
             <Text style={[texto.tituloMd, { fontSize: 16 }]} numberOfLines={1}>
-              Managua, Nicaragua
+              {libreta.elegida ? `${libreta.elegida.nombre} · ${libreta.elegida.calle}` : libreta.lista ? 'Agrega tu dirección' : 'Managua, Nicaragua'}
             </Text>
           </View>
-        </View>
+          <Icono nombre="chevron-down" tamano={18} tinta={color.tinta500} />
+        </Pressable>
       }
       derecha={
         <Pressable onPress={alCuenta} accessibilityRole="button" aria-label="Mi cuenta" style={({ pressed }) => [s.avatar, { backgroundColor: tonoDe(usuario.nombre) }, pressed && { opacity: 0.7 }]}>
@@ -308,6 +315,7 @@ function EnCurso({ pedido, comercio, alTocar }: { pedido: Pedido; comercio?: str
 export function Menu({
   usuario,
   api,
+  libreta,
   comercio,
   repetir,
   destacado,
@@ -317,6 +325,7 @@ export function Menu({
 }: {
   usuario: Usuario;
   api: Api;
+  libreta: Libreta;
   comercio: Comercio;
   /** "Volver a pedir" (Fase 13): el carrito arranca con lo de este pedido, ajustado al menú de hoy. */
   repetir?: Pedido;
@@ -328,9 +337,8 @@ export function Menu({
 }) {
   const [productos, setProductos] = useState<ProductoMenu[] | null>(null);
   const [carrito, setCarrito] = useState(() => carritoVacio(comercio.id));
-  const [paso, setPaso] = useState<'menu' | 'carrito'>('menu');
-  const [barrio, setBarrio] = useState(0);
-  const [referencia, setReferencia] = useState('');
+  const [paso, setPaso] = useState<'menu' | 'carrito' | 'direcciones'>('menu');
+  const destino = libreta.elegida;
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -345,8 +353,8 @@ export function Menu({
   const margen = useMargenes();
   /** Al bajar por el menú, la foto se va y aparece una cabecera fija con el nombre: el menú nunca pasa por debajo de la hora. */
   const [compacta, setCompacta] = useState(false);
-  // En el carrito, el "atrás" de Android vuelve al menú, no al inicio.
-  useAtras(paso === 'carrito' ? () => setPaso('menu') : null);
+  // En el carrito, el "atrás" de Android vuelve al menú, no al inicio; y desde las direcciones, al carrito.
+  useAtras(paso === 'menu' ? null : () => setPaso(paso === 'direcciones' ? 'carrito' : 'menu'));
 
   useEffect(() => {
     api
@@ -355,22 +363,20 @@ export function Menu({
       .catch(() => setApertura(undefined));
   }, [api, comercio.id]);
 
-  /** Pide la cotización del envío al barrio elegido. Despacho la firma; vence en 10 minutos. */
-  async function cotizar(): Promise<CotizacionEnvio> {
-    const { lat, lng } = BARRIOS_MANAGUA[barrio];
-    const c = await api.cotizarEnvio(comercio.id, { lat, lng });
+  /** Pide la cotización del envío a la dirección elegida. Despacho la firma; vence en 10 minutos. */
+  async function cotizar(a: { lat: number; lng: number }): Promise<CotizacionEnvio> {
+    const c = await api.cotizarEnvio(comercio.id, { lat: a.lat, lng: a.lng });
     setCotizacion({ estado: 'lista', c });
     return c;
   }
 
-  // Cada vez que se abre el carrito o se cambia de barrio, se vuelve a cotizar.
+  // Cada vez que se abre el carrito o se cambia de dirección, se vuelve a cotizar.
   useEffect(() => {
-    if (paso !== 'carrito') return;
+    if (paso !== 'carrito' || !destino) return;
     let vigente = true;
     setCotizacion({ estado: 'cargando' });
-    const { lat, lng } = BARRIOS_MANAGUA[barrio];
     api
-      .cotizarEnvio(comercio.id, { lat, lng })
+      .cotizarEnvio(comercio.id, { lat: destino.lat, lng: destino.lng })
       .then((c) => vigente && setCotizacion({ estado: 'lista', c }))
       .catch((err) => {
         if (!vigente) return;
@@ -380,7 +386,7 @@ export function Menu({
     return () => {
       vigente = false;
     };
-  }, [api, comercio.id, paso, barrio]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, comercio.id, paso, destino?.lat, destino?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api
@@ -433,29 +439,29 @@ export function Menu({
   }, [subtotalActual]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function pedir() {
+    if (!destino) return setPaso('direcciones');
     setEnviando(true);
     setError(null);
-    const { calle, lat, lng } = BARRIOS_MANAGUA[barrio];
     const crear = (c: CotizacionEnvio) =>
       api.crearPedido({
         cliente_id: usuario.id,
         comercio_id: comercio.id,
         moneda: carrito.lineas[0].producto.moneda,
         items: itemsDelPedido(carrito),
-        direccion_entrega: { calle, lat, lng, ...(referencia.trim() ? { referencia: referencia.trim() } : {}) },
+        direccion_entrega: aDireccionDeEntrega(destino),
         cotizacion_envio: c.cotizacion,
         ...(cuponVigente ? { codigo_cupon: cuponVigente.codigo } : {}),
       });
     try {
       // Una cotización vieja (más de ~10 min con el carrito abierto) se renueva antes de mandar el pedido.
-      const actual = cotizacion.estado === 'lista' && cotizacionVigente(cotizacion.c) ? cotizacion.c : await cotizar();
+      const actual = cotizacion.estado === 'lista' && cotizacionVigente(cotizacion.c) ? cotizacion.c : await cotizar(destino);
       let pedido: Pedido;
       try {
         pedido = await crear(actual);
       } catch (err) {
         // Venció justo en el camino: se pide otra y se reintenta una sola vez.
         if (!(err instanceof ErrorApi && err.titulo === 'Cotización vencida')) throw err;
-        pedido = await crear(await cotizar());
+        pedido = await crear(await cotizar(destino));
       }
       alPedir(pedido.id);
     } catch (err) {
@@ -475,11 +481,13 @@ export function Menu({
   const sumar = (p: ProductoMenu) => setCarrito((c) => agregar(c, p));
   const restar = (p: ProductoMenu) => setCarrito((c) => quitar(c, p.id));
   const total = formatearPrecio(totalCentavos(carrito));
-  const envio = cotizacion.estado === 'lista' ? cotizacion.c : null;
+  const envio = destino && cotizacion.estado === 'lista' ? cotizacion.c : null;
   const cuponVigente = cuponParaElCarrito(cupon, subtotalActual);
   const totalConEnvio = formatearPrecio(totalConDescuento(subtotalActual, cuponVigente?.descuento_centavos ?? 0, envio?.costo_envio_centavos ?? 0));
   const cerrado = apertura?.abierto === false;
   const lista = separarDestacado(productos ?? [], destacado);
+
+  if (paso === 'direcciones') return <Direcciones libreta={libreta} alVolver={() => setPaso('carrito')} alListo={() => setPaso('carrito')} />;
 
   if (paso === 'carrito') {
     return (
@@ -490,9 +498,9 @@ export function Menu({
         etiquetaVolver="Volver al menú"
         pie={
           <Boton
-            texto={enviando ? 'Enviando…' : cerrado ? 'Cerrado ahora' : envio ? `Hacer pedido · ${totalConEnvio}` : 'Calculando el envío…'}
+            texto={enviando ? 'Enviando…' : cerrado ? 'Cerrado ahora' : !destino ? 'Elige la dirección' : envio ? `Hacer pedido · ${totalConEnvio}` : 'Calculando el envío…'}
             alTocar={pedir}
-            deshabilitado={enviando || cerrado || !envio}
+            deshabilitado={enviando || cerrado || (destino !== null && !envio)}
           />
         }
       >
@@ -513,32 +521,19 @@ export function Menu({
         </Tarjeta>
 
         <Text style={texto.tituloMd}>¿A dónde lo llevamos?</Text>
-        <View style={{ gap: espacio.sm }}>
-          {BARRIOS_MANAGUA.map((b, i) => {
-            const activo = i === barrio;
-            return (
-              <Pressable
-                key={b.calle}
-                onPress={() => setBarrio(i)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: activo }}
-                style={[s.opcion, activo && s.opcionActiva]}
-              >
-                <Icono nombre={activo ? 'location' : 'location-outline'} tamano={20} tinta={activo ? color.marca500 : color.tinta500} />
-                <Text style={[texto.cuerpo, { flex: 1, color: color.tinta900, fontWeight: activo ? '700' : '500' }]}>{b.calle}</Text>
-                <View style={[s.radio, activo && s.radioActivo]} />
-              </Pressable>
-            );
-          })}
-        </View>
-        <Campo
-          etiqueta="Referencia para el repartidor"
-          value={referencia}
-          onChangeText={setReferencia}
-          maxLength={200}
-          placeholder="ej. del semáforo, 2 c. al lago"
-          accessibilityLabel="Referencia"
-        />
+        <Pressable
+          onPress={() => setPaso('direcciones')}
+          accessibilityRole="button"
+          aria-label={destino ? `Entregar en ${destino.nombre}, ${destino.calle}. Cambiar` : 'Agregar una dirección'}
+          style={({ pressed }) => [s.opcion, !destino && s.opcionActiva, pressed && { opacity: 0.75 }]}
+        >
+          <Icono nombre={destino ? 'location' : 'add-circle'} tamano={24} tinta={color.marca500} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[texto.cuerpo, { color: color.tinta900, fontWeight: '700' }]}>{destino ? `${destino.nombre} · ${destino.calle}` : 'Agrega tu dirección'}</Text>
+            <Text style={texto.pequeno}>{destino ? (destino.referencia ?? 'Sin indicaciones para llegar') : 'Marca tu puerta en el mapa'}</Text>
+          </View>
+          {destino ? <Text style={{ color: color.marca700, fontWeight: '700' }}>Cambiar</Text> : <Icono nombre="chevron-forward" tamano={18} tinta={color.tinta500} />}
+        </Pressable>
 
         <Tarjeta>
           <Text style={texto.micro}>¿Tienes un cupón?</Text>
@@ -587,13 +582,13 @@ export function Menu({
           )}
           <View style={e.entre}>
             <Text style={texto.cuerpo}>Envío{envio ? ` · ${(envio.distancia_m / 1000).toFixed(1)} km` : ''}</Text>
-            <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>
+            <Text style={[texto.cuerpo, numeros]}>{envio ? formatearPrecio(envio.costo_envio_centavos) : destino && cotizacion.estado === 'cargando' ? 'Calculando…' : '—'}</Text>
           </View>
           <View style={[e.entre, s.totalFila]}>
             <Text style={texto.tituloMd}>Total</Text>
             <Text style={[texto.tituloMd, numeros]}>{envio ? totalConEnvio : '…'}</Text>
           </View>
-          {cotizacion.estado === 'error' && <Mensaje texto={cotizacion.mensaje} />}
+          {destino && cotizacion.estado === 'error' && <Mensaje texto={cotizacion.mensaje} />}
           <Text style={texto.pequeno}>
             El envío se calcula por la distancia de ruta y se respeta por 10 minutos. Pagas con tarjeta en el siguiente paso, cuando el comercio confirme que tiene todo.
           </Text>

@@ -30,8 +30,27 @@ model Usuario {
   creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
   actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamptz(3)
   sesiones      Sesion[]
+  direcciones   Direccion[]
 
   @@map("usuarios")
+}
+
+/// La libreta de direcciones del cliente (Fase 25). Los pedidos guardan su propia copia.
+model Direccion {
+  id             String   @id @db.Uuid
+  usuarioId      String   @map("usuario_id") @db.Uuid
+  usuario        Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  nombre         String // "Casa", "Trabajo"
+  calle          String
+  referencia     String?
+  lat            Float
+  lng            Float
+  /// Una sola por cliente: lo garantiza un índice único parcial que está en la migración (Prisma no los declara).
+  predeterminada Boolean  @default(false)
+  creadaEn       DateTime @default(dbgenerated("clock_timestamp()")) @map("creada_en") @db.Timestamptz(6)
+
+  @@index([usuarioId])
+  @@map("direcciones")
 }
 
 /// Por qué se cerró una sesión (Fase 15).

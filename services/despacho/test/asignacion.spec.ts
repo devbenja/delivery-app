@@ -69,6 +69,21 @@ describe('asignación de pedidos', () => {
     expect(s.entrega).toEqual({ calle: 'Av. Corrientes 1234', ...OBELISCO });
   });
 
+  it('la referencia del cliente le llega al repartidor y al seguimiento (contrato v0.7.0)', async () => {
+    const repartidor = randomUUID();
+    await ubicar(repartidor, A_300_M);
+    const evento = eventoPedidoConfirmado(OBELISCO);
+    Object.assign(evento.payload.direccion_entrega, { referencia: 'Del semáforo, 2 c. al lago' });
+
+    await publicar(rabbit.canal, evento);
+
+    const s = await esperarEstado(evento.payload.pedido_id, 'ASIGNADO');
+    expect(contrato.validar('Seguimiento', s)).toEqual({ ok: true });
+    expect(s.entrega.referencia).toBe('Del semáforo, 2 c. al lago');
+    const asignacion = await miAsignacion(repartidor).expect(200);
+    expect(asignacion.body.pedido.entrega).toMatchObject({ referencia: 'Del semáforo, 2 c. al lago' });
+  });
+
   it('la asignación queda en el log JSON con el número de guía del evento (docs/adr/005)', async () => {
     const traceId = '89abcdef0123456789abcdef01234567';
     await ubicar(randomUUID(), A_300_M);

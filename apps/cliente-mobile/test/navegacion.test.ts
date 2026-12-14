@@ -20,6 +20,12 @@ describe('atras (la flecha de la app y el botón de Android)', () => {
     expect(atras({ tipo: 'avisos' })).toEqual({ tipo: 'cuenta' });
   });
 
+  it('las direcciones vuelven a donde se abrieron: el inicio o la cuenta', () => {
+    expect(atras({ tipo: 'direcciones' })).toEqual({ tipo: 'inicio' });
+    expect(atras({ tipo: 'direcciones', desde: 'cuenta' })).toEqual({ tipo: 'cuenta' });
+    expect(pestanaDe({ tipo: 'direcciones' })).toBeNull();
+  });
+
   it('un pedido vuelve a "Mis pedidos" si se abrió desde ahí; si no, al inicio', () => {
     expect(atras({ tipo: 'pedido', pedidoId: 'p1', desde: 'mis-pedidos' })).toEqual({ tipo: 'mis-pedidos' });
     expect(atras({ tipo: 'seguimiento', pedidoId: 'p1', desde: 'mis-pedidos' })).toEqual({ tipo: 'mis-pedidos' });

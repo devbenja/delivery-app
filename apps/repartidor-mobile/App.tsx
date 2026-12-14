@@ -319,7 +319,7 @@ function Panel({
                     punto={asignacion.retiro}
                   />
                   <View style={[s.conector, haciaEntrega && { backgroundColor: color.exito500 }]} />
-                  <Parada numero={2} titulo="Entregar al cliente" detalle={asignacion.entrega.calle} activa={haciaEntrega} punto={asignacion.entrega} />
+                  <Parada numero={2} titulo="Entregar al cliente" detalle={asignacion.entrega.calle} indicaciones={asignacion.entrega.referencia} activa={haciaEntrega} punto={asignacion.entrega} />
                 </View>
 
                 {etapa?.aviso && <Mensaje texto={etapa.aviso} tono="aviso" />}
@@ -364,6 +364,7 @@ function Parada({
   numero,
   titulo,
   detalle,
+  indicaciones,
   hecha,
   activa,
   punto,
@@ -371,6 +372,8 @@ function Parada({
   numero: number;
   titulo: string;
   detalle: string;
+  /** (Fase 25) Cómo llegar, escrito por el cliente. */
+  indicaciones?: string;
   hecha?: boolean;
   activa?: boolean;
   /** Para abrir la ruta en la app de mapas; solo se ofrece en la parada que toca. */
@@ -384,6 +387,7 @@ function Parada({
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[texto.cuerpo, { fontWeight: '700', color: hecha ? color.tinta500 : color.tinta900 }]}>{titulo}</Text>
         <Text style={texto.pequeno}>{detalle}</Text>
+        {indicaciones && <Text style={[texto.cuerpo, { color: color.tinta900 }]}>“{indicaciones}”</Text>}
         {activa && punto && (
           <Pressable
             onPress={() => void Linking.openURL(enlaceDeRuta(punto)).catch(() => undefined)}

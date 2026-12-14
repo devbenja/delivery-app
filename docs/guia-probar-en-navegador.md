@@ -59,7 +59,7 @@ Se puede correr las veces que quieras: reutiliza lo que ya existe.
 1. **Panel del comercio** (5173): entra con la cuenta de la fritanga y ve el menú con precios en C$.
 2. **App del repartidor** (8081): entra con Mateo, activa **Ubicación simulada** en la pestaña **Cuenta** y luego toca **Conectarme** en **Entregas**. Queda esperando cerca de Metrocentro.
 3. **App del cliente** (8082): entra con Ana y haz un pedido de punta a punta:
-   1. Toca la fritanga, suma platos con **+** y elige el barrio de entrega (Centro, Altamira, Bolonia, Los Robles o Villa Fontana).
+   1. Toca la fritanga, suma platos con **+** abre el carrito y toca **Agrega tu dirección**: mueve el mapa hasta el punto, confírmalo y guárdala.
    2. **Pedir**: verás "Reservando tus productos…" mientras el catálogo aparta el stock (es el primer paso de la saga).
    3. **Paga** con una tarjeta de prueba. Si eliges una sin fondos, el pedido **no** se cancela: los productos siguen reservados y puedes probar otra tarjeta o tocar **Cancelar pedido** (el stock vuelve al menú).
    4. Con el pago aprobado, el pedido pasa a **CONFIRMADO**: recién ahí suena el panel del comercio y despacho busca repartidor. La app pasa sola al mapa de Managua con la moto en vivo.
@@ -255,6 +255,19 @@ Para que suene un celular de verdad hace falta una *development build* de la app
    ```
 
    Falla con `cupones_usos_check`.
+
+## 12. Crear una cuenta y guardar direcciones
+
+1. En la app del cliente (http://localhost:8082) toca **Crea tu cuenta**. Al terminar ya estás adentro, sin volver a escribir la contraseña.
+2. Arriba del inicio toca **Agrega tu dirección**. Mueve el mapa hasta tu puerta, o toca **Usar mi ubicación** (el navegador pide permiso recién ahí). Confirma, ponle nombre y escribe cómo llegar.
+3. Agrega otra y elige entre las dos desde el carrito: el envío se vuelve a calcular y el carrito no se pierde.
+4. **La copia.** Haz un pedido y después corrige la dirección en **Cuenta → Mis direcciones**. El seguimiento del pedido sigue mostrando la de antes.
+5. **Como repartidor**, con el pedido asignado, debajo de la calle aparece lo que escribió el cliente para llegar.
+6. **La regla en la base.** Con dos o más direcciones guardadas, esto falla con `direcciones_una_predeterminada`:
+
+   ```
+   docker exec delivery_postgres psql -U delivery_admin -d delivery_db -c "update usuarios.direcciones set predeterminada = true"
+   ```
 
 ## Notas
 
