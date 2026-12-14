@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 25,
   "phase_title": "Registro y direcciones del cliente",
-  "last_updated": "2026-12-14T18:38:31.427Z",
+  "last_updated": "2026-12-14T19:04:56.328Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -29,10 +29,10 @@
       "name": "Agente 2 (Core Developer)",
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
-      "status": "active",
-      "current_task": "Compilando los APK de la Fase 25",
-      "status_label": "Compilando",
-      "dialog_bubble": "📱"
+      "status": "idle",
+      "current_task": "Fase 25 terminada",
+      "status_label": "Listo",
+      "dialog_bubble": "✅"
     }
   },
   "tasks": [
@@ -1406,7 +1406,7 @@
       "title": "Probar el recorrido y entregar los APK",
       "phase": 25,
       "assignee": "agente_1",
-      "status": "in_progress"
+      "status": "done"
     }
   ],
   "checkpoint": {
