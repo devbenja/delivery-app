@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 24,
   "phase_title": "Apps móviles: diseño para el teléfono",
-  "last_updated": "2026-12-14T14:08:22.430Z",
+  "last_updated": "2026-12-14T15:15:55.288Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -29,10 +29,10 @@
       "name": "Agente 2 (Core Developer)",
       "role": "Desarrollador Backend / Frontend",
       "avatar_type": "developer",
-      "status": "active",
-      "current_task": "Compilando los APK con el diseño nuevo",
-      "status_label": "Compilando",
-      "dialog_bubble": "📱"
+      "status": "idle",
+      "current_task": "APK nuevos entregados",
+      "status_label": "Listo",
+      "dialog_bubble": "✅"
     }
   },
   "tasks": [
@@ -1364,7 +1364,7 @@
       "title": "Compilar y entregar los APK nuevos",
       "phase": 24,
       "assignee": "agente_2",
-      "status": "in_progress"
+      "status": "done"
     }
   ],
   "checkpoint": {
