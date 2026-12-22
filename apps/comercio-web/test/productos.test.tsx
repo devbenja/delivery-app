@@ -62,6 +62,21 @@ describe('Mis productos', () => {
     expect(gw.llamadasA('PATCH', '/api/productos/')[0].body).toEqual({ precio_centavos: 1375 });
   });
 
+  it('lo que se escribe apenas aparece la fila no se pierde', async () => {
+    // Escribe en el mismo instante en que el campo entra al DOM, antes de que corran los efectos de React.
+    const observador = new MutationObserver(() => {
+      const campo = document.querySelector<HTMLInputElement>('input[aria-label="Precio de Pizza muzzarella"]');
+      if (!campo) return;
+      observador.disconnect();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(campo, '13.75');
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    observador.observe(document.body, { childList: true, subtree: true });
+    iniciar();
+
+    expect((await fila('Pizza muzzarella')).getByLabelText('Precio de Pizza muzzarella')).toHaveValue('13.75');
+  });
+
   it('un precio inválido no se manda y se avisa', async () => {
     const { gw, user } = iniciar();
     const pizza = await fila('Pizza muzzarella');

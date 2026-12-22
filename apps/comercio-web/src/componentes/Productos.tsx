@@ -237,8 +237,14 @@ interface FilaProps {
 
 function FilaProducto({ producto: p, alCambiarStock, alCambiarPrecio, alQuitar, subiendoFoto, alCambiarFoto, alQuitarFoto }: FilaProps) {
   const [precio, setPrecio] = useState(precioEditable(p.precio_centavos));
-  // Si el precio cambia desde el servidor, el campo muestra el valor nuevo.
-  useEffect(() => setPrecio(precioEditable(p.precio_centavos)), [p.precio_centavos]);
+  // Si el precio cambia desde el servidor, el campo muestra el valor nuevo. Se compara al dibujar y no en
+  // un useEffect: el efecto corre también al aparecer la fila, un instante después, y podía pisar lo que
+  // el comercio ya había empezado a escribir ("12.5013.75").
+  const [precioDelServidor, setPrecioDelServidor] = useState(p.precio_centavos);
+  if (precioDelServidor !== p.precio_centavos) {
+    setPrecioDelServidor(p.precio_centavos);
+    setPrecio(precioEditable(p.precio_centavos));
+  }
   const cambiado = precio !== precioEditable(p.precio_centavos);
   const poco = p.stock > 0 && p.stock <= POCO_STOCK;
 

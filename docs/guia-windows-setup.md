@@ -1,6 +1,8 @@
 # 🪟 Guía de Instalación para Windows 10/11
 
 > Versión para Windows de [guia-m1-setup.md](guia-m1-setup.md). Los conceptos (Docker, pnpm, schemas) son los mismos; solo cambian las herramientas de instalación.
+>
+> ¿No tienes permisos de administrador? Usa [guia-codespaces.md](guia-codespaces.md).
 
 ---
 

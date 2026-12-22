@@ -1,0 +1,28 @@
+// Computadora de desarrollo en la nube (GitHub Codespaces). Guía: docs/guia-codespaces.md
+{
+  "name": "Delivery App",
+  // La misma versión de Node que usa el CI (.github/workflows/ci.yml).
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:24-bookworm",
+  "features": {
+    // Docker propio dentro del codespace: lo usan `pnpm dev` y los tests con Testcontainers.
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {}
+  },
+  // Corren a la vez 8 servicios, 4 interfaces y la infraestructura: con 2 núcleos no alcanza.
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  // La versión de pnpm sale de "packageManager" en package.json.
+  "postCreateCommand": "npm install -g \"$(node -p \"require('./package.json').packageManager\")\" && pnpm install --frozen-lockfile",
+  "forwardPorts": [3000, 5173, 5174, 8081, 8082, 9000, 8080, 8090],
+  // requireLocalPort: las apps y las fotos apuntan a localhost con el número exacto. Si el puerto
+  // está ocupado en tu computadora, VS Code avisa en vez de cambiarlo por otro en silencio.
+  "portsAttributes": {
+    "3000": { "label": "API Gateway", "requireLocalPort": true, "onAutoForward": "silent" },
+    "5173": { "label": "Panel del comercio", "requireLocalPort": true, "onAutoForward": "silent" },
+    "5174": { "label": "Panel de administración", "requireLocalPort": true, "onAutoForward": "silent" },
+    "8081": { "label": "App del repartidor", "requireLocalPort": true, "onAutoForward": "silent" },
+    "8082": { "label": "App del cliente", "requireLocalPort": true, "onAutoForward": "silent" },
+    "9000": { "label": "Fotos (MinIO)", "requireLocalPort": true, "onAutoForward": "silent" },
+    "8080": { "label": "Panel del comercio (producción)", "onAutoForward": "silent" },
+    "8090": { "label": "Panel de administración (producción)", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}
