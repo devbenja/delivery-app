@@ -79,6 +79,9 @@ services:
   rabbitmq:
     <<: *logs
     image: rabbitmq:3.13-alpine     # sin el panel web de administración: en producción no se expone
+    # Nombre fijo: RabbitMQ guarda sus datos en una carpeta con el nombre del host. Sin esto, cada contenedor
+    # recreado tendría otro nombre, abriría una carpeta vacía y dejaría atrás los mensajes pendientes.
+    hostname: rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: delivery

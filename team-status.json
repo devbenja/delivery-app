@@ -2,7 +2,7 @@
   "project_name": "Delivery App (Estilo PedidosYa)",
   "current_phase": 25,
   "phase_title": "Registro y direcciones del cliente",
-  "last_updated": "2026-12-14T19:04:56.328Z",
+  "last_updated": "2026-12-22T13:06:27.000Z",
   "members": {
     "humano": {
       "id": "humano",
@@ -20,9 +20,9 @@
       "role": "Arquitecto de Software y Pruebas",
       "avatar_type": "architect",
       "status": "idle",
-      "current_task": "Fase 23 documentada y probada",
-      "status_label": "Esperando",
-      "dialog_bubble": "Todo cabe en la lonchera."
+      "current_task": "Guía de despliegue a un VPS completada",
+      "status_label": "Listo",
+      "dialog_bubble": "RabbitMQ ya no olvida."
     },
     "agente_2": {
       "id": "agente_2",
@@ -1405,6 +1405,13 @@
       "id": "t-196",
       "title": "Probar el recorrido y entregar los APK",
       "phase": 25,
+      "assignee": "agente_1",
+      "status": "done"
+    },
+    {
+      "id": "t-197",
+      "title": "RabbitMQ con nombre fijo y guía de despliegue a un VPS",
+      "phase": 23,
       "assignee": "agente_1",
       "status": "done"
     }

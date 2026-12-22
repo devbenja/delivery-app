@@ -218,30 +218,155 @@ Fuera de Expo Go, Apple exige la cuenta de desarrollador (99 USD al año), tambi
 
 ## 4. A un servidor de verdad
 
-Cuando quieras dejar de depender de tu computadora:
+Cuando quieras dejar de depender de tu computadora. Los comandos se corren **en el servidor** (Linux), desde la raíz del repositorio, salvo que diga otra cosa.
 
-1. Un servidor Linux con Docker. Un VPS de 4 GB de RAM alcanza para empezar.
-2. Copia el repositorio y corre `node scripts/produccion.mjs preparar`.
-   - Los secretos se generan **en el servidor** y nunca viajan por git.
-   - En Linux, el contenedor corre como el usuario `node` (uid 1000) y tiene que poder leer las claves privadas:
+### 4.1 Preparar el servidor
 
-     ```bash
-     sudo chown 1000:1000 infra/produccion/secretos/*-private.pem
-     ```
+- **RAM: 8 GB.** Los límites de los contenedores suman unos 5,3 GB, sin contar el sistema ni la compilación de las imágenes.
+- **Programas:** Docker con Compose, Node 20 o más nuevo (para `scripts/produccion.mjs`), Git y [Caddy](https://caddyserver.com/docs/install).
+- **Firewall:** abre solo los puertos 22 (SSH), 80 y 443. La API, los paneles y la base no se abren: se llega a ellos por Caddy o por SSH.
 
-3. Un dominio (por ejemplo `api.antojo.com.ni`) y HTTPS delante de la entrada. Lo más simple es **Caddy**, que saca el certificado solo:
+### 4.2 Apuntar el dominio
 
-   ```
-   api.antojo.com.ni {
-       reverse_proxy 127.0.0.1:3000
-   }
-   ```
+Crea dos registros DNS de tipo `A` hacia la IP del servidor:
 
-   También sirve un Cloudflare Tunnel con nombre.
+| Subdominio (ejemplo) | Para qué |
+| :--- | :--- |
+| `api.antojo.com.ni` | La API y las fotos: lo que usan las apps |
+| `comercio.antojo.com.ni` | El panel del comercio, en el navegador |
 
-4. `URL_PUBLICA=https://api.antojo.com.ni` y `node scripts/produccion.mjs subir`.
-5. Recompila los APK con la nueva URL: `eas env:update` y `eas build`.
-6. **Copias de seguridad** del volumen de Postgres, por ejemplo un `pg_dump` diario fuera del servidor. Sin respaldo, un disco dañado es perder todos los pedidos.
+El panel de administración no lleva subdominio a propósito (ver [4.6](#46-entrar-al-panel-de-administración)).
+
+### 4.3 Crear los secretos
+
+Copia el repositorio y corre:
+
+```bash
+node scripts/produccion.mjs preparar
+```
+
+Los secretos se generan **en el servidor** y nunca viajan por git. El contenedor corre como el usuario `node` (uid 1000) y tiene que poder leer las claves privadas:
+
+```bash
+sudo chown 1000:1000 infra/produccion/secretos/*-private.pem
+```
+
+### 4.4 Configurar y levantar
+
+En `infra/produccion/.env.produccion`:
+
+```
+PUBLICAR_EN=127.0.0.1
+URL_PUBLICA=https://api.antojo.com.ni
+```
+
+`PUBLICAR_EN=127.0.0.1` hace que solo Caddy, dentro del mismo servidor, llegue a los contenedores.
+
+```bash
+node scripts/produccion.mjs subir
+```
+
+Después crea el primer administrador, como en la [sección 1](#1-levantar-la-composición-de-producción).
+
+### 4.5 HTTPS con Caddy
+
+Caddy saca y renueva los certificados solo. En `/etc/caddy/Caddyfile`:
+
+```
+api.antojo.com.ni {
+    reverse_proxy 127.0.0.1:3000
+}
+
+comercio.antojo.com.ni {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+```bash
+sudo systemctl reload caddy
+```
+
+`https://api.antojo.com.ni/salud` debe responder `OK`. En lugar de Caddy también sirve un Cloudflare Tunnel con nombre.
+
+Por último, recompila los APK con la nueva URL (`https://api.antojo.com.ni/api`): con `eas env:update` y `eas build`, o como en la [sección 2b](#2b-apk-en-tu-red-wi-fi-sin-cuentas).
+
+### 4.6 Entrar al panel de administración
+
+La torre de control escucha solo dentro del servidor. Para entrar, abre un **túnel SSH** desde **tu computadora** y déjalo abierto:
+
+```bash
+ssh -L 8090:127.0.0.1:8090 usuario@tu-servidor
+```
+
+Mientras dure, el panel está en `http://localhost:8090` de tu navegador.
+
+### 4.7 Copias de seguridad
+
+Sin respaldo, un disco dañado es perder todos los pedidos. Hay que guardar tres cosas:
+
+| Qué | Dónde vive |
+| :--- | :--- |
+| Usuarios, pedidos, pagos… | Postgres |
+| Fotos | Volumen de MinIO (`delivery-prod_minio_data`) |
+| Contraseñas y claves | `infra/produccion/.env.produccion` e `infra/produccion/secretos/`. Una copia cifrada, una sola vez |
+
+Guarda esto en el servidor como `/usr/local/bin/respaldo-delivery`, con la ruta de tu repositorio:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd /ruta/a/delivery-app
+destino=/var/backups/delivery
+fecha=$(date +%F)
+mkdir -p "$destino"
+docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion exec -T postgres pg_dump -U delivery -Fc delivery_db > "$destino/$fecha.dump"
+docker run --rm -v delivery-prod_minio_data:/data:ro postgres:16-alpine tar -czf - -C /data . > "$destino/$fecha-fotos.tgz"
+```
+
+```bash
+sudo chmod +x /usr/local/bin/respaldo-delivery
+```
+
+Prográmalo todos los días a las 3:17 con `sudo crontab -e`:
+
+```
+17 3 * * * /usr/local/bin/respaldo-delivery
+```
+
+**Falta un paso que depende de ti:** copiar esa carpeta **fuera del servidor** (otro equipo o un almacenamiento en la nube) y borrar las copias viejas. Un respaldo en el mismo disco se pierde con el disco.
+
+**Restaurar la base.** Reemplaza los datos actuales, así que ensáyalo primero en otra máquina. Con los servicios apagados y solo Postgres encendido:
+
+```bash
+node scripts/produccion.mjs bajar
+```
+
+```bash
+docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion up -d --wait postgres
+```
+
+```bash
+docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion exec -T postgres pg_restore -U delivery -d delivery_db --clean --if-exists < /var/backups/delivery/FECHA.dump
+```
+
+```bash
+node scripts/produccion.mjs subir
+```
+
+### 4.8 Si ya tenías la composición corriendo antes del 22/12/2026
+
+Desde esa fecha RabbitMQ tiene un nombre fijo (`hostname: rabbitmq`), para no perder los mensajes pendientes al recrear el contenedor. La **primera** vez que actualices arranca con las colas vacías, porque lo anterior quedó guardado con el nombre viejo. Antes de actualizar, espera a que no haya mensajes pendientes (todas las colas en 0):
+
+```bash
+docker compose -f infra/produccion/docker-compose.prod.yml --env-file infra/produccion/.env.produccion exec rabbitmq rabbitmqctl list_queues name messages
+```
+
+Luego `bajar`, actualiza el repositorio y `subir`. La base de datos y las fotos no se tocan.
+
+### 4.9 Antes de abrir al público
+
+**Los pagos son simulados:** `services/pagos` usa `PasarelaSimulada` y no cobra dinero real. Hace falta integrar una pasarela que cumpla la misma interfaz.
 
 ---
 

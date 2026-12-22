@@ -65,6 +65,7 @@ En desarrollo no cambia nada: `pnpm dev` sigue funcionando sin configurar.
 
 - **Migraciones al arrancar:** un contenedor de un solo uso por servicio con base de datos. Los servicios esperan `service_completed_successfully`.
 - **Orden por salud:** `depends_on` con `service_healthy`.
+- **Nombre fijo de RabbitMQ** (`hostname: rabbitmq`, agregado el 2026-12-22): guarda sus datos en una carpeta con el nombre del host. Sin fijarlo, cada contenedor recreado abría una carpeta vacía y perdía las colas.
 - **Límites:** memoria y CPU por contenedor, `restart: unless-stopped` y logs con rotación (10 MB × 3).
 - **Endurecimiento:** `read_only`, `no-new-privileges` y usuarios sin root.
 - **Red:** Postgres, RabbitMQ, Redis, MinIO y los 8 servicios viven en la red interna. Hacia afuera se publican solo la **entrada**, el panel del comercio y, siempre en `127.0.0.1`, el panel de administración.
