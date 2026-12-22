@@ -24,7 +24,7 @@ type Pedido = {
   calificacion?: { comercio: number; repartidor: number; creada_en: string } | null;
 };
 
-// Hace una hora: con una fecha fija, los tests vencen junto con el plazo de 7 días para calificar.
+// Hace una hora, no una fecha fija: solo se puede calificar durante 7 días y el test dejaría de pasar al vencerse.
 const ENTREGADO_EN = new Date(Date.now() - 3_600_000).toISOString();
 
 const CALIFICACION = { comercio: { estrellas: 5, comentario: 'Riquísimo el vigorón' }, repartidor: { estrellas: 4 } };
