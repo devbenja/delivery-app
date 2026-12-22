@@ -1,0 +1,29 @@
+name: Prueba temporal del codespace
+on: { push: { branches: ['claude/project-thread-qlym8q'] } }
+permissions: { contents: read }
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i -g @devcontainers/cli
+      - run: sudo chown -R 1000:1000 . && devcontainer up --workspace-folder .
+      - name: pnpm dev y recorrido de un pedido
+        run: |
+          cat > /tmp/p.sh <<'S'
+          node -v; pnpm -v; docker version --format '{{.Server.Version}}'; nproc; free -g
+          (pnpm dev > /tmp/dev.log 2>&1 &)
+          for i in $(seq 1 120); do grep -q 'Todo listo' /tmp/dev.log && break; grep -q '✖' /tmp/dev.log && break; sleep 5; done
+          cat /tmp/dev.log; grep -q 'Todo listo' /tmp/dev.log || { tail -n 40 .logs/*; exit 1; }
+          set -e
+          ss -ltn || true
+          for p in 5173 5174 8081 8082; do curl -sS -o /dev/null -w "$p %{http_code}\n" http://127.0.0.1:$p/; done
+          pnpm demo:preparar; pnpm demo:pedido; pnpm demo:pagar; pnpm demo:entregar
+          free -g; df -h /
+          S
+          docker_id=$(docker ps -q | head -1); docker cp /tmp/p.sh $docker_id:/tmp/p.sh
+          devcontainer exec --workspace-folder . bash -l /tmp/p.sh
+      - name: Tests con Testcontainers
+        if: always()
+        run: devcontainer exec --workspace-folder . bash -lc 'pnpm --filter @delivery/usuarios test'
