@@ -31,6 +31,8 @@ Si ya tienes las herramientas instaladas (**Node 20+**, **pnpm** y un motor Dock
 
 > 🪟 **¿Estás en Windows?** Mira [docs/guia-windows-setup.md](docs/guia-windows-setup.md).
 >
+> ☁️ **¿Sin permisos de administrador o sin Docker?** Trabaja en la nube con GitHub Codespaces: [docs/guia-codespaces.md](docs/guia-codespaces.md).
+>
 > 🖥️ **¿Quieres probar las interfaces en el navegador?** `pnpm dev` y luego `pnpm demo:preparar`. Detalle en [docs/guia-probar-en-navegador.md](docs/guia-probar-en-navegador.md).
 >
 > 📱 **¿Producción o probar en teléfonos?** `node scripts/produccion.mjs preparar` y `node scripts/produccion.mjs subir` levantan todo en contenedores. Para teléfonos: Expo Go o un APK con EAS. Detalle en [docs/guia-despliegue.md](docs/guia-despliegue.md).
