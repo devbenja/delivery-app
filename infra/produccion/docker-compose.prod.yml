@@ -79,6 +79,9 @@ services:
   rabbitmq:
     <<: *logs
     image: rabbitmq:3.13-alpine     # sin el panel web de administración: en producción no se expone
+    # Nombre fijo: RabbitMQ guarda sus datos en una carpeta con el nombre del host. Sin esto, cada contenedor
+    # recreado tendría otro nombre, abriría una carpeta vacía y dejaría atrás los mensajes pendientes.
+    hostname: rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: delivery
@@ -88,7 +91,9 @@ services:
     deploy: { resources: { limits: { memory: 512m, cpus: "0.75" } } }
     networks: [interna]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # Solo mira si el puerto AMQP ya atiende. No usar rabbitmq-diagnostics: corre como root y, si llega antes que
+      # el servidor en un volumen nuevo, crea la cookie de Erlang a su nombre; RabbitMQ no puede leerla y se cae.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
       interval: 10s
       timeout: 10s
       retries: 10
