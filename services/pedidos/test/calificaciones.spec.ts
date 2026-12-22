@@ -24,6 +24,9 @@ type Pedido = {
   calificacion?: { comercio: number; repartidor: number; creada_en: string } | null;
 };
 
+// Hace una hora: con una fecha fija, los tests vencen junto con el plazo de 7 días para calificar.
+const ENTREGADO_EN = new Date(Date.now() - 3_600_000).toISOString();
+
 const CALIFICACION = { comercio: { estrellas: 5, comentario: 'Riquísimo el vigorón' }, repartidor: { estrellas: 4 } };
 
 describe('Calificaciones de pedidos entregados (v0.8.0)', () => {
@@ -64,7 +67,7 @@ describe('Calificaciones de pedidos entregados (v0.8.0)', () => {
     await http().post(`/pedidos/${p.id}/listo`).set('Authorization', comercio).expect(200);
     await bus.publicar('pedido.retirado.v1', { pedido_id: p.id, repartidor_id: repartidorId, retirado_en: new Date().toISOString() });
     await esperarEstado(p, 'EN_CAMINO');
-    await bus.publicar('pedido.entregado.v1', { pedido_id: p.id, repartidor_id: repartidorId, entregado_en: '2026-12-09T15:30:00.000Z' });
+    await bus.publicar('pedido.entregado.v1', { pedido_id: p.id, repartidor_id: repartidorId, entregado_en: ENTREGADO_EN });
     await esperarEstado(p, 'ENTREGADO');
     return { ...p, repartidorId };
   }
@@ -76,7 +79,7 @@ describe('Calificaciones de pedidos entregados (v0.8.0)', () => {
 
       expect(api.validar('Pedido', visto)).toEqual({ ok: true });
       expect(visto.repartidor_id).toBe(p.repartidorId);
-      expect(visto.entregado_en).toBe('2026-12-09T15:30:00.000Z');
+      expect(visto.entregado_en).toBe(ENTREGADO_EN);
       expect(visto.calificacion).toBeNull();
     });
 
