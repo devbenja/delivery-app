@@ -44,7 +44,7 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]   # no rabbitmq-diagnostics: ver docker-compose.prod.yml
       interval: 10s
       timeout: 5s
       retries: 5

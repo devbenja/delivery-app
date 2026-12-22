@@ -91,7 +91,9 @@ services:
     deploy: { resources: { limits: { memory: 512m, cpus: "0.75" } } }
     networks: [interna]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # Solo mira si el puerto AMQP ya atiende. No usar rabbitmq-diagnostics: corre como root y, si llega antes que
+      # el servidor en un volumen nuevo, crea la cookie de Erlang a su nombre; RabbitMQ no puede leerla y se cae.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
       interval: 10s
       timeout: 10s
       retries: 10
